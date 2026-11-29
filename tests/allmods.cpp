@@ -490,6 +490,8 @@ int main(int argc, char** argv) {
       chk(ui.padX == x0 - 100 && ui.padY == y0 + 40, "moves");
       ui.pointerDown((float)ui.padX + 20, (float)ui.padY + 3); ui.pointerMove(5000, (float)ui.padY + 3); ui.pointerUp(0, 0); frame(); chk(ui.padX > 700 - g.w && ui.padX <= 700 - 24, "off the right edge, some left in reach (" + std::to_string(ui.padX) + ")");
       ui.pointerDown((float)ui.padX + 10, (float)ui.padY + 3); ui.pointerMove(-5000, (float)ui.padY + 3); ui.pointerUp(0, 0); frame(); chk(ui.padX < 0 && ui.padX >= 24 - g.w, "and the left");
+      { const int px = ui.padX; ui.pointerDown((float)px + g.w - 15, (float)ui.padY + 3); ui.pointerMove((float)px + g.w + 45, (float)ui.padY + 3); ui.pointerUp(0, 0); frame();
+        chk(ui.padX == px + 60, "off the left edge, it still moves (" + std::to_string(ui.padX) + " from " + std::to_string(px) + ")"); }
       ui.padX = x0 - 100; frame(); ui.pointerDown((float)ui.padX + g.w - 5, (float)ui.padY + 3); ui.pointerUp(0, 0); chk(!ui.padOpen, "X closes"); }
     ui.onChange = oc; ui.padOpen = false; ui.pad.reset(); ui.padX = ui.padY = Ui::PAD_UNSET; ui.clearPatch(); if (!ok) fails++; std::printf("notepad:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
   // BPMs in tenths (72.1), shown without .0 when whole; the shared tempo's - and + move a tenth; a module's own BPM steps by tenths too

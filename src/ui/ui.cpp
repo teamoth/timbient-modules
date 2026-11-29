@@ -1034,7 +1034,7 @@ UiMod* Ui::padMod() {
   if (!pad) { Module* m = eng->create("notes", PAD_ID); if (!m) return nullptr; pad = std::make_unique<UiMod>(); pad->m = m; pad->noteW = 150; pad->noteH = 110; }   // (never added to an engine: no sound)
   return pad.get(); }
 bool Ui::padAt(float sx, float sy) const {
-  if (!padOpen || !pad || padX < 0) return false; const Geom g = geom(*pad); return sx >= padX && sx < padX + g.w && sy >= padY && sy < padY + g.h; }
+  if (!padOpen || !pad || padX == PAD_UNSET) return false;   /* (it can sit partly off the left edge: still in reach) */ const Geom g = geom(*pad); return sx >= padX && sx < padX + g.w && sy >= padY && sy < padY + g.h; }
 
 // ---- NOTES ----
 std::vector<Ui::NoteLine> Ui::noteLines(const UiMod& u) const {   // word-wrapped to the box (a word too long for a line is cut)
