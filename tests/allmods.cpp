@@ -579,6 +579,25 @@ int main(int argc, char** argv) {
   { Canvas c; c.fine = true; c.resize(700, 400); ui.dropouts = 2; c.beginFrame(); ui.draw(c, 0.016f); int x = -1; for (auto& r : c.runs) if (r.s == "2 DROPS") x = r.x;
     if (x >= 0) { ui.pointerDown((float)x + 4, 4); ui.pointerUp((float)x + 4, 4); } c.beginFrame(); ui.draw(c, 0.016f); bool gone = true; for (auto& r : c.runs) if (r.s == "2 DROPS") gone = false;
     const bool ok = x >= 0 && ui.dropouts == 0 && gone; if (!ok) fails++; std::printf("dropout count:%s (x %d, left %d)\n", ok ? " all fine" : "  WRONG", x, ui.dropouts); }
+  // LFO STEPS: jumps rather than a glide, on pitches (6s, fifths, the key), frequencies (the same, as intervals) and anything (4, 8, 16 levels)
+  { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };
+    chk(pitchSteps(4, 1, 0) == 6 && pitchSteps(10, 1, 0) == 12 && pitchSteps(-2, 1, 0) == 0 && pitchSteps(-16, 1, 0) == -18, "6 & 12");
+    chk(pitchSteps(5, 2, 0) == 7 && pitchSteps(10, 2, 0) == 12 && pitchSteps(-6, 2, 0) == -7 && pitchSteps(17, 2, 0) == 19, "fifths");
+    int maj = -1; for (size_t i = 0; i < scales().size(); i++) if (std::string(scales()[i].name) == "MAJOR") maj = (int)i;
+    chk(maj >= 0 && pitchSteps(1.2f, 3, maj) == 2 && pitchSteps(6.4f, 3, maj) == 7 && pitchSteps(-1.2f, 3, maj) == -1, "in key (major)");
+    ui.clearPatch(); UiMod* sm = ui.add("sample", 40, 40); UiMod* lf = ui.add("lfo", 200, 40); const int pk = sm->m->def->paramIndex("pitch"), ck = sm->m->def->paramIndex("cut");
+    ui.modulate(lf, sm, pk); ui.modulate(lf, sm, ck); ui.set(lf, "shape", 2); ui.set(lf, "depth", 0.5f); ui.set(lf, "steps", 1); ui.set(sm, "cut", 1500.f); bool on6 = true;
+    for (int k = 0; k < 40; k++) { run(eng, 0.25f); const float pv = sm->m->eff[pk].load(); if (std::fabs(pv / 6 - std::round(pv / 6)) > 1e-3f) on6 = false; }
+    chk(on6, "the sampler's PITCH in 6s");
+    { const float b = sm->m->p[ck].load(); bool oct = true, moved = false; for (int k = 0; k < 40; k++) { run(eng, 0.25f); const float r = 12 * std::log2(sm->m->eff[ck].load() / b); if (std::fabs(r / 6 - std::round(r / 6)) > 0.05f) oct = false; if (std::fabs(r) > 1) moved = true; }
+      chk(oct && moved, "CUTOFF in 6 semitone jumps"); }
+    { ui.set(lf, "steps", 3); bool inKey = true; const auto& st = scales()[sm->m->scale()].steps; const int rt = sm->m->root();
+      for (int k = 0; k < 40; k++) { run(eng, 0.25f); const float nt = 69 + 12 * std::log2(sm->m->eff[ck].load() / 440); const int ni = (int)std::lround(nt); if (std::fabs(nt - ni) > 0.02f) { inKey = false; continue; } bool hit = false; for (int x : st) if (((ni - rt - x) % 12 + 12) % 12 == 0) hit = true; if (!hit) inKey = false; }
+      chk(inKey, "CUTOFF on notes of the key"); }
+    { ui.set(lf, "steps", 5); ui.set(lf, "shape", 0); ui.set(sm, "width", 0.5f); const int vk = sm->m->def->paramIndex("width"); ui.modulate(lf, sm, vk); std::set<int> seen; bool fine = true;
+      for (int k = 0; k < 600; k++) { run(eng, 0.05f); const float v = sm->m->eff[vk].load() - sm->m->p[vk].load(); const float lv = (v + 0.25f) / 0.5f * 7; if (std::fabs(lv - std::round(lv)) > 0.02f) fine = false; seen.insert((int)std::round(lv)); }
+      chk(fine && seen.size() >= 5 && seen.size() <= 8, "8 STEPS on WIDTH (" + std::to_string(seen.size()) + " levels)"); }
+    ui.clearPatch(); if (!ok) fails++; std::printf("lfo steps:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
   // PITCH SHIFT's SHIFT jumps by octaves on a tap, like the other pitch settings
   { const bool ok = Ui::octaveJumps(findDef("pitchshift"), "shift") && Ui::octaveJumps(findDef("pad"), "pitch") && !Ui::octaveJumps(findDef("pitchshift"), "fine");
     if (!ok) fails++; std::printf("pitch shift octave jumps:%s\n", ok ? " all fine" : "  WRONG"); }

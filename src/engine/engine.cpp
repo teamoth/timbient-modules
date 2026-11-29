@@ -143,6 +143,12 @@ void Engine::applyCommands() {
 }
 
 // processing order: anything feeding a module runs before it (loops are broken with a one-block delay)
+float pitchSteps(float semis, int mode, int scale) {
+  if (mode == 1) return std::round(semis / 6) * 6;
+  if (mode == 2) { const float a = std::fabs(semis); float best = 0, bd = 1e9f; for (float c : {0.f, 7.f, 12.f, 19.f, 24.f, 31.f, 36.f}) if (std::fabs(c - a) < bd) { bd = std::fabs(c - a); best = c; } return semis < 0 ? -best : best; }   // (the same both ways: down a fifth is -7)
+  const auto& st = scales()[std::clamp(scale, 0, (int)scales().size() - 1)].steps;
+  float best = 0, bd = 1e9f; for (int o = -4; o <= 3; o++) for (int x : st) { const float c = (float)(o * 12 + x); if (std::fabs(c - semis) < bd) { bd = std::fabs(c - semis); best = c; } }
+  return best; }
 void Engine::orderVisit(int i) {
   if (ordState[i]) return; ordState[i] = 1;
   for (auto& c : cables) { if (c.to != mods[i]->id || c.type == PType::Mod) continue;
@@ -193,11 +199,29 @@ void Engine::block(float* L, float* R, int n) {
       const ParamDef& q = d->params[k]; const float b = m->p[k].load(std::memory_order_relaxed);
       if (!q.opts.empty() || q.act) { m->e[k] = b; continue; }
       float nn = q.toNorm(b); bool modded = false;
+      const bool semis = (q.key == "pitch" || q.key == "shift" || q.key == "trans") && !q.exp && q.max - q.min == 48;   // a pitch in semitones, +-24
       for (auto& c : cables) if (c.type == PType::Mod && c.to == m->id && c.toParam == (int)k) {
         Module* s = byId(c.from); if (!s || s->mute.load(std::memory_order_relaxed)) continue;
-        const int di = s->def->paramIndex("depth"), ri = s->def->paramIndex("dir");
+        const int di = s->def->paramIndex("depth"), ri = s->def->paramIndex("dir"), si = s->def->paramIndex("steps");
         const float depth = di >= 0 ? s->e[di] : 0.5f, dir = ri >= 0 ? s->e[ri] : 0.f, v = s->modv;
-        nn += (dir < 0.5f ? v * 0.5f : dir < 1.5f ? (v + 1.f) / 2.f : -(v + 1.f) / 2.f) * depth; modded = true;
+        float add = (dir < 0.5f ? v * 0.5f : dir < 1.5f ? (v + 1.f) / 2.f : -(v + 1.f) / 2.f) * depth;
+        const int sm = si >= 0 ? (int)(s->e[si] + 0.5f) : 0;   // an LFO's STEPS: jumps rather than a glide
+        if (sm >= 4 && depth > 1e-4f) {   // 4, 8 or 16 STEPS: that many levels across the LFO's swing, on anything
+          const int lv = sm == 4 ? 4 : sm == 5 ? 8 : 16; const float lo = dir < 0.5f ? -0.5f * depth : dir < 1.5f ? 0.f : -depth;
+          add = lo + std::round((add - lo) / depth * (lv - 1)) / (lv - 1) * depth;
+        } else if (sm >= 1 && sm <= 3) {
+          if (semis) add = pitchSteps(add * 48, sm, m->scale()) / 48;   // whole jumps of pitch
+          else if (q.exp && q.hz) {   // a frequency (CUTOFF and the like): the same jumps, as musical intervals of it
+            const float span = 12.f * std::log2(q.max / q.min);
+            if (sm < 3) add = pitchSteps(add * span, sm, 0) / span;
+            else {   // IN KEY: the frequency lands on a note of the module's key
+              const float f = q.fromNorm(nn + add), note = 69.f + 12.f * std::log2(std::max(f, 1.f) / 440.f); const int rt = m->root(), sc = std::clamp(m->scale(), 0, (int)scales().size() - 1);
+              float best = note, bd = 1e9f; for (int o = -1; o <= 12; o++) for (int x : scales()[sc].steps) { const float c = (float)(o * 12 + rt + x); if (std::fabs(c - note) < bd) { bd = std::fabs(c - note); best = c; } }
+              add = q.toNorm(440.f * std::pow(2.f, (best - 69.f) / 12.f)) - nn;
+            }
+          }
+        }
+        nn += add; modded = true;
       }
       m->e[k] = modded ? q.fromNorm(nn) : b;
       m->eff[k].store(m->e[k], std::memory_order_relaxed);

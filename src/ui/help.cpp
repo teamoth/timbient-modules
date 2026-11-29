@@ -401,6 +401,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"xfade.sync", "Tempo|SHARED follows the session's tempo; OWN uses its own BPM. A clock in CLOCK takes over from both."},
   {"xfade.bpm", "BPM|Its own tempo. Tap it three times or more in rhythm to set it."},
   {"spectrum.guide", "Guide|The shading behind the bars. EDGES: outside hearing (below 20 Hz and above 20 kHz) shaded deeply, the edges of hearing (20 to 30 Hz, 16 to 20 kHz) lightly. ALL also marks where sound often piles up: mud (200 to 500 Hz), harshness (2 to 5 kHz) and sibilance (5 to 9 kHz). OFF: none."},
+  {"lfo.steps", "Steps|Makes the LFO jump rather than glide. 4 STEPS, 8 STEPS and 16 STEPS work on anything: that many levels across its swing. The others work on pitches (PITCH, SHIFT, TRANSPOSE) and frequencies (CUTOFF and the like): 6 & 12 in jumps of 6 semitones (DEPTH decides how far: 6, 12, 18, 24), FIFTHS to fifths and octaves (7, 12, 19, 24), IN KEY to notes of the key and scale. On other settings those three glide as usual."},
   {"lfo.sync", "Sync|Times the wave in beats of the session's tempo, so it moves in time."},
   {"out.rec", "Record|Records the whole session's sound to a WAV file. Tap again to stop: it asks where to save it (cancel, and it stays in Music / Timbient Modules)."},
   {"out.again", "Recordings|Opens Music / Timbient Modules, where recordings go unless you chose somewhere else."},
