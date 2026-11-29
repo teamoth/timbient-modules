@@ -156,12 +156,12 @@ struct Sixteen : Module {
     if (seq[si(pos, 1)].load(std::memory_order_relaxed) < 0.5f || rng.uni() >= e[CHANCE]) return;
     const int nsc = (int)scales()[scale()].steps.size(); const int deg = std::max(0, std::min((int)e[RANGE] * nsc, (int)std::lround(seq[si(pos, 0)].load(std::memory_order_relaxed))));   // (RANGE: how many octaves up from OCTAVE)
     const float L = seq[si(pos, 0) + 1].load(std::memory_order_relaxed);
-    Event ev; ev.note = note((int)e[OCT], deg); ev.vel = e[VEL]; ev.period = per; ev.ppb = ppb; ev.len = L >= 1 ? L * per : 0; emit(0, ev);
+    Event ev; ev.note = note((int)e[OCT], deg); ev.acc = seq[si(pos, 1) + 1].load(std::memory_order_relaxed) >= 1.5f; ev.vel = ev.acc ? 1.f : e[VEL]; ev.period = per; ev.ppb = ppb; ev.len = L >= 1 ? L * per : 0; emit(0, ev);   // ACCENT: at full velocity
     disp[1].store(disp[1].load() + 1); disp[2].store((float)pos);   // (what played, for the screen to light)
   }
   void blockStart(int) override { clockedIn.store(patched(0)); }
   void trig(int port, const Event& ev) override { if (port == 0) { ck.tick(t + eng->pos / sr, ev); if (!mute.load(std::memory_order_relaxed)) step(); } else if (port == 1) { pos = -1; way = 1; } }   // RESET: from the top
-  void action(const std::string& k) override { if (k == "clear") { for (int i = 0; i < N; i++) { seq[si(i, 0)].store(-1); seq[si(i, 0) + 1].store(0); seq[si(i, 1)].store(-1); } seqVer.fetch_add(1); } }
+  void action(const std::string& k) override { if (k == "clear") { for (int i = 0; i < N; i++) { seq[si(i, 0)].store(-1); seq[si(i, 0) + 1].store(0); seq[si(i, 1)].store(-1); seq[si(i, 1) + 1].store(0.8f); } seqVer.fetch_add(1); } }
   void render(int a, int b) override {
     if (mute.load(std::memory_order_relaxed)) { pos = -1; next = -1; }
     else if (!clockedIn.load()) {

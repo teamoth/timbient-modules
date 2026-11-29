@@ -47,7 +47,7 @@ static const std::map<std::string, std::string> MODULES = {
   {"bursts", "Bursts|A little clump of notes, then a rest, again and again."},
   {"walker", "Walker|A head that gets pushed along the scale and slides to a stop, playing the notes it passes."},
   {"tools", "Trig Tools|Changes notes on their way through: thins them out, repeats them, shifts them along the scale."},
-  {"sixteen", "Sixteen|64 steps in four pages of 16, each on or off with a note and a length. Made for a controller with 16 push knobs: LEARN 64 STEPS, then each knob turns its step's note, a push switches it on or off, and push and turn sets its length."},
+  {"sixteen", "Sixteen|64 steps in four pages of 16, each on or off with a note and a length. Made for a controller with 16 push knobs: LEARN 64 STEPS, then each knob turns its step's note, a push switches it on or off, push and turn sets its length, and a push held a moment sets its accent (a bar along its top: played at full velocity, which ACID hears as an accent). With the mouse: click a step to switch it, drag up or down for its note, SHIFT and drag for its length, SHIFT and click for its accent."},
   {"tracker", "Tracker|Notes typed in step by step, in up to four columns, played round in a loop."},
   {"tombola", "Tombola|A slowly turning drum with note-balls bouncing inside; a ball plays its note when it hits a wall. Notes come in at ADD."},
   {"nloop", "Note Looper|Records the notes coming in (from MIDI IN or a sequencer) and plays them round, layer on layer."},

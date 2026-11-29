@@ -1166,16 +1166,19 @@ static float sixV(const UiMod& u, const char* k) { const int i = sixP(u, k); ret
 int Ui::sixPageShown(const UiMod& u) const {
   const int chosen = std::max(0, std::min(3, (int)std::lround(sixV(u, "page")) - 1)); const int pos = (int)u.m->disp[0].load();
   return sixV(u, "follow") > 0.5f && u.sixHold <= 0 && pos >= 0 && !u.m->mute.load() ? std::min(3, pos / 16) : chosen; }
+static const double SIX_LONG = 0.4;   // a push held this long (without turning) sets the step's accent
 void Ui::sixSet(UiMod& u, int st, int what, float v) {
   if (st < 0 || st >= 64) return; Module* m = u.m; const int nsc = (int)scales()[scaleOf(u, *eng)].steps.size();
   if (m->seq[Module::si(st, 0)].load() < 0) m->seq[Module::si(st, 0)].store(0);   // (a step never touched: its note is the bottom one)
   if (what == 0) m->seq[Module::si(st, 0)].store((float)std::max(0, std::min(std::max(1, (int)std::lround(sixV(u, "range"))) * nsc, (int)std::lround(v))));   // up to RANGE octaves
   else if (what == 1) m->seq[Module::si(st, 0) + 1].store((float)std::max(0, std::min(16, (int)std::lround(v))));
+  else if (what == 3) { m->seq[Module::si(st, 1) + 1].store(v > 0.5f ? 2.f : 0.8f); if (v > 0.5f) m->seq[Module::si(st, 1)].store(1.f); }   // ACCENT (a step accented is on)
   else m->seq[Module::si(st, 1)].store(v > 0.5f ? 1.f : -1.f); }
+static bool sixAcc(const Module* m, int st) { return m->seq[Module::si(st, 1) + 1].load() >= 1.5f; }
 static std::string sixSay(const UiMod& u, int st, const Engine& eng, int sc, int root) {   // "STEP 5: D4, 2 STEPS LONG, ON"
   const Module* m = u.m; const int deg = std::max(0, (int)std::lround(m->seq[Module::si(st, 0)].load())); const int L = (int)std::lround(m->seq[Module::si(st, 0) + 1].load());
   const int note = (int)midiOf(degOf((int)sixV(u, "oct"), deg, sc), root, sc); (void)eng;
-  return "STEP " + std::to_string(st + 1) + ": " + noteName(note) + ", " + (L >= 1 ? std::to_string(L) + (L == 1 ? " STEP LONG" : " STEPS LONG") : std::string("THE VOICE'S LENGTH")) + (m->seq[Module::si(st, 1)].load() >= 0.5f ? ", ON" : ", OFF")
+  return "STEP " + std::to_string(st + 1) + ": " + noteName(note) + ", " + (L >= 1 ? std::to_string(L) + (L == 1 ? " STEP LONG" : " STEPS LONG") : std::string("THE VOICE'S LENGTH")) + (m->seq[Module::si(st, 1)].load() >= 0.5f ? ", ON" : ", OFF") + (sixAcc(m, st) ? ", ACCENT" : "")
     + (st >= (int)std::lround(sixV(u, "steps")) ? " (PAST STEPS: RAISE STEPS TO " + std::to_string(st + 1) + " OR MORE TO HEAR IT)" : ""); }
 void Ui::drawSixteen(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
   for (auto& l : u.lit) l = std::max(0.f, l - dt);   // each flash fades (it was never counted down, so a step that had played stayed lit)
@@ -1187,11 +1190,13 @@ void Ui::drawSixteen(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     const int deg = std::max(0, (int)std::lround(m->seq[Module::si(st, 0)].load())), L = (int)std::lround(m->seq[Module::si(st, 0) + 1].load());
     if (st >= n) {   // past STEPS: not played, but there to set up (an outline: orange when on)
       c.frame(cx, cy, cw - 1, ch - 1, on ? 24 : 21); const std::string t = noteName((int)midiOf(degOf(oct, deg, sc), root, sc)); c.text(t, cx + (cw - 1) / 2 - Canvas::tw(t) / 2, cy + 2, on ? 9 : 18);
-      if (L >= 1) c.rect(cx + 2, cy + ch - 3, std::max(1, (cw - 5) * std::min(16, L) / 16), 1, 18); continue; }
+      if (L >= 1) c.rect(cx + 2, cy + ch - 3, std::max(1, (cw - 5) * std::min(16, L) / 16), 1, 18);
+      if (sixAcc(m, st)) c.rect(cx + 2, cy + 1, cw - 5, 1, 18); continue; }
     c.rect(cx, cy, cw - 1, ch - 1, lit ? 17 : on ? 24 : 21);   // playing: a flash in the cool colour (not another orange), on: pale orange, off: grey
     if (st == pos) c.frame(cx, cy, cw - 1, ch - 1, 17);   // where it is now (the same cool colour)
     const std::string t = noteName((int)midiOf(degOf(oct, deg, sc), root, sc)); c.text(t, cx + (cw - 1) / 2 - Canvas::tw(t) / 2, cy + 2, lit || on ? 15 : 9);   // an off step: its note on the quieter fill
-    if (L >= 1) c.rect(cx + 2, cy + ch - 3, std::max(1, (cw - 5) * std::min(16, L) / 16), 1, lit || on ? 15 : 9); }   // its length: a bar along the bottom
+    if (L >= 1) c.rect(cx + 2, cy + ch - 3, std::max(1, (cw - 5) * std::min(16, L) / 16), 1, lit || on ? 15 : 9);   // its length: a bar along the bottom
+    if (sixAcc(m, st)) c.rect(cx + 2, cy, cw - 5, 1, lit || on ? 15 : 9); }   // ACCENT: a bar along the top (clear of the note)
   for (int k = 0; k < 4; k++) { const int px = x + k * cw + 2, py = y + 4 * ch + 1; const bool here = k == page, playing = pos >= 0 && pos / 16 == k;
     c.rect(px, py, cw - 5, 2, here ? 15 : 21); if (playing) c.rect(px + (cw - 5) / 2 - 1, py + 3, 3, 1, 17); }   // the pages: the one on show, and (below) the one playing
 }
@@ -1209,7 +1214,7 @@ bool Ui::sixteenMidi(int dev, unsigned char st, unsigned char d1, unsigned char 
     if (sixStage == 0) { if (ty != 0xB0) return true; sixSeen.push_back({dev, st, d1, d2}); if (sixWait < 0 || sixSeen.size() < 4) sixWait = 0.6f; return true; }   // (it waits for a few clicks before deciding)
     const int tcc = (int)sixV(*u, "tcc");
     if ((ty == 0x90 && d2 > 0) || (ty == 0xB0 && d1 != tcc && d2 > 0)) { set(u, "pkind", ty == 0x90 ? 0.f : 1.f); set(u, "pnum", (float)d1);
-      sixLearn = 0; status("SIXTEEN LEARNED: EACH KNOB TURNS ITS STEP'S NOTE, A PUSH SWITCHES IT ON OR OFF, PUSH AND TURN SETS ITS LENGTH", 6); changed(); }
+      sixLearn = 0; status("SIXTEEN LEARNED: EACH KNOB TURNS ITS STEP'S NOTE, A PUSH SWITCHES IT ON OR OFF, PUSH AND TURN SETS ITS LENGTH, A LONG PUSH ITS ACCENT", 6); changed(); }
     return true; }
   if (ty != 0xB0 && ty != 0x90 && ty != 0x80) return false;
   bool used = false;
@@ -1219,8 +1224,9 @@ bool Ui::sixteenMidi(int dev, unsigned char st, unsigned char d1, unsigned char 
     const int pk = (int)sixV(u, "pkind"), pn = (int)sixV(u, "pnum");
     const bool pushMsg = (pk == 0 && (ty == 0x90 || ty == 0x80)) || (pk == 1 && ty == 0xB0 && idxOf(pn) >= 0 && (pn < tcc || pn >= tcc + 64 || ch != mch));
     if (pushMsg) { const int i = idxOf(pn); if (i < 0) continue; used = true; const bool down = ty == 0x90 ? d2 > 0 : ty == 0xB0 ? d2 > 63 : false;
-      if (down) { if (u.sixDown[i] == 1) sixSet(u, i, 2, u.m->seq[Module::si(i, 1)].load() < 0.5f ? 1.f : 0.f); u.sixDown[i] = 1; }   // (pressed again with no letting go between: that was a tap)
-      else { if (u.sixDown[i] == 1) { sixSet(u, i, 2, u.m->seq[Module::si(i, 1)].load() < 0.5f ? 1.f : 0.f); status(sixSay(u, i, *eng, scaleOf(u, *eng), keyOf(u, *eng)), 1.5f); midiQuiet = 0.6f; } u.sixDown[i] = 0; }   // let go without turning: on, or off
+      const double tNow = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+      if (down) { if (u.sixDown[i] == 1) sixSet(u, i, 2, u.m->seq[Module::si(i, 1)].load() < 0.5f ? 1.f : 0.f); u.sixDown[i] = 1; u.sixDownAt[i] = tNow; }   // (pressed again with no letting go between: that was a tap)
+      else { if (u.sixDown[i] == 1) { if (tNow - u.sixDownAt[i] >= SIX_LONG) sixSet(u, i, 3, sixAcc(u.m, i) ? 0.f : 1.f); else sixSet(u, i, 2, u.m->seq[Module::si(i, 1)].load() < 0.5f ? 1.f : 0.f);   /* held a while without turning: its accent */ status(sixSay(u, i, *eng, scaleOf(u, *eng), keyOf(u, *eng)), 1.5f); midiQuiet = 0.6f; } u.sixDown[i] = 0; }   // let go without turning: on, or off
       if (sixV(u, "page") != (float)(i / 16 + 1)) set(&u, "page", (float)(i / 16 + 1)); u.sixHold = 6; continue; }
     if (ty != 0xB0) continue; const int i = idxOf(tcc); if (i < 0) continue; used = true;
     const int mode = (int)sixV(u, "tmode"); const bool rel = mode >= 1 && mode <= 3; const int nsc = (int)scales()[scaleOf(u, *eng)].steps.size();
@@ -1567,7 +1573,7 @@ void Ui::insertInto(const UiCable& c0, int mid) { UiMod *a = byId(c0.from), *b =
 void Ui::pointerUp(float sx, float sy) {
   const int wx = (int)sx + viewX, wy = (int)sy + viewY; const Drag d = drag; drag = Drag();
   if (d.kind == D_TEMPO) { changed(); return; }
-  if (d.kind == D_SIX && d.m) { if (!d.moved) { sixSet(*d.m, d.k, 2, d.m->m->seq[Module::si(d.k, 1)].load() < 0.5f ? 1.f : 0.f); status(sixSay(*d.m, d.k, *eng, scaleOf(*d.m, *eng), keyOf(*d.m, *eng)), 1.5f); } changed(); return; }   // a tap: on, or off
+  if (d.kind == D_SIX && d.m) { if (!d.moved) { if (d.held) sixSet(*d.m, d.k, 3, sixAcc(d.m->m, d.k) ? 0.f : 1.f); else sixSet(*d.m, d.k, 2, d.m->m->seq[Module::si(d.k, 1)].load() < 0.5f ? 1.f : 0.f);   /* (with SHIFT: its accent) */ status(sixSay(*d.m, d.k, *eng, scaleOf(*d.m, *eng), keyOf(*d.m, *eng)), 1.5f); } changed(); return; }   // a tap: on, or off
   if (d.kind == D_PAN && !d.moved && !picked.empty()) { picked.clear(); status("NOTHING SELECTED", 1); return; }   // a tap on empty space lets the selection go
   if (d.kind == D_BOX) {   // every module the box touches joins the selection
     const int x0 = std::min(d.vx0, wx), x1 = std::max(d.vx0, wx), y0 = std::min(d.vy0, wy), y1 = std::max(d.vy0, wy); int n = 0;

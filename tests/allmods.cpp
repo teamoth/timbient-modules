@@ -644,6 +644,14 @@ int main(int argc, char** argv) {
     float px, py; at(5, px, py); ui.pointerDown(px, py); ui.pointerUp(px, py); chk(on(5), "a tap switches it on");
     at(6, px, py); ui.pointerDown(px, py); ui.pointerMove(px, py - 12); ui.pointerUp(px, py - 12); chk(deg(6) == 3 && !on(6), "dragging up: its note, still off");
     ui.shiftHeld = true; ui.pointerDown(px, py); ui.pointerMove(px, py - 8); ui.pointerUp(px, py - 8); ui.shiftHeld = false; chk(len(6) == 2, "Shift-drag: its length");
+    auto acc = [&](int i) { return m->seq[Module::si(i, 1) + 1].load() >= 1.5f; };
+    at(7, px, py); ui.shiftHeld = true; ui.pointerDown(px, py); ui.pointerUp(px, py); ui.shiftHeld = false; chk(acc(7) && on(7), "Shift-click: its accent (and on)");
+    ui.shiftHeld = true; ui.pointerDown(px, py); ui.pointerUp(px, py); ui.shiftHeld = false; chk(!acc(7) && on(7), "and off again");
+    if (std::getenv("SHOT")) { ui.sixSet(*sx, 1, 3, 1); ui.sixSet(*sx, 3, 3, 1); ui.sixSet(*sx, 2, 2, 0); ui.sixSet(*sx, 2, 3, 1); ui.sixSet(*sx, 2, 2, 0); ui.sixSet(*sx, 4, 0, 7);
+      Canvas sc; sc.fine = true; sc.resize(700, 400); sc.beginFrame(); ui.draw(sc, 0.016f); applyTheme(sc, presets()[0].second); sc.toRGBA();
+      FILE* f = std::fopen("/tmp/six.ppm", "wb"); const int X0 = sx->x - 2, Y0 = sx->y - 2, W = g.w + 4, H = g.h + 4; std::fprintf(f, "P6 %d %d 255\n", W, H);
+      for (int y = Y0; y < Y0 + H; y++) for (int x = X0; x < X0 + W; x++) { const uint32_t v = sc.rgba[(size_t)y * 700 + x]; unsigned char rgb[3] = {(unsigned char)(v >> 16), (unsigned char)(v >> 8), (unsigned char)v}; std::fwrite(rgb, 1, 3, f); } std::fclose(f);
+      ui.sixSet(*sx, 1, 3, 0); ui.sixSet(*sx, 3, 3, 0); ui.sixSet(*sx, 2, 3, 0); }
     ui.pointerDown((float)(sx->x + 3 + cw + cw / 2), (float)(sx->y + g.vy + 4 * 12 + 2)); ui.pointerUp(0, 0); chk(sixV(*sx, "page") == 2, "a page mark");
     { sx->lit[0] = 0.15f; for (int k = 0; k < 20; k++) { c.beginFrame(); ui.draw(c, 0.016f); } chk(sx->lit[0] == 0, "a step's flash fades"); }
     c.beginFrame(); ui.draw(c, 0.016f); bool notes = false; for (auto& r : c.runs) if (r.s.size() >= 2 && r.s.size() <= 3) notes = true; chk(notes, "notes drawn in the grid");
@@ -652,6 +660,7 @@ int main(int argc, char** argv) {
     chk(sixV(*sx, "tcc") == 20 && sixV(*sx, "mch") == 0 && sixV(*sx, "tmode") == 1 && sixV(*sx, "pkind") == 0 && sixV(*sx, "pnum") == 36 && !ui.sixLearning(), "learned");
     const float d9 = std::max(0.f, deg(9)); ui.midiIn(0, 0xB0, 29, 65); chk(deg(9) == d9 + 1 && !on(9), "a turn: its note (still off)");
     ui.midiIn(0, 0x90, 45, 127); ui.midiIn(0, 0x80, 45, 0); chk(on(9), "a push: on");
+    ui.midiIn(0, 0x90, 45, 127); sx->sixDownAt[9] -= 1; ui.midiIn(0, 0x80, 45, 0); chk(on(9) && acc(9), "a long push: its accent (still on)");
     ui.midiIn(0, 0x90, 46, 127); ui.midiIn(0, 0xB0, 30, 66); ui.midiIn(0, 0x80, 46, 0); chk(len(10) == 2 && !on(10), "push and turn: its length (not switched)");
     ui.midiIn(0, 0xB0, 20 + 16 + 3, 65); chk(sixV(*sx, "page") == 2 && deg(19) >= 1, "page 2 by number");
     ui.midiIn(0, 0xB2, 20 + 4, 65); chk(sixV(*sx, "page") == 3 && deg(36) >= 1, "page 3 by channel");
@@ -670,7 +679,7 @@ int main(int argc, char** argv) {
       chk(r2 == 2 * nsc && deg(7) == 4 * nsc, "RANGE (" + std::to_string(r2) + ", " + std::to_string(deg(7)) + ")"); ui.set(sx, "range", 2); }
     // kept with the session
     { Json j = serializePatch(ui); Json f; Json::parse(j.dump(), f); ui.clearPatch(); loadPatch(ui, f); UiMod* s2 = nullptr; for (auto& up : ui.mods) if (up->m->def->type == "sixteen") s2 = up.get();
-      chk(s2 && s2->m->seq[Module::si(9, 1)].load() >= 0.5f && s2->m->seq[Module::si(6, 0)].load() == 3 && s2->m->seq[Module::si(6, 0) + 1].load() == 2 && s2->m->seq[Module::si(10, 1)].load() < 0.5f && sixV(*s2, "tcc") == 20, "saved and loaded"); }
+      chk(s2 && s2->m->seq[Module::si(9, 1)].load() >= 0.5f && s2->m->seq[Module::si(6, 0)].load() == 3 && s2->m->seq[Module::si(6, 0) + 1].load() == 2 && s2->m->seq[Module::si(10, 1)].load() < 0.5f && sixV(*s2, "tcc") == 20 && s2->m->seq[Module::si(9, 1) + 1].load() >= 1.5f, "saved and loaded"); }
     ui.clearPatch(); if (!ok) fails++; std::printf("sixteen:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
   // EXPORT WAV: on SAMPLER (always), GRAIN LOOPER (HELD) and STRETCH (FILE), and in the sound editor; SAVE TAKE has gone
   { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };
