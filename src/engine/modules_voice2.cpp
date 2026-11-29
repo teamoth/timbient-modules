@@ -63,6 +63,56 @@ static Reg rAnalog(new ModuleDef{"analog", "ANALOG", Cat::Voice, {{"TRIG", PType
      envP(0.005f, 0.4f, 0.6f, 0.6f, 0.8f), 0.3f);
    p.push_back(noMod(OP("type", "FILTER", {"CLASSIC", "SEM", "LADDER", "DIODE"}, 0))); p.push_back(only(pct("shape", "SHAPE", 0.f), "v:1")); p.push_back(only(pct("drive", "DRIVE", 0.2f), "v:2,3")); return p; }(), 0, 68, false, [] { return new Analog(); }});
 
+// ---------------- ACID: one note at a time, a saw or square through a squelchy diode filter (the classic bassline sound) ----------------
+// Each new note snaps the filter open (ENV MOD: how far) and lets it close over DECAY. A loud note (velocity near the top, or a
+// SIXTEEN step with its accent on) is an ACCENT: louder, a harder, shorter snap, and a sweep that builds over accents in a row.
+// A note that arrives while the last is still held SLIDES: the pitch glides to it and nothing restarts. A note's own length (a
+// SIXTEEN step 1 or more long) holds it into the next; otherwise it's held half a step (or a moment, when nothing says the step).
+struct Acid : Module {
+  enum { PITCHK, WAVE, CUT, RES, ENVMOD, DECAY, ACC, SLIDE, DRIVE };
+  Osc o; float st[4] = {}, xp = 0;
+  double now = 0, gateEnd = -1; float fNow = 110, fTo = 110, glK = 0, fenv = 0, kf = 0, amp = 0, ampK = 0, accHere = 0, accCap = 0, accGain = 1, gainTo = 1; bool held = false;
+  int iLevel = -1;
+  void prepare() override { iLevel = pi("level"); }
+  void trig(int, const Event& ev) override {
+    const float f = mtof(ev.note + e[PITCHK]); const bool acc = ev.acc || ev.vel >= 0.95f;
+    const float hold = ev.len > 0 ? ev.len : ev.period > 0 ? ev.period * 0.5f : 0.15f;
+    if (held && now <= gateEnd + 0.003) { fTo = f; glK = 1.f - std::exp(-1.f / (sr * std::max(0.005f, e[SLIDE]) / 3.f)); }   // SLIDE: still held, so glide there; nothing restarts
+    else { fNow = fTo = f; glK = 0; fenv = 1; amp = std::max(amp, 0.f); ampK = 0; }
+    if (!(held && now <= gateEnd + 0.003) || acc) { fenv = 1; accHere = acc ? e[ACC] : 0; }
+    kf = 1.f - std::exp(-3.f / (sr * (acc ? std::min(e[DECAY], 0.2f) : e[DECAY])));   // an accent closes fast, whatever DECAY says
+    gainTo = 1 + (acc ? e[ACC] * 0.9f : 0); held = true; gateEnd = now + hold;
+  }
+  void render(int a, int b) override {
+    const float lev = iLevel >= 0 ? e[iLevel] : 1, cut = e[CUT], rs = e[RES], em = e[ENVMOD] * 5, dv = 1 + e[DRIVE] * 7, ampDec = 1.f - std::exp(-1.f / (sr * 3.f)), ampRel = 1.f - std::exp(-1.f / (sr * 0.008f));
+    const float accUp = 1.f - std::exp(-1.f / (sr * 0.05f)), accDown = 1.f - std::exp(-1.f / (sr * 0.35f)), gK = 1.f - std::exp(-1.f / (sr * 0.004f)), kq = rs * 4.4f;
+    const Osc::Wave wv = e[WAVE] > 0.5f ? Osc::SQUARE : Osc::SAW;
+    for (int i = a; i < b; i++) {
+      now += 1.0 / sr;
+      if (held && now > gateEnd) held = false;
+      if (held) { if (ampK == 0) { amp += (1 - amp) * 0.25f; if (amp > 0.999f) { amp = 1; ampK = 1; } } else amp -= amp * ampDec; }   // on: open at once, then a slow fall
+      else { amp -= amp * ampRel; ampK = 0; }
+      if (amp < 1e-5f && !held) { amp = 0; out[0][0][i] = out[0][1][i] = 0; for (float& v : st) v *= 0.99f; continue; }
+      if (glK > 0) { fNow *= std::pow(fTo / fNow, glK); if (std::fabs(fNow / fTo - 1) < 1e-4f) { fNow = fTo; glK = 0; } }
+      fenv -= fenv * kf; const float accIn = accHere * fenv; accCap += (accIn - accCap) * (accIn > accCap ? accUp : accDown);
+      accGain += (gainTo - accGain) * gK;
+      const float fc = std::min(0.45f * sr, cut * std::exp2(em * fenv + accCap * 3.f)), a1 = 1 - std::exp(-TAU * fc / (2 * sr));
+      const float y = o.tick(wv, fNow, sr) * (wv == Osc::SQUARE ? 0.8f : 1.f); float ov = 0;
+      for (int os = 0; os < 2; os++) { const float xi = (os == 0 ? 0.5f * (xp + y) : y) * 0.6f;   // the diode ladder, at twice the rate inside
+        float u = atanh2(xi - (kq + accCap * 0.6f) * st[3]);
+        for (int k = 0; k < 4; k++) { const float tgt = k < 3 ? 0.6f * u + 0.4f * st[k + 1] : u; st[k] += a1 * (atanh2(tgt) - atanh2(st[k])); u = st[k]; }
+        ov = st[3]; }
+      xp = y; for (float& v : st) v = sane(v);
+      float z = ov * (1 + rs * 1.3f) * 2.9f; z = atanh2(z * dv) / std::sqrt(std::sqrt(dv));   // DRIVE: pushed into a gentle clip after the filter
+      z = sane(z * amp * accGain * 0.27f) * lev; out[0][0][i] = z; out[0][1][i] = z;
+    }
+  }
+};
+static Reg rAcid(new ModuleDef{"acid", "ACID", Cat::Voice, {{"TRIG", PType::Trig}}, {{"OUT", PType::Audio}},
+  {PITCH(), OP("wave", "WAVE", {"SAW", "SQUARE"}, 0), prHz("cut", "CUTOFF", 30, 8000, 300), pct("res", "RES", 0.7f), pct("envmod", "ENV MOD", 0.5f),
+   T("decay", "DECAY", 0.05f, 3, 0.5f), pct("acc", "ACCENT", 0.6f), T("slide", "SLIDE", 0.01f, 0.5f, 0.06f), pct("drive", "DRIVE", 0.2f), LEVEL()},
+  0, 68, false, [] { return new Acid(); }});
+
 // ---------------- FORMANT: a sung vowel, which can glide to another vowel ----------------
 static const float FORMANTS[5][3] = {{730, 1090, 2440}, {530, 1840, 2480}, {270, 2290, 3010}, {570, 840, 2410}, {300, 870, 2240}};   // A E I O U
 static float fmAt(float v, int k) { const float x = clampf(v, 0, 1) * 4; const int i = std::min(3, (int)x); const float fr = x - i; return FORMANTS[i][k] * (1 - fr) + FORMANTS[i + 1][k] * fr; }

@@ -283,6 +283,22 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 48000 * 6 / 64; k++) { eng.render(L.data(), R.data(), 64); for (int i = 0; i < 64; i++, n++) { const bool on = std::fabs(L[i]) > 0.05f; if (on && !above) starts.push_back(n); above = on; } }
     double per = 0; int cnt = 0; for (size_t i = 2; i < starts.size(); i++) { per += starts[i] - starts[i - 1]; cnt++; } per = cnt ? per / cnt / 48000.0 : 0;
     const bool ok = std::fabs(per - 1.0) < 0.003; if (!ok) fails++; std::printf("sampler loop: a pass every %.4fs (its length 1s, FADE 0.2s)%s\n", per, ok ? "" : "  WRONG"); }
+  // ACID: a note arriving while the last is held slides (no new snap of the filter, the pitch glides there); an accent is louder
+  { ui.clearPatch(); UiMod* out = ui.add("out", 300, 20); UiMod* ac = ui.add("acid", 0, 20); ui.connect(ac, "OUT", out, "IN"); ui.set(ac, "decay", 0.15f); ui.set(ac, "envmod", 0.8f);
+    std::vector<float> L(64), R(64);
+    auto grab = [&](float secs) { std::vector<float> o; for (int k = 0; k < (int)(48000 * secs / 64); k++) { eng.render(L.data(), R.data(), 64); o.insert(o.end(), L.begin(), L.end()); } return o; };
+    auto bright = [](const std::vector<float>& v, size_t a, size_t b) { double d = 0, r = 0; for (size_t i = a + 1; i < b; i++) { d += (v[i] - v[i - 1]) * (v[i] - v[i - 1]); r += v[i] * v[i]; } return r > 0 ? std::sqrt(d / r) : 0.0; };
+    auto period = [](const std::vector<float>& v, size_t a, size_t b) { std::vector<size_t> up; for (size_t i = a + 1; i < b; i++) if (v[i - 1] < 0 && v[i] >= 0) up.push_back(i); return up.size() > 2 ? (double)(up.back() - up.front()) / (up.size() - 1) : 0.0; };
+    auto two = [&](float len1, float vel2) { grab(0.6f); Event a; a.note = 45; a.vel = 0.8f; a.len = len1; eng.trigger(ac->m->id, 0, a); auto o = grab(0.2f);
+      Event b; b.note = 57; b.vel = vel2; b.len = 0.2f; eng.trigger(ac->m->id, 0, b); auto o2 = grab(0.3f); o.insert(o.end(), o2.begin(), o2.end()); return o; };
+    const auto sl = two(0.4f, 0.8f), re = two(0.05f, 0.8f), ax = two(0.05f, 1.f);
+    float wild = 0; { ui.set(ac, "res", 1); ui.set(ac, "drive", 1); ui.set(ac, "cut", 8000); ui.set(ac, "envmod", 1); ui.set(ac, "acc", 1);
+      for (int k = 0; k < 24; k++) { Event a; a.note = 30 + (k * 7) % 40; a.vel = 1; a.len = k % 3 ? 0.13f : 0.05f; eng.trigger(ac->m->id, 0, a); for (float x : grab(0.125f)) wild = std::isfinite(x) ? std::max(wild, std::fabs(x)) : 99.f; }
+      ui.set(ac, "res", 0.7f); ui.set(ac, "drive", 0.2f); ui.set(ac, "cut", 300); ui.set(ac, "envmod", 0.8f); ui.set(ac, "acc", 0.6f); }
+    const size_t B = (size_t)(0.2 * 48000) / 64 * 64; const double bS = bright(sl, B + 48, B + 1400), bR = bright(re, B + 48, B + 1400), pS = period(sl, B + 9000, B + 12000);
+    auto peak = [&](const std::vector<float>& v) { float m = 0; for (size_t i = B; i < B + 4800 && i < v.size(); i++) m = std::max(m, std::fabs(v[i])); return m; };
+    const bool ok = bR > bS * 1.3 && std::fabs(pS - 48000 / 220.0) < 4 && peak(ax) > peak(re) * 1.3f && wild < 0.9f; if (!ok) fails++;
+    std::printf("acid: brightness after a slide %.3f, after a new note %.3f; slid to a period of %.1f (220 Hz: %.1f); accent %.3f vs %.3f; everything up, accents in a row: peak %.3f%s\n", bS, bR, pS, 48000 / 220.0, peak(ax), peak(re), wild, ok ? "" : "  WRONG"); ui.clearPatch(); }
   // SAMPLER SNAP: LENGTH held to halves, or to whole eighths or sixteenths of the sound
   { ui.clearPatch(); UiMod* out = ui.add("out", 300, 20); UiMod* sm = ui.add("sample", 0, 20); ui.connect(sm, "OUT", out, "IN");
     AudioBuf* b = new AudioBuf(); b->sr = 48000; b->d.assign(48000, 0.f); for (int i = 0; i < 2400; i++) b->d[i] = 0.8f; eng.setBuffer(sm->m->id, b, 0); ui.set(sm, "fade", 0.01f);

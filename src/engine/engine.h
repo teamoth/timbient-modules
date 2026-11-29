@@ -44,7 +44,7 @@ struct ParamDef {
 };
 
 // a note or trigger travelling down a TRIG cable
-struct Event { float note = 60, vel = 1, period = 0, ppb = 0; int offset = 0; int sw = -1; float len = 0; };   // sw: a switch event (0 off, 1 on, 2 over); -1 for an ordinary trigger. len: how long the note lasts, in seconds (0: the voice decides, with its HOLD)
+struct Event { float note = 60, vel = 1, period = 0, ppb = 0; int offset = 0; int sw = -1; float len = 0; bool acc = false; };   // acc: an accented note (a SIXTEEN step with ACCENT on)   // sw: a switch event (0 off, 1 on, 2 over); -1 for an ordinary trigger. len: how long the note lasts, in seconds (0: the voice decides, with its HOLD)
 
 class Engine;
 class Module;
