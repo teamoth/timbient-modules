@@ -171,7 +171,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   auto put = [&](int j, int part) { if (j >= 0 && j < n && !used[j]) { used[j] = 1; L.order.push_back(j); L.part.push_back(part); } };
   auto key = [&](const char* k) { return d->paramIndex(k); };
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
-    {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
+    {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
   };
   auto sp = SPEC.find(d->type);

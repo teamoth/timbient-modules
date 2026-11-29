@@ -283,6 +283,16 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 48000 * 6 / 64; k++) { eng.render(L.data(), R.data(), 64); for (int i = 0; i < 64; i++, n++) { const bool on = std::fabs(L[i]) > 0.05f; if (on && !above) starts.push_back(n); above = on; } }
     double per = 0; int cnt = 0; for (size_t i = 2; i < starts.size(); i++) { per += starts[i] - starts[i - 1]; cnt++; } per = cnt ? per / cnt / 48000.0 : 0;
     const bool ok = std::fabs(per - 1.0) < 0.003; if (!ok) fails++; std::printf("sampler loop: a pass every %.4fs (its length 1s, FADE 0.2s)%s\n", per, ok ? "" : "  WRONG"); }
+  // SAMPLER SNAP: LENGTH held to halves, or to whole eighths or sixteenths of the sound
+  { ui.clearPatch(); UiMod* out = ui.add("out", 300, 20); UiMod* sm = ui.add("sample", 0, 20); ui.connect(sm, "OUT", out, "IN");
+    AudioBuf* b = new AudioBuf(); b->sr = 48000; b->d.assign(48000, 0.f); for (int i = 0; i < 2400; i++) b->d[i] = 0.8f; eng.setBuffer(sm->m->id, b, 0); ui.set(sm, "fade", 0.01f);
+    auto pass = [&](float len, int snap) { ui.set(sm, "len", len); ui.set(sm, "snap", (float)snap); std::vector<float> L(64), R(64); std::vector<long> st; bool above = false; long n = 0;
+      for (int k = 0; k < 48000 * 4 / 64; k++) { eng.render(L.data(), R.data(), 64); for (int i = 0; i < 64; i++, n++) { const bool on = std::fabs(L[i]) > 0.05f; if (on && !above) st.push_back(n); above = on; } }
+      double per = 0; int cnt = 0; for (size_t i = 2; i < st.size(); i++) { per += st[i] - st[i - 1]; cnt++; } return cnt ? per / cnt / 48000.0 : 0.0; };
+    const double f6 = pass(0.6f, 0), h6 = pass(0.6f, 1), g6 = pass(0.6f, 2), f3 = pass(0.3f, 0), h3 = pass(0.3f, 1), g3 = pass(0.3f, 2), s3 = pass(0.3f, 3);
+    auto near = [](double a, double b) { return std::fabs(a - b) < 0.004; };
+    const bool ok = near(f6, 0.6) && near(h6, 0.5) && near(g6, 0.625) && near(f3, 0.3) && near(h3, 0.25) && near(g3, 0.25) && near(s3, 0.3125); if (!ok) fails++;
+    std::printf("sampler snap: 0.6 free %.3f halves %.3f grid8 %.3f; 0.3 free %.3f halves %.3f grid8 %.3f grid16 %.4f%s\n", f6, h6, g6, f3, h3, g3, s3, ok ? "" : "  WRONG"); ui.clearPatch(); }
   // undo / redo only change what differs: a module that stays is the very same one (so it keeps playing)
   { ui.clearPatch(); ui.demoPatch(); run(eng, 0.3f); const std::string A = serializePatch(ui).dump(); Module* first = ui.mods[0]->m;
     ui.remove(ui.mods[3].get()); ui.set(ui.mods[0].get(), "speed", 5); ui.add("tracker", 10, 10); ui.unplug(ui.cables[0]); run(eng, 0.1f);

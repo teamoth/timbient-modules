@@ -20,7 +20,7 @@ static inline float readBuf(const std::vector<float>& d, double pos) {   // line
 // MULTI: up to eight recordings of one instrument, each with the note it was recorded at (ROOT); a note uses the nearest and is shifted the rest of the way.
 // It loops (crossfading each pass) or plays once per trigger; the PLAY style runs forwards, backwards, back and forth, or from a random place.
 struct Sample : Module {
-  enum { LOAD, KIND, SLICES, MODE, NOTES, START, LEN, PITCH, STYLE, ATK, REL, FADE, DRIFT, CUT, RES, VSENS, WIDTH, LEVEL_, EDIT_, EVERY, REC_, RECLEN, RECMODE, KEEP_, MON, SAVETAKE };
+  enum { LOAD, KIND, SLICES, MODE, NOTES, START, LEN, PITCH, STYLE, ATK, REL, FADE, DRIFT, CUT, RES, VSENS, WIDTH, LEVEL_, EDIT_, EVERY, REC_, RECLEN, RECMODE, KEEP_, MON, SAVETAKE, SNAP };
   // recording: 0 not, 1 waiting for the bar, 2 recording, 3 finishing an OVERDUB stopped part way through its first pass
   int recState = 0, takeSeq = 0, iChan = -1; long recN = 0, recLen = 0, overLen = 0; bool over = false, takePending = false, fb = false; const AudioBuf* overSrc = nullptr;
   long recClk = 0; double lastPulse = -1; float pulseP = 0, pulsePpb = 1;
@@ -65,6 +65,13 @@ struct Sample : Module {
       const int sl = ((k % N) + N) % N; s = dur * sl / N; len = std::max(0.02, dur / N * e[LEN]);
     } else {
       s = clampf((float)(e[START] * dur + wob), 0, (float)std::max(0.0, dur - 0.05)); len = std::max(0.05, e[LEN] * (dur - s));
+      if (const int sn = (int)(e[SNAP] + 0.5f); sn > 0 && dur > 0.1) {   // SNAP: START and LENGTH (as modulated) held to divisions of the sound
+        const double want = len; const int N = sn == 2 ? 8 : 16;
+        if (sn >= 2) s = std::min(std::round(s / dur * N) * dur / N, dur * (N - 1) / N);
+        if (sn == 1) len = dur / std::pow(2.0, std::max(0.0, std::round(std::log2(dur / want))));   // HALVES: the whole, a half, a quarter...
+        else len = std::max(1.0, std::round(want / dur * N)) * dur / N;                           // GRID: whole eighths or sixteenths
+        len = std::max(0.02, std::min(len, dur - s));
+      }
       if (e[STYLE] > 2.5f) { const double room = std::max(0.0, dur - len); s = rng.uni() * room; }   // RANDOM: anywhere a pass of that length fits
     }
     rate = clampf(shift, 0.0625f, 16); return true;
@@ -169,7 +176,8 @@ static Reg rSample(new ModuleDef{"sample", "SAMPLER", Cat::Voice, {{"TRIG", PTyp
    only(pctX("drift", "DRIFT", 3, 0), "region"), prHz("cut", "CUTOFF", 40, 20000, 20000), pct("res", "RES", 0), pct("vsens", "VEL SENS", 1), pct("width", "WIDTH", 0), LEVEL(), ACT("edit", "EDIT SOUND"),
    only(OP("every", "RESTART", {"OFF", "BEAT", "BAR", "2 BARS", "4 BARS", "8 BARS"}, 2), "clock"),
    OP("rec", "RECORD", {"OFF", "ON"}, 0), OP("reclen", "REC BARS", {"FREE", "1", "2", "4", "8", "16"}, 0), OP("recmode", "REC MODE", {"REPLACE", "OVERDUB"}, 0),
-   only(pct("keep", "KEEP", 0.8f), "overdub"), OP("mon", "MONITOR", {"OFF", "REC ONLY", "ALWAYS"}, 1), ACT("export", "EXPORT WAV")},
+   only(pct("keep", "KEEP", 0.8f), "overdub"), OP("mon", "MONITOR", {"OFF", "REC ONLY", "ALWAYS"}, 1), ACT("export", "EXPORT WAV"),
+   only(OP("snap", "SNAP", {"OFF", "HALVES", "GRID 8", "GRID 16"}, 0), "region")},
   12, 68, false, [] { return new Sample(); }});
 
 // ---------------- GRAIN LOOPER: a cloud of grains from what's coming in (LIVE), or from a sound it holds ----------------

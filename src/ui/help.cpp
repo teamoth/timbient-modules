@@ -136,6 +136,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"sample.notes", "Notes|ON plays the sound at the pitch of each note it gets; OFF always at its own pitch."},
   {"sample.start", "Start|Where in the sound it starts playing."},
   {"sample.len", "Length|How much of the sound it plays, from START."},
+  {"sample.snap", "Snap|Holds START and LENGTH to divisions of the sound, even while something modulates them, so a drum loop stays in time: HALVES plays the whole, a half, a quarter and so on; GRID 8 and GRID 16 start and stop on whole eighths or sixteenths of it."},
   {"sample.pitch", "Pitch|Plays the sound faster and higher, or slower and lower, in semitones."},
   {"sample.rev", "Play|FWD forwards, BACK backwards, BOUNCE there and back, RANDOM from a random place, forwards or backwards, each time."},
   {"sample.atk", "Attack|A fade at the start of each play, to soften it."},
