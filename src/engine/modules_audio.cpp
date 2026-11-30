@@ -327,7 +327,11 @@ struct Stretch : Module {
   }
   void frame() {   // a hop's worth played: the worker's window comes in, and the next is asked for
     const int st = state.load(std::memory_order_acquire);
-    if (st == 0) { ask(); compute(); }   // the very first: worked out here
+#ifdef TB_NO_THREADS
+    if (st == 0) { ask(); compute(); }   // the very first: worked out here (the web player has no worker)
+#else
+    if (st == 0) { ask(); state.store(1, std::memory_order_release); return; }   // the very first: asked of the worker too (worked out here, its two big FFTs made the sound late as a session or blend began); a hop of quiet meanwhile
+#endif
     if (st != 1) { std::swap(q[0], qb[0]); std::swap(q[1], qb[1]); std::copy(bandsB, bandsB + 32, bands); ask(); state.store(1, std::memory_order_release);
 #ifdef TB_NO_THREADS
       compute(); state.store(2, std::memory_order_release);

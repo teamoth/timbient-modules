@@ -64,7 +64,7 @@ struct Echo : Module {
   void render(int a, int b) override {
     const int n = b - a; if (n <= 0) return;
     want = std::max(0, std::min(NTYPES - 1, (int)std::lround(e[TYPE])));
-    if (cur < 0) { cur = want; clearAll(); }
+    if (cur < 0) { cur = want; for (auto& g : gr) g.on = false; hp[0] = hp[1] = lpz[0] = lpz[1] = 0; for (auto& z : strLp) z = 0; revPh = 0; }   /* (not the lines: prepare() has just made them, empty. Clearing them here, on the sound thread, made the first block late as a session or blend began) */
     if (want != cur && !fading) fading = true;   // a new TYPE: the old repeats fade out quickly, then the new one starts clean
     const int ty = cur;
     const bool frz = eng->freeze.load(std::memory_order_relaxed);

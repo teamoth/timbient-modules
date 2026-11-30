@@ -65,9 +65,10 @@ if(TIMBIENT_TESTS)
   add_executable(timbient_shot tests/shot.cpp ${ENGINE_SOURCES} ${UI_SOURCES})
   add_executable(timbient_allmods tests/allmods.cpp ${ENGINE_SOURCES} ${UI_SOURCES})
   add_executable(timbient_micost tests/micost.cpp ${ENGINE_SOURCES} ${UI_SOURCES})
+  add_executable(timbient_blendcost tests/blendcost.cpp src/app/audio_pack.cpp ${ENGINE_SOURCES} ${UI_SOURCES})   # what a blend costs the sound thread
   add_executable(timbient_webcore tests/webcore.cpp src/web/web_main.cpp src/app/audio_pack.cpp ${ENGINE_SOURCES} ${UI_SOURCES})   # the web player's core, as ordinary C++
   target_compile_definitions(timbient_webcore PRIVATE TB_NO_THREADS)
-  foreach(t timbient_render timbient_shot timbient_allmods timbient_micost timbient_webcore)
+  foreach(t timbient_render timbient_shot timbient_allmods timbient_micost timbient_webcore timbient_blendcost)
     target_link_libraries(${t} PRIVATE mutable)
   endforeach()
 endif()

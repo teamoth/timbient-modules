@@ -279,7 +279,7 @@ struct Reverb : Module {
   void render(int a, int b) override {
     const int n = b - a; if (n <= 0) return;
     want = std::max(0, std::min(NTYPES - 1, (int)std::lround(e[TYPE])));
-    if (cur < 0) { cur = want; clearAll(); xf = 1; }
+    if (cur < 0) { cur = want; xf = 1; }   /* (no clearing: prepare() has just made every line, empty. Clearing them all here, on the sound thread, made the first block late as a session or blend began) */
     if (want != cur && !fading) fading = true;   // a new TYPE: the old tail fades out quickly, then the new one starts clean
     const int ty = cur; const bool fz = frozen();
     const bool inf = e[DECAY] >= 99.f;
