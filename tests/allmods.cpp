@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
     if (d->type == "stretch") ui.set(m, "src", 1);  // stretch a file
     if (d->type == "looper") ui.set(m, "len", 1.5f);
     if (d->type == "sixteen") for (int k : {0, 4, 8, 12}) m->m->seq[Module::si(k, 1)].store(1);   // (it starts blank: some steps on, to hear it)   // (a short window, so it has heard something well within the 4 seconds)
-    if (d->type == "sample" || d->type == "looper" || d->type == "stretch") {   // give it a sound: a few seconds of a gliding tone with some noise
+    if (d->type == "sample" || d->type == "looper" || d->type == "stretch" || d->type == "breaks") {   // give it a sound: a few seconds of a gliding tone with some noise
       AudioBuf* b = new AudioBuf(); b->sr = 44100; b->d.resize(44100 * 3); float ph = 0; Rng rr(5);
       for (size_t i = 0; i < b->d.size(); i++) { ph += (220 + i * 0.003f) / 44100.f; b->d[i] = 0.6f * std::sin(TAU * ph) + 0.05f * rr.bi(); }
       eng.setBuffer(m->m->id, b); }
@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
   }
   // every voice must follow the note it's given: its sound should repeat at the note's period (or a whole multiple of it)
   for (const ModuleDef* d : allDefs()) {
-    if (d->cat != Cat::Voice || d->type == "sample" || d->type == "click" || d->type == "grains" || d->type == "euclid") continue;   // noise bursts, grain clouds and drums don't follow a note
+    if (d->cat != Cat::Voice || d->type == "sample" || d->type == "click" || d->type == "grains" || d->type == "euclid" || d->type == "breaks") continue;   // noise bursts, grain clouds and drums don't follow a note
     bool ok = true; char msg[160] = ""; int lags[2] = {0, 0}, li = 0;
     for (float nt : {57.f, 69.f}) { Engine e2; e2.setSampleRate(RATE); Ui u2(e2); UiMod* o = u2.add("out", 0, 0); UiMod* v = u2.add(d->type, 0, 0); u2.connect(v, "OUT", o, "IN");
       if (d->paramIndex("env") >= 0) u2.set(v, "env", 1);
@@ -283,6 +283,28 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 48000 * 6 / 64; k++) { eng.render(L.data(), R.data(), 64); for (int i = 0; i < 64; i++, n++) { const bool on = std::fabs(L[i]) > 0.05f; if (on && !above) starts.push_back(n); above = on; } }
     double per = 0; int cnt = 0; for (size_t i = 2; i < starts.size(); i++) { per += starts[i] - starts[i - 1]; cnt++; } per = cnt ? per / cnt / 48000.0 : 0;
     const bool ok = std::fabs(per - 1.0) < 0.003; if (!ok) fails++; std::printf("sampler loop: a pass every %.4fs (its length 1s, FADE 0.2s)%s\n", per, ok ? "" : "  WRONG"); }
+  // BREAKS: a "break" whose every sample says where it is in it (0.1 at the start up to 0.5 at the end), so what comes out
+  // shows which part plays when: in order and in time; CHOP out of order; REVERSE backwards; the BEATS guess
+  { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };
+    chk(breakBeats(1.765) == 4 && breakBeats(7.06) == 16 && breakBeats(0.44) == 1 && breakBeats(3.2) == 8, "BEATS guessed (" + std::to_string(breakBeats(1.765)) + " " + std::to_string(breakBeats(7.06)) + " " + std::to_string(breakBeats(3.2)) + ")");
+    ui.clearPatch(); UiMod* out = ui.add("out", 300, 20); UiMod* bk = ui.add("breaks", 0, 20); ui.connect(bk, "OUT", out, "IN"); eng.tempo.bpm.store(120);
+    AudioBuf* b = new AudioBuf(); b->sr = 48000; b->d.resize(96000); for (size_t i = 0; i < b->d.size(); i++) b->d[i] = 0.1f + 0.4f * i / b->d.size(); eng.setBuffer(bk->m->id, b, 0);
+    ui.set(bk, "beats", 4); ui.set(bk, "slices", 8); ui.set(bk, "level", 1); ui.set(out, "level", 1);   // 4 beats at 120: the 2 s break plays at its own speed, a slice every 0.25 s
+    std::vector<float> L(64), R(64); auto grab = [&](float secs) { std::vector<float> o; for (int k = 0; k < (int)(48000 * secs / 64); k++) { eng.render(L.data(), R.data(), 64); o.insert(o.end(), bk->m->out[0][0].begin(), bk->m->out[0][0].begin() + 64); } return o; };   // (BREAKS' own output, before OUT)
+    grab(0.3f); auto o = grab(4.f);
+    auto where = [&](size_t i) { return (o[i] - 0.1f) / 0.4f; };   // what it read: back to a place in the break
+    int ups = 0, wraps = 0, downs = 0; for (size_t i = 200; i + 200 < o.size(); i += 200) { const float d = where(i + 200) - where(i); if (d > 0) ups++; else if (d < -0.5f) wraps++; else downs++; }
+    float m0 = 1e9f, m1 = -1e9f; for (float v : o) { m0 = std::min(m0, v); m1 = std::max(m1, v); }
+    chk(ups > 80 && wraps >= 1 && wraps <= 3 && downs <= wraps + 2, "in order (" + std::to_string(ups) + " up, " + std::to_string(wraps) + " round, " + std::to_string(downs) + " down)");
+    ui.set(bk, "rev", 1); o = grab(2.f); ups = downs = 0; for (size_t i = 3000; i + 300 < o.size(); i += 300) { const float d = where(i + 100) - where(i); if (d > 0.0005f) ups++; else if (d < -0.0005f) downs++; }
+    chk(downs > ups * 3, "REVERSE: backwards (" + std::to_string(downs) + " down, " + std::to_string(ups) + " up)"); ui.set(bk, "rev", 0);
+    ui.set(bk, "chop", 1); o = grab(4.f); int jumps = 0; for (size_t s = 1; s < 15; s++) { const size_t i = (size_t)(s * 0.25 * 48000) + 1200; const float w = where(i); const int sl = (int)(w * 8); if (sl != (int)((s + 1) % 8) && sl != (int)(s % 8)) jumps++; }
+    chk(jumps >= 6, "CHOP: out of order (" + std::to_string(jumps) + " of 14)"); ui.set(bk, "chop", 0);
+    ui.set(bk, "stut", 1); o = grab(2.f); int back = 0; for (size_t i = 300; i < o.size(); i += 300) if (where(i) - where(i - 300) < -0.02f && where(i) - where(i - 300) > -0.2f) back++;
+    chk(back >= 8, "STUTTER: starts again within a slice (" + std::to_string(back) + ")"); ui.set(bk, "stut", 0);
+    if (std::getenv("SHOT")) { bk->snd[0].peaks.assign(64, 0.f); for (int k = 0; k < 64; k++) bk->snd[0].peaks[k] = (k % 8 == 0 ? 0.9f : k % 4 == 0 ? 0.6f : 0.25f); bk->snd[0].secs = 2; ui.set(bk, "chop", 0.3f); ui.viewX = ui.viewY = 0; bk->x = 10; bk->y = 10; grab(1.1f); Canvas sc; sc.resize(200, 200); sc.beginFrame(); ui.draw(sc, 0.016f); applyTheme(sc, presets()[0].second); sc.toRGBA();
+      FILE* f = std::fopen("/tmp/breaks.ppm", "wb"); std::fprintf(f, "P6 %d %d 255\n", sc.W, sc.H); for (auto px : sc.rgba) { unsigned char rgb[3] = {(unsigned char)(px >> 16), (unsigned char)(px >> 8), (unsigned char)px}; std::fwrite(rgb, 1, 3, f); } std::fclose(f); }
+    eng.tempo.bpm.store(100); ui.clearPatch(); if (!ok) fails++; std::printf("breaks:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
   // ACID: a note arriving while the last is held slides (no new snap of the filter, the pitch glides there); an accent is louder
   { ui.clearPatch(); UiMod* out = ui.add("out", 300, 20); UiMod* ac = ui.add("acid", 0, 20); ui.connect(ac, "OUT", out, "IN"); ui.set(ac, "decay", 0.15f); ui.set(ac, "envmod", 0.8f);
     std::vector<float> L(64), R(64);

@@ -351,12 +351,12 @@ int main(int argc, char** argv) {
           ui.openDropdown(c); };
         ui.openDropdown(r); };
       ui.openDropdown(l); return true; }
-    if ((ty == "sample" || ty == "looper" || ty == "stretch") && k == "edit") {   // EDIT SOUND: the editor, with this module's sound (for SAMPLE, the place on show)
+    if ((ty == "sample" || ty == "looper" || ty == "stretch" || ty == "breaks") && k == "edit") {   // EDIT SOUND: the editor, with this module's sound (for SAMPLE, the place on show)
       const int slot = ty == "sample" ? std::max(0, std::min(UiMod::SLOTS - 1, u->shown)) : 0; const UiMod::Snd& sd = u->snd[slot];
       if (sd.id.empty()) { ui.status("THERE'S NO SOUND TO EDIT YET: LOAD ONE FIRST", 4); return true; }
       std::string err; AudioBuf* b = decodeAudio(audioDir + sd.id + ".wav", 600, err, true); if (!b) { ui.status(err, 4); return true; }
       ui.openEditor(u->m->id, slot, sd.name, std::move(b->d), b->sr, std::move(b->r)); delete b; return true; }
-    if ((ty == "sample" || ty == "looper" || ty == "stretch") && (k == "load" || k.rfind("load:", 0) == 0)) {   // LOAD FILE: KIT and MULTI take several at once, into the empty places
+    if ((ty == "sample" || ty == "looper" || ty == "stretch" || ty == "breaks") && (k == "load" || k.rfind("load:", 0) == 0)) {   // LOAD FILE: KIT and MULTI take several at once, into the empty places
       const bool many = ty == "sample" && u->m->p[1].load() >= 2 && k == "load"; const int slot = k == "load" ? (many ? -1 : 0) : std::atoi(k.c_str() + 5);
       ui.openBrowser(u->m->id, slot, browseDir()); return true; }
     if (ty == "looper" && k == "catch") { catchSound(u, false); return true; }
@@ -366,7 +366,7 @@ int main(int argc, char** argv) {
       q.pick = [&, devs](int j) { if (j > (int)devs.size()) return; const std::string nm = j == 0 ? std::string() : devs[j - 1].first; settings.set("inputDevice", Json::string(nm)); saveSettings();
         if (!capture.start(*curEng, nm, BUFFERS[sound.bufIdx])) ui.status("COULD NOT OPEN THAT INPUT", 5); else ui.status("INPUT: " + capture.name + " (FOR EVERY AUDIO IN)", 3); };
       ui.openDropdown(q); return true; }
-    if ((ty == "sample" || ty == "looper" || ty == "stretch") && k == "export") {   // EXPORT WAV: the sound (for SAMPLE, the place on show) to a file
+    if ((ty == "sample" || ty == "looper" || ty == "stretch" || ty == "breaks") && k == "export") {   // EXPORT WAV: the sound (for SAMPLE, the place on show) to a file
       const UiMod::Snd& sd = u->snd[ty == "sample" ? std::max(0, std::min(UiMod::SLOTS - 1, u->shown)) : 0];
       if (sd.id.empty()) { ui.status("THERE'S NO SOUND TO EXPORT YET", 3); return true; }
       std::string nm = sd.name; if (nm.empty()) { char ts[32]; const std::time_t tt = std::time(nullptr); std::strftime(ts, 32, "take %Y-%m-%d %H%M", std::localtime(&tt)); nm = ts; }
@@ -884,9 +884,11 @@ int main(int argc, char** argv) {
           int slot = r.slot; if (slot < 0) { for (int k = 0; k < UiMod::SLOTS; k++) if (u->snd[k].id.empty()) { slot = k; break; } if (slot < 0) { ui.status("ALL 8 PLACES ARE FULL: TAP A NUMBER TO REPLACE ONE", 5); continue; } }
           const int ci = u->m->def->paramIndex("chan"); const bool st = ci >= 0 && u->m->p[ci].load() > 0.5f;   // CHANNELS: STEREO keeps a file's left and right
           AudioBuf* b = decodeAudio(r.path, u->m->def->type == "looper" ? 60 : 600, err, st); if (!b) { ui.status(err, 5); continue; }
-          if (u->m->def->type == "sample" || u->m->def->type == "stretch") { float mx = 0; for (float v : b->d) mx = std::max(mx, std::fabs(v)); for (float v : b->r) mx = std::max(mx, std::fabs(v)); if (mx > 1e-4f) { for (auto& v : b->d) v *= 0.9f / mx; for (auto& v : b->r) v *= 0.9f / mx; } }   // quiet recordings come in at full level
+          if (u->m->def->type == "sample" || u->m->def->type == "stretch" || u->m->def->type == "breaks") { float mx = 0; for (float v : b->d) mx = std::max(mx, std::fabs(v)); for (float v : b->r) mx = std::max(mx, std::fabs(v)); if (mx > 1e-4f) { for (auto& v : b->d) v *= 0.9f / mx; for (auto& v : b->r) v *= 0.9f / mx; } }   // quiet recordings come in at full level
           std::string nm = r.path.substr(r.path.find_last_of("/\\") + 1); for (auto& ch : nm) ch = (char)std::toupper((unsigned char)ch);
           const int rn = noteInName(r.path); u->snd[slot].root = rn >= 0 ? (float)rn : 60.f; u->shown = slot;   // MULTI: the ROOT note from the file name, if it names one
+          if (u->m->def->type == "breaks") { const int bt = breakBeats(b->dur()), bk = u->m->def->paramIndex("beats"); if (bk >= 0) u->m->p[bk].store((float)bt);   // BREAKS: how many beats it holds, guessed from its length
+            const int secs = (int)std::lround(b->dur()); giveSound(u, b, true, slot, nm); (void)secs; char bb[96]; std::snprintf(bb, 96, "LOADED: %d BEATS, A %.0f BPM BREAK (CHANGE BEATS IF THAT'S WRONG)", bt, bt * 60.0 / std::max(0.01, (double)u->snd[slot].secs)); ui.status(bb, 5); continue; }
           const int secs = (int)std::lround(b->dur()); giveSound(u, b, true, slot, nm);
           ui.status("LOADED " + std::to_string(secs) + "S" + (u->m->def->type == "sample" && u->m->p[1].load() >= 2 ? " INTO PLACE " + std::to_string(slot + 1) + (rn >= 0 ? ", ROOT " + noteName(rn) : "") : "")); continue; }
         if (r.open) { Json f; if (!Json::parse(readFile(r.path), f)) { ui.status("THAT FILE COULD NOT BE READ", 5); continue; }

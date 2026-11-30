@@ -375,7 +375,7 @@ struct Breaks : Module {
     return e[BEATS] * 60.0 / (e[SYNC] > 0.5f ? eng->tempo.bpm.load(std::memory_order_relaxed) : e[BPM]); }
   void startVoice(double from, double inc, double secs) {
     Vo& o = v[cur]; if (o.on) { o.out = true; o.gk = 1.f / (0.003f * sr); }   // the slice playing fades out quickly as the next comes in
-    cur ^= 1; Vo& n = v[cur]; n.on = true; n.out = false; n.p = from; n.inc = inc; n.g = 0; n.gk = 1.f / (0.002f * sr); n.left = secs * sr;
+    cur ^= 1; Vo& n = v[cur]; n.on = true; n.out = false; n.p = from; n.inc = inc; n.g = 0; n.gk = 1.f / (0.003f * sr); n.left = secs * sr + 1;   // (+1: at a full GATE the next slice, not the gate, ends it, so the two fades match. In as the last goes out, over the same 3 ms: slices that follow on join seamlessly)
   }
   void step() {
     if (!buf || buf->d.size() < 64) return;
@@ -418,7 +418,7 @@ struct Breaks : Module {
 static Reg rBreaks(new ModuleDef{"breaks", "BREAKS", Cat::Voice, {{"CLOCK", PType::Trig}, {"RESET", PType::Trig}}, {{"OUT", PType::Audio}},
   {ACT("load", "LOAD FILE"), only(tog(OP("sync", "TEMPO", {"OWN", "SHARED"}, 1)), "free"), only(fmt([] { auto q = ST("bpm", "BPM", 20, 240, 90); q.step = 0.1f; return q; }(), [](float v) { return bpmText(v); }), "own"),
    stepper(noMod(ST("beats", "BEATS", 1, 64, 4))), stepper(noMod(ST("slices", "SLICES", 2, 64, 16))), pct("chop", "CHOP", 0), pct("stut", "STUTTER", 0), pct("rev", "REVERSE", 0),
-   ST("pitch", "PITCH", -24, 24, 0), pct("gate", "GATE", 1), ACT("edit", "EDIT SOUND"), ACT("export", "EXPORT WAV")}, 12, 68, false, [] { return new Breaks(); }});
+   ST("pitch", "PITCH", -24, 24, 0), pct("gate", "GATE", 1), ACT("edit", "EDIT SOUND"), ACT("export", "EXPORT WAV"), LEVEL()}, 12, 68, false, [] { return new Breaks(); }});
 
 // ---------------- LISTEN: hears which key and scale a sound is in ----------------
 // Every 1/10 s or so it takes the last 8192 samples, measures how strongly each of the 12 note names sounds

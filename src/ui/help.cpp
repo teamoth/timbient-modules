@@ -6,6 +6,7 @@
 
 namespace tb {
 static const std::map<std::string, std::string> MODULES = {
+  {"breaks", "Breaks|Plays a drum break in time, cut into slices, and cuts it up as it goes. LOAD FILE a break (it guesses how many BEATS it is); it plays at the tempo (faster or slower, its pitch moving with it, as on the old samplers). CHOP, STUTTER and REVERSE rearrange it. With a CLOCK patched in, each pulse plays the next slice."},
   {"sample", "Sampler|Plays a sound file or a recording, from triggers. Record into it through IN with the RECORD button; each take becomes its sound."},
   {"looper", "Grain Looper|A cloud of tiny grains: LIVE takes them from the last few seconds coming in, HELD from a sound it caught or loaded."},
   {"stretch", "Stretch|Stretches sound out hugely in time without changing its pitch, into slow, smeared washes (like PaulStretch)."},
@@ -131,6 +132,15 @@ static const std::map<std::string, std::string> PARAMS = {
   {"ch", "Channel|Which MIDI channel it uses."},
   {"ceil", "Ceiling|The loudest it lets the sound get."},
   // SAMPLER
+  {"breaks.beats", "Beats|How many beats the break is (4 for a bar). It sets how fast it plays: its length is stretched or squeezed to fill that many beats at the tempo."},
+  {"breaks.slices", "Slices|How many equal slices it's cut into. 16 in a bar of 4 is a slice for every 16th note."},
+  {"breaks.chop", "Chop|How likely each slice is to be swapped for another one from anywhere in the break."},
+  {"breaks.stut", "Stutter|How likely each slice is to stutter: its start repeated 2 or 4 times in its place."},
+  {"breaks.rev", "Reverse|How likely each slice is to play backwards."},
+  {"breaks.pitch", "Pitch|Each slice higher or lower (in semitones) while the beat stays in time: higher ends early, lower is cut short."},
+  {"breaks.gate", "Gate|How much of each slice sounds: lower for tighter, choppier hits."},
+  {"breaks.sync", "Tempo|SHARED follows the session's tempo; OWN plays at its own BPM."},
+  {"breaks.bpm", "BPM|Its own tempo (TEMPO: OWN)."},
   {"sample.kind", "Sounds|ONE plays one sound; SLICES cuts it into equal parts across the notes; KIT and MULTI hold a sound per note."},
   {"sample.slices", "Slices|How many equal parts the sound is cut into (SOUNDS: SLICES)."},
   {"sample.mode", "Trig|LOOP plays round and round; ONCE plays through once on each trigger."},
@@ -551,6 +561,8 @@ static const std::map<std::string, std::string> PARAMS = {
 // sockets: "type>NAME" for an output, "type<NAME" for an input; then shared by direction and name
 static const std::map<std::string, std::string> PORTS = {
   {"<TRIG", "Trig In|Notes in: patch a sequencer's TRIG (or a NOTE GRID's, or MIDI IN's NOTES OUT) here to play it."},
+  {"breaks<CLOCK", "Clock|Each pulse here plays the next slice (in place of its own timing)."},
+  {"breaks<RESET", "Reset|A trigger here starts it again from its first slice."},
   {"sixteen<RESET", "Reset|A trigger here starts it again from its first step (its last, going BACKWARD)."},
   {"<CLOCK", "Clock In|Patch a clock here (CLOCK's PULSE, a sequencer's PULSE, MIDI IN's CLOCK) and it runs in step with it."},
   {"<IN", "In|Sound in: patch a voice's or an effect's OUT here."},

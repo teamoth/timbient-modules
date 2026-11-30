@@ -260,7 +260,9 @@ private:
 // scales and keys, shared with the screen
 struct ScaleDef { const char* name; std::vector<int> steps; };
 const std::vector<ScaleDef>& scales();
-float pitchSteps(float semis, int mode, int scale);   // an LFO's STEPS on a pitch: 1 in 6s, 2 to fifths and octaves, 3 to steps of the scale (semitones from the root)
+float pitchSteps(float semis, int mode, int scale);
+inline int breakBeats(double secs) {   // BREAKS: a loop this long, how many beats (a power of two) puts it at a break's usual tempo, 80 to 160 BPM
+  if (secs <= 0) return 4; int best = 4; double bd = 1e9; for (int b = 1; b <= 64; b *= 2) { const double bpm = b * 60.0 / secs; if (bpm >= 80 && bpm < 160) return b; const double d = std::fabs(std::log2(bpm / 120)); if (d < bd) { bd = d; best = b; } } return best; }   // an LFO's STEPS on a pitch: 1 in 6s, 2 to fifths and octaves, 3 to steps of the scale (semitones from the root)
 float midiOf(int degree, int root, int scale);
 // which key and scale best explain how much of each of the 12 notes there is (LISTEN, and the sound browser)
 struct KeyMatch { int root = 0, scale = 0, root2 = 0, scale2 = 0; float conf = 0, conf2 = 0; };

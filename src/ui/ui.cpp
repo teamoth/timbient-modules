@@ -61,7 +61,7 @@ static int typeCol(PType t) { return t == PType::Audio ? 43 : t == PType::Trig ?
 // the ADD menu, in the web version's order (types not built yet are skipped)
 static const std::vector<std::pair<std::string, std::vector<std::string>>> MENU = {
   {"RHYTHM", {"clock", "tracker", "sixteen", "keys", "clump", "bursts", "orbits", "hops", "walker", "tombola", "tools", "nloop", "journey", "midi", "midiout", "qwerty"}},
-  {"VOICES", {"tone", "pluck", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "noinput", "audioin"}},
+  {"VOICES", {"tone", "pluck", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "noinput", "audioin"}},
   {"PROCESS", {"amp", "vca", "filter", "phaser", "echo", "reverb", "pitchshift", "stretch", "resonator", "ducker", "looper", "tape", "comp", "limit", "master", "mixer", "xfade", "level", "listen", "spectrum"}},
   {"MOD", {"lfo", "env", "rand", "follow"}},
   {"MISC", {"notes"}}};
@@ -178,7 +178,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   if (sp != SPEC.end()) { int part = 0; for (auto& k : sp->second) { if (k == "|") { part++; continue; } put(key(k.c_str()), part); } for (int j = 0; j < n; j++) put(j, part); }   // anything not named: at the end
   else {
     static const std::map<std::string, std::vector<std::string>> MODES = {
-      {"looper", {"src", "freeze"}}, {"stretch", {"src", "freeze"}}, {"filter", {"type", "cut", "res", "vowel", "shape", "drive"}}, {"amp", {"type", "gain", "amt", "rate", "tone", "mix"}}, {"phaser", {"type", "rate", "depth", "time", "centre", "stages", "fb"}}, {"pluck", {"type", "rmodel", "rstruct", "rpos", "body", "symp"}}, {"resonator", {"type", "rmodel", "rstruct", "rpos"}}, {"pad", {"type", "wave", "scan", "tilt", "even", "shim", "spread"}}, {"analog", {"type", "shape", "drive"}}, {"breath", {"type", "blow", "jet", "stiff"}}, {"formant", {"type", "size"}}, {"fold", {"type"}}, {"tape", {"type", "age"}}, {"comp", {"type", "colour"}}, {"mi", {"voice", "env"}}, {"clock", {"sync", "bpm"}}, {"tracker", {"sync", "bpm"}},
+      {"looper", {"src", "freeze"}}, {"stretch", {"src", "freeze"}}, {"breaks", {"load", "edit", "export", "|", "sync", "bpm", "beats", "slices", "|", "chop", "stut", "rev", "|", "pitch", "gate", "|", "pan", "level"}}, {"filter", {"type", "cut", "res", "vowel", "shape", "drive"}}, {"amp", {"type", "gain", "amt", "rate", "tone", "mix"}}, {"phaser", {"type", "rate", "depth", "time", "centre", "stages", "fb"}}, {"pluck", {"type", "rmodel", "rstruct", "rpos", "body", "symp"}}, {"resonator", {"type", "rmodel", "rstruct", "rpos"}}, {"pad", {"type", "wave", "scan", "tilt", "even", "shim", "spread"}}, {"analog", {"type", "shape", "drive"}}, {"breath", {"type", "blow", "jet", "stiff"}}, {"formant", {"type", "size"}}, {"fold", {"type"}}, {"tape", {"type", "age"}}, {"comp", {"type", "colour"}}, {"mi", {"voice", "env"}}, {"clock", {"sync", "bpm"}}, {"tracker", {"sync", "bpm"}},
       {"lfo", {"sync"}}, {"journey", {"steps", "order", "moves"}}, {"noinput", {"route", "pulse", "prate"}}, {"euclid", {"lane", "st1", "hi1", "ro1", "tu1", "de1", "ch1", "lv1", "st2", "hi2", "ro2", "tu2", "de2", "ch2", "lv2", "st3", "hi3", "ro3", "tu3", "de3", "ch3", "lv3", "st4", "hi4", "ro4", "tu4", "de4", "ch4", "lv4"}}, {"pitchshift", {"mode", "shift", "fine", "inkey", "sub", "sub2", "up", "detune", "h1", "h2", "h3"}}, {"echo", {"type", "wow", "drive", "age", "pattern", "shift", "bend", "sweep", "smear", "crush", "scatter", "density"}}, {"reverb", {"type", "shift", "amount", "fall", "spread", "blur", "tilt", "hold", "drive", "wow", "density", "scatter", "lowdec", "hidec", "freeze"}}};
     const bool keyed = d->keyIdx >= 0;
     put(key("poly"), 0); for (int j = 0; j < n; j++) if (recButton(d, d->params[j])) put(j, 0);
@@ -436,7 +436,7 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     for (int i = 0; i < w; i += 2) c.px(x + i, y + 2, 18);
     const float k = 0.5f + 0.5f * std::sin(D(0) * TAU) * m->p[1].load(); c.rect(x + (int)std::lround(k * (w - 3)), y, 3, 5, 17);
     if (m->p[5].load() > 0.5f) c.rect(x + (int)std::lround((1 - k) * (w - 3)), y + 1, 3, 3, 3);
-  } else if (ty == "sample" || ty == "looper" || ty == "stretch") {   // the sound's outline; the region or slices (Sample); playheads and grains
+  } else if (ty == "sample" || ty == "looper" || ty == "stretch" || ty == "breaks") {   // the sound's outline; the region or slices (Sample); playheads and grains
     const bool smp = ty == "sample"; const int kind = smp ? (int)m->p[1].load() : 0, multi = kind >= 2; int top = y;
     if (multi) {   // KIT / MULTI: a numbered place for each sound; tap one to load, replace, set its ROOT or remove it
       for (int k = 0; k < UiMod::SLOTS; k++) { const int bx = x + k * 6; const bool has = !u.snd[k].id.empty(), sel = k == u.shown;
@@ -456,13 +456,18 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
       for (int i = 0; i < w; i++) { const int k = std::min(63, i * 64 / std::max(1, w)); const int h = (int)std::lround(std::min(1.f, D(64 + k) * 1.4f) * 5);
         for (int j = -h; j <= h; j++) c.px(x + i, y + 6 + j, fz ? 11 : 48); if (!h) c.px(x + i, y + 6, 21); }
       char b[32]; std::snprintf(b, 32, fz ? "FROZEN" : "LIVE %dS", (int)m->p[3].load()); tag(b, fz ? 11 : 18); }
-    else if (sd.peaks.empty()) { c.text(sd.missing ? "LOAD IT AGAIN" : multi ? (u.snd[u.shown].id.empty() ? "TAP A NUMBER" : "") : smp ? "LOAD OR RECORD" : ty == "stretch" ? "TAP LOAD FILE" : "LISTENING", x + (multi ? 2 : 2), multi ? top : y + 4, sd.missing ? 14 : 18); }
+    else if (sd.peaks.empty()) { c.text(sd.missing ? "LOAD IT AGAIN" : multi ? (u.snd[u.shown].id.empty() ? "TAP A NUMBER" : "") : smp ? "LOAD OR RECORD" : ty == "stretch" ? "TAP LOAD FILE" : ty == "breaks" ? "LOAD A BREAK" : "LISTENING", x + (multi ? 2 : 2), multi ? top : y + 4, sd.missing ? 14 : 18); }
     else {
       const float a0 = smp && kind != 1 ? m->p[5].load() : 0, b0 = smp && kind != 1 ? a0 + m->p[6].load() * (1 - a0) : 1;
       for (int i = 0; i < w; i++) { const float fx = (float)i / w; const int h = (int)std::lround(sd.peaks[std::min(sd.peaks.size() - 1, (size_t)(fx * sd.peaks.size()))] * amp), col = fx >= a0 && fx <= b0 ? 48 : 21;
         for (int j = -h; j <= h; j++) c.px(x + i, mid + j, col); }
       if (smp && kind == 1) { const int N = std::max(1, (int)m->p[2].load()); for (int k = 1; k < N; k++) { const int sx = x + (int)std::lround((float)k / N * (w - 1)); for (int j = 0; j < 12; j += 2) c.px(sx, y + j, 24); } }   // where the slices are cut
       else if (smp) for (float xx : {a0, b0}) for (int j = top - y; j < 12; j += 2) c.px(x + (int)std::lround(xx * (w - 1)), y + j, 24);
+      if (ty == "breaks") {   // BREAKS: where the slices are cut, the one playing lit, and where it is
+        const int N = std::max(1, (int)std::lround(m->p[m->def->paramIndex("slices")].load())), sl = (int)D(2);
+        if (D(0) > 0.5f && sl >= 0 && sl < N) { const int x0 = x + (int)std::lround((float)sl / N * (w - 1)), x1 = x + (int)std::lround((float)(sl + 1) / N * (w - 1)); c.rect(x0, y + 11, std::max(1, x1 - x0), 1, 17); }
+        for (int k = 1; k < N; k++) { const int sx = x + (int)std::lround((float)k / N * (w - 1)); for (int j = 0; j < 11; j += 2) c.px(sx, y + j, 24); }
+        if (D(0) > 0.5f) { const int px = x + (int)std::lround(clampf(D(1), 0, 1) * (w - 1)); for (int j = 0; j < 11; j++) c.px(px, y + j, 12); } }
       if (smp) { const int n = (int)D(0); for (int k = 0; k < n && k < 12; k++) { if (multi && (int)D(20 + k) != u.shown) continue; const int px = x + (int)std::lround(clampf(D(1 + k), 0, 1) * (w - 1)); for (int j = top - y; j < 12; j++) c.px(px, y + j, 12); } }
     }
     const int monK = smp ? m->def->paramIndex("mon") : -1; const int monV = monK >= 0 ? (int)std::lround(m->p[monK].load()) : 0;
@@ -473,7 +478,7 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
       else if (st == 2) { if (D(44) > 0) std::snprintf(b, 40, "%s %.1F/%.0FS", od ? "OVERDUB" : "REC", D(41), D(44)); else std::snprintf(b, 40, "%s %.1FS", od ? "OVERDUB" : "REC", D(41)); }
       else std::snprintf(b, 40, "LOOP: NO MONITOR");
       std::string l = b; l = l.substr(0, (size_t)std::max(4, (w - 2) / 4)); if (sd.peaks.empty()) c.rect(x, y, w, 12, 25); else c.rect(x, y, Canvas::tw(l) + 2, 7, 25); c.text(l, x + 1, y + (sd.peaks.empty() ? 3 : 1), st ? 14 : 18); }
-    if (!smp && D(0) >= 0) { const int hx = x + (int)std::lround(clampf(D(0), 0, 1) * (w - 1)); for (int j = ty == "looper" && m->p[0].load() < 0.5f ? 8 : 0; j < 12; j++) c.px(hx, y + j, 12);   // LIVE: below its words
+    if (!smp && ty != "breaks" && D(0) >= 0) { const int hx = x + (int)std::lround(clampf(D(0), 0, 1) * (w - 1)); for (int j = ty == "looper" && m->p[0].load() < 0.5f ? 8 : 0; j < 12; j++) c.px(hx, y + j, 12);   // LIVE: below its words
       const int n = (int)D(1); for (int k = 0; k < n && k < 30; k++) c.px(x + (int)std::lround(clampf(D(2 + k), 0, 1) * (w - 1)), y + 6 + (int)(std::rand() % 9) - 4, 4); }
   } else if (ty == "comp" || ty == "limit" || ty == "master") {   // how loud it is (top) and how much it's turning down (red, from the right)
     stereoMeter(c, u, x, y, w, std::pow(10.f, D(1) / 20), std::pow(10.f, D(3) / 20), dt);   // L and R: how loud
