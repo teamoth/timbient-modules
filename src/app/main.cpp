@@ -828,7 +828,7 @@ int main(int argc, char** argv) {
           if (ev.key.key == SDLK_EQUALS || ev.key.key == SDLK_PLUS || ev.key.key == SDLK_KP_PLUS) pendingZoom++;
           if (ev.key.key == SDLK_MINUS || ev.key.key == SDLK_KP_MINUS) pendingZoom--;
           if (ev.key.key == SDLK_0 && (ev.key.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL))) pendingZoom = -zoom;
-          if (ev.key.key == SDLK_SPACE) { (*curEng).freeze.store(!(*curEng).freeze.load()); ui.status((*curEng).freeze.load() ? "FROZEN" : "UNFROZEN"); }
+          // (SPACE no longer freezes everything: too easy to hit by accident mid-set)
           break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:   // right click, or Ctrl-click (a Mac trackpad): the module's menu
           if (ev.button.button == SDL_BUTTON_RIGHT || (ev.button.button == SDL_BUTTON_LEFT && (SDL_GetModState() & SDL_KMOD_CTRL))) { ui.contextAt(ev.button.x * dens / scale, ev.button.y * dens / scale); ctxClick = true; break; }

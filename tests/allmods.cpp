@@ -302,6 +302,7 @@ int main(int argc, char** argv) {
     chk(jumps >= 6, "CHOP: out of order (" + std::to_string(jumps) + " of 14)"); ui.set(bk, "chop", 0);
     ui.set(bk, "stut", 1); o = grab(2.f); int back = 0; for (size_t i = 300; i < o.size(); i += 300) if (where(i) - where(i - 300) < -0.02f && where(i) - where(i - 300) > -0.2f) back++;
     chk(back >= 8, "STUTTER: starts again within a slice (" + std::to_string(back) + ")"); ui.set(bk, "stut", 0);
+    if (std::getenv("SHOT")) { UiMod* lv = ui.add("level", 120, 10); (void)lv; }
     if (std::getenv("SHOT")) { bk->snd[0].peaks.assign(64, 0.f); for (int k = 0; k < 64; k++) bk->snd[0].peaks[k] = (k % 8 == 0 ? 0.9f : k % 4 == 0 ? 0.6f : 0.25f); bk->snd[0].secs = 2; ui.set(bk, "chop", 0.3f); ui.viewX = ui.viewY = 0; bk->x = 10; bk->y = 10; grab(1.1f); Canvas sc; sc.resize(200, 200); sc.beginFrame(); ui.draw(sc, 0.016f); applyTheme(sc, presets()[0].second); sc.toRGBA();
       FILE* f = std::fopen("/tmp/breaks.ppm", "wb"); std::fprintf(f, "P6 %d %d 255\n", sc.W, sc.H); for (auto px : sc.rgba) { unsigned char rgb[3] = {(unsigned char)(px >> 16), (unsigned char)(px >> 8), (unsigned char)px}; std::fwrite(rgb, 1, 3, f); } std::fclose(f); }
     eng.tempo.bpm.store(100); ui.clearPatch(); if (!ok) fails++; std::printf("breaks:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
