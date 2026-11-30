@@ -358,6 +358,68 @@ static Reg rStretch(new ModuleDef{"stretch", "STRETCH", Cat::Proc, {{"IN", PType
    OP("win", "WINDOW", {"0.04S", "0.09S", "0.17S", "0.34S", "0.68S", "1.4S", "2.7S"}, 4), only(pct("pos", "POSITION", 0), "file"), ST("pitch", "PITCH", -24, 24, 0),
    pct("shim", "SHIMMER", 0), OP("freeze", "FREEZE", {"OFF", "ON"}, 0), pct("mix", "MIX", 1), only(ACT("edit", "EDIT SOUND"), "file"), only(ACT("export", "EXPORT WAV"), "file")}, 12, 68, false, [] { return new Stretch(); }});
 
+// ---------------- BREAKS: a drum break cut into slices, played in time, and cut up as it goes ----------------
+// The break is played across BEATS at the tempo (faster or slower: its pitch moves with it, as on the old samplers), one slice at a
+// time. Each slice can CHOP (play another slice in its place), STUTTER (its start repeated, 2 or 4 times over) or play backwards
+// (REVERSE); PITCH plays each slice higher or lower (it ends early, or is cut short) and GATE how much of each slice sounds.
+struct Breaks : Module {
+  enum { LOAD, SYNC, BPM, BEATS, SLICES, CHOP, STUT, REV, PITCHK, GATE, EDIT, EXPORT };
+  struct Vo { bool on = false; double p = 0, inc = 0; float g = 0, gk = 0; bool out = false; double left = 0; };
+  AudioBuf* buf = nullptr; Vo v[2]; int cur = 0, pos = -1, slice = 0; double next = -1, stepT = 0.1, subNext = -1, subPer = 0; int subLeft = 0; double subStart = 0, subInc = 0;
+  double ckLast = -1; float ckP = 0; int iLevel = -1;
+  ~Breaks() override { delete buf; }
+  AudioBuf* swapBuf(AudioBuf* b, int) override { AudioBuf* old = buf; buf = b; for (auto& x : v) x.on = false; return old; }
+  void prepare() override { iLevel = pi("level"); }
+  int slices() const { return std::max(1, std::min(64, (int)std::lround(e[SLICES]))); }
+  double loopSecs() const { const bool clk = clockedIn.load(); if (clk && ckP > 0) return ckP * slices();
+    return e[BEATS] * 60.0 / (e[SYNC] > 0.5f ? eng->tempo.bpm.load(std::memory_order_relaxed) : e[BPM]); }
+  void startVoice(double from, double inc, double secs) {
+    Vo& o = v[cur]; if (o.on) { o.out = true; o.gk = 1.f / (0.003f * sr); }   // the slice playing fades out quickly as the next comes in
+    cur ^= 1; Vo& n = v[cur]; n.on = true; n.out = false; n.p = from; n.inc = inc; n.g = 0; n.gk = 1.f / (0.002f * sr); n.left = secs * sr;
+  }
+  void step() {
+    if (!buf || buf->d.size() < 64) return;
+    const int N = slices(); pos = (pos + 1) % N; slice = pos;
+    if (rng.uni() < e[CHOP]) slice = (int)(rng.next() % (unsigned)N);
+    const bool rev = rng.uni() < e[REV]; const double L = (double)buf->d.size() / N, ls = loopSecs(); stepT = ls / N;
+    const double inc = (double)buf->d.size() / buf->sr / ls * buf->sr / sr * std::exp2(e[PITCHK] / 12.0) * (rev ? -1 : 1);
+    const double from = rev ? (slice + 1) * L - 1 : slice * L;
+    subLeft = 0;
+    if (rng.uni() < e[STUT]) { const int r = rng.uni() < 0.5f ? 2 : 4; subLeft = r - 1; subPer = stepT / r; subNext = 0; subStart = from; subInc = inc; startVoice(from, inc, subPer * e[GATE]); subNext = subPer; }
+    else startVoice(from, inc, stepT * e[GATE]);
+    disp[2].store((float)slice); disp[3].store(disp[3].load() + 1);
+  }
+  void blockStart(int) override { clockedIn.store(patched(0)); }
+  void trig(int port, const Event& ev) override {
+    if (port == 1) { pos = -1; return; }   // RESET: from its first slice
+    const double now = t + eng->pos / sr; if (ev.period > 0) ckP = ev.period; else if (ckLast >= 0) { const float p = (float)(now - ckLast); if (p > 0.01f && p < 8) ckP = ckP > 0 ? ckP * 0.6f + p * 0.4f : p; } ckLast = now;
+    if (!mute.load(std::memory_order_relaxed)) { step(); subNext = subLeft > 0 ? subPer : -1; }
+  }
+  void render(int a, int b) override {
+    const bool clk = clockedIn.load();
+    if (mute.load(std::memory_order_relaxed)) { pos = -1; next = -1; }
+    const float lev = iLevel >= 0 ? e[iLevel] : 1;
+    for (int i = a; i < b; i++) {
+      if (!clk && !mute.load(std::memory_order_relaxed)) { const double now = t + i / sr, per = loopSecs() / slices(); if (next < 0 || now - next > 1) next = now; if (now >= next) { eng->pos = i; step(); next += per; subNext = subLeft > 0 ? subPer : -1; } }
+      if (subLeft > 0 && subNext >= 0) { subNext -= 1.0 / sr; if (subNext <= 0) { startVoice(subStart, subInc, subPer * e[GATE]); subLeft--; subNext = subLeft > 0 ? subPer : -1; } }   // STUTTER: its start again
+      float l = 0, r = 0;
+      if (buf && buf->d.size() > 2) { const auto& D = buf->d; const auto& R = buf->R(); const double end = (double)D.size() - 1;
+        for (auto& x : v) { if (!x.on) continue;
+          if (x.p < 0 || x.p >= end) { x.on = false; continue; }
+          if (!x.out && --x.left <= 0) { x.out = true; x.gk = 1.f / (0.003f * sr); }   // GATE: this much of the slice
+          if (x.out) { x.g -= x.gk; if (x.g <= 0) { x.on = false; continue; } } else if (x.g < 1) x.g = std::min(1.f, x.g + x.gk);
+          const size_t k = (size_t)x.p; const float f = (float)(x.p - k);
+          l += (D[k] + (D[k + 1] - D[k]) * f) * x.g; r += (R[k] + (R[k + 1] - R[k]) * f) * x.g; x.p += x.inc; } }
+      out[0][0][i] = sane(l * lev); out[0][1][i] = sane(r * lev);
+    }
+    const Vo& o = v[cur]; if (o.on && buf && !buf->d.empty()) { disp[0].store(1); disp[1].store((float)(o.p / buf->d.size())); } else disp[0].store(0);
+  }
+};
+static Reg rBreaks(new ModuleDef{"breaks", "BREAKS", Cat::Voice, {{"CLOCK", PType::Trig}, {"RESET", PType::Trig}}, {{"OUT", PType::Audio}},
+  {ACT("load", "LOAD FILE"), only(tog(OP("sync", "TEMPO", {"OWN", "SHARED"}, 1)), "free"), only(fmt([] { auto q = ST("bpm", "BPM", 20, 240, 90); q.step = 0.1f; return q; }(), [](float v) { return bpmText(v); }), "own"),
+   stepper(noMod(ST("beats", "BEATS", 1, 64, 4))), stepper(noMod(ST("slices", "SLICES", 2, 64, 16))), pct("chop", "CHOP", 0), pct("stut", "STUTTER", 0), pct("rev", "REVERSE", 0),
+   ST("pitch", "PITCH", -24, 24, 0), pct("gate", "GATE", 1), ACT("edit", "EDIT SOUND"), ACT("export", "EXPORT WAV")}, 12, 68, false, [] { return new Breaks(); }});
+
 // ---------------- LISTEN: hears which key and scale a sound is in ----------------
 // Every 1/10 s or so it takes the last 8192 samples, measures how strongly each of the 12 note names sounds
 // (its "chroma"), lets that build up over TIME seconds, then compares it with every key and scale: a scale scores
