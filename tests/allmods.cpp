@@ -380,7 +380,7 @@ int main(int argc, char** argv) {
     int lo = 1 << 30, hi = 0; for (int i = 0; i < 15; i++) if (i != 7) { lo = std::min(lo, spread[i]); hi = std::max(hi, spread[i]); }
     // and in the module itself: column 1 at 3 steps, column 2 off, run for a long time
     UiMod* tr = ui.add("tracker", 10, 10); Module* m = tr->m; const ModuleDef* d = m->def;
-    m->seq[Module::si(0, 0)].store(60); m->seq[Module::si(0, 1)].store(64); ui.set(tr, "len", 1); ui.set(tr, "w1", 3);
+    m->seq[Module::si(0, 0)].store(60); m->seq[Module::si(0, 1)].store(64); ui.set(tr, "len", 1); m->seq[Module::si(0, 4)].store(3);   // (step 1 column 1's note at 3 steps; column 2's off)
     ui.set(tr, "sync", 0); ui.set(tr, "bpm", 240); ui.set(tr, "div", 2);   // 16 steps a second
     int got = 0, wild = 0; std::set<int> heard; float seen = m->disp[12].load(); std::vector<float> L(64), R(64);
     for (int b = 0; b < 48000 * 200 / 64 && got < 3000; b++) { eng.render(L.data(), R.data(), 64); const float c = m->disp[12].load();
@@ -389,6 +389,29 @@ int main(int argc, char** argv) {
     const bool ok = bad == 0 && lo > 0 && hi < lo * 1.3 && wild == 0 && got >= 3000 && heard.size() == 7 && d->paramIndex("w4") >= 0;
     if (!ok) fails++;
     std::printf("tracker random note: %ld plays, %ld out of range; spread even %s; in the module %d notes, %zu different, %d wild%s\n", plays, bad, hi < lo * 1.3 ? "yes" : "NO", got, heard.size(), wild, ok ? "" : "  WRONG"); }
+  // TRACKER: RETURN puts a blank step in at the cursor (those below move down), BACKSPACE takes it out (those below move up),
+  // a note's own RANDOM NOTE ([ ], SHIFT-drag) moves with it, and an old session's column RANDOM NOTE lands on that column's notes
+  { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };
+    ui.clearPatch(); UiMod* tr = ui.add("tracker", 10, 10); Module* m = tr->m; ui.set(tr, "len", 8);
+    auto nt = [&](int r, int c) { return m->seq[Module::si(r, c)].load(); }; auto wn = [&](int r, int c) { return m->seq[Module::si(r, c + 4)].load(); };
+    for (int r = 0; r < 4; r++) m->seq[Module::si(r, 0)].store(60.f + r); m->seq[Module::si(2, 1)].store(70); m->seq[Module::si(2, 5)].store(2);
+    ui.pointerDown((float)(tr->x - ui.viewX + 3 + 18), (float)(tr->y - ui.viewY + ui.geom(*tr).vy + 7 + 1 + 2 * 6 + 2)); ui.pointerUp(0, 0);
+    chk(m->cursor.load() == 2 && m->cursorCol.load() == 0, "a tap puts the cursor on step 3 (" + std::to_string(m->cursor.load()) + ")");
+    ui.trackerKey(9); ui.trackerKey(9); run(eng, 0.02f); chk(wn(2, 0) == 2, "] twice: step 3's note wanders 2");
+    ui.trackerKey(6); run(eng, 0.02f);
+    chk(nt(0, 0) == 60 && nt(1, 0) == 61 && nt(2, 0) < 0 && nt(2, 1) < 0 && wn(2, 0) < 0 && nt(3, 0) == 62 && nt(3, 1) == 70 && wn(3, 0) == 2 && wn(3, 1) == 2 && nt(4, 0) == 63, "RETURN: a blank step, the rest down (with their RANDOM NOTE)");
+    ui.trackerKey(7); run(eng, 0.02f);
+    chk(nt(2, 0) == 62 && nt(2, 1) == 70 && wn(2, 0) == 2 && nt(3, 0) == 63 && nt(4, 0) < 0, "BACKSPACE: the step out, the rest up");
+    ui.trackerKey(8); ui.trackerKey(8); run(eng, 0.02f); chk(wn(2, 0) < 0, "[ twice: back to none");
+    { ui.shiftHeld = true; const float px = (float)(tr->x - ui.viewX + 3 + 18), py = (float)(tr->y - ui.viewY + ui.geom(*tr).vy + 7 + 1 + 1 * 6 + 2); ui.pointerDown(px, py); ui.pointerMove(px, py - 25); ui.pointerUp(px, py - 25); ui.shiftHeld = false;
+      chk(wn(1, 0) == 4 && m->cursor.load() == 1, "SHIFT-drag up a note: its RANDOM NOTE (" + std::to_string(wn(1, 0)) + ")"); }
+    { Json j = serializePatch(ui); std::string t = j.dump(); const size_t at = t.find("\"w1\":"); if (at != std::string::npos) t.replace(at, 6, "\"w1\":5"); else ok = false;
+      Json f; Json::parse(t, f); ui.clearPatch(); loadPatch(ui, f); Module* m2 = nullptr; for (auto& up : ui.mods) if (up->m->def->type == "tracker") m2 = up->m;
+      chk(m2 && m2->seq[Module::si(0, 4)].load() == 5 && m2->seq[Module::si(2, 4)].load() == 5 && m2->seq[Module::si(1, 4)].load() == 4 && m2->seq[Module::si(5, 4)].load() < 0 && m2->p[m2->def->paramIndex("w1")].load() == 0, "an old session's column 1 RANDOM NOTE: onto its notes (not one with its own, nor an empty step), and the column's own off"); }
+    if (std::getenv("SHOT")) { for (auto& up : ui.mods) if (up->m->def->type == "tracker") { up->x = 10; up->y = 10; up->m->seq[Module::si(0, 1)].store(73); up->m->seq[Module::si(0, 5)].store(7); } ui.viewX = ui.viewY = 0;
+      Canvas sc; sc.resize(200, 160); sc.beginFrame(); ui.draw(sc, 0.016f); applyTheme(sc, presets()[0].second); sc.toRGBA();
+      FILE* f = std::fopen("/tmp/tracker.ppm", "wb"); std::fprintf(f, "P6 %d %d 255\n", sc.W, sc.H); for (auto px : sc.rgba) { unsigned char rgb[3] = {(unsigned char)(px >> 16), (unsigned char)(px >> 8), (unsigned char)px}; std::fwrite(rgb, 1, 3, f); } std::fclose(f); }
+    ui.clearPatch(); if (!ok) fails++; std::printf("tracker steps:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
   // LEVEL, CROSSFADER, SPECTRUM; and old sessions: OUTPUT's B left out, A into IN, TIMELINE and MUTE SEQUENCER left out with a note
   { auto sineIn = [](Module* m, double& ph, float hz, float amp, int port) { for (int i = 0; i < 64; i++) { const float x = amp * (float)std::sin(ph); ph += TAU * hz / 48000; m->in[port][0][i] = m->in[port][1][i] = x; } };
     auto rmsOf = [](Module* m) { double s2 = 0; for (int i = 0; i < 64; i++) s2 += m->out[0][0][i] * m->out[0][0][i]; return std::sqrt(s2 / 64); };

@@ -49,7 +49,7 @@ static const std::map<std::string, std::string> MODULES = {
   {"walker", "Walker|A head that gets pushed along the scale and slides to a stop, playing the notes it passes."},
   {"tools", "Trig Tools|Changes notes on their way through: thins them out, repeats them, shifts them along the scale."},
   {"sixteen", "Sixteen|64 steps in four pages of 16, each on or off with a note and a length. Made for a controller with 16 push knobs: LEARN 64 STEPS, then each knob turns its step's note, a push switches it on or off, push and turn sets its length, and a push held a moment sets its accent (a bar along its top: played at full velocity, which ACID hears as an accent). With the mouse: click a step to switch it, drag up or down for its note, SHIFT and drag for its length, SHIFT and click for its accent."},
-  {"tracker", "Tracker|Notes typed in step by step, in up to four columns, played round in a loop."},
+  {"tracker", "Tracker|Notes typed in step by step, in up to four columns, played round in a loop. RETURN and BACKSPACE put steps in and take them out; each note can have a RANDOM NOTE of its own (SHIFT and drag it)."},
   {"tombola", "Tombola|A slowly turning drum with note-balls bouncing inside; a ball plays its note when it hits a wall. Notes come in at ADD."},
   {"nloop", "Note Looper|Records the notes coming in (from MIDI IN or a sequencer) and plays them round, layer on layer."},
   {"journey", "Key Journey|A sequence of keys, moved through on the bar. Each step's outline shows how smooth the change into it is (rest the pointer on a step to read it). Patch its KEY into sequencers, or let it move the session's key."},
@@ -203,10 +203,6 @@ static const std::map<std::string, std::string> PARAMS = {
   {"echo.div", "Note|With a clock in CLOCK, the time between repeats as a note length: 1/4 is a beat. DOT is half as long again, T a triplet."},
   {"echo.spread", "Width|How far the repeats bounce left and right."},
   // REVERB, HALL
-  {"tracker.w1", "Random Note 1|How far column 1's notes can wander, in steps of the scale (set on its number above the steps)."},
-  {"tracker.w2", "Random Note 2|How far column 2's notes can wander, in steps of the scale (set on its number above the steps)."},
-  {"tracker.w3", "Random Note 3|How far column 3's notes can wander, in steps of the scale (set on its number above the steps)."},
-  {"tracker.w4", "Random Note 4|How far column 4's notes can wander, in steps of the scale (set on its number above the steps)."},
   {"reverb.type", "Type|The kind of space. Changing it also sets DECAY to that type's usual length."},
   {"reverb.decay", "Decay|How long the tail hangs: all the way right is INFINITE, and it never fades. On FROZEN: how long the wall of sound holds after the sound stops."},
   {"reverb.size", "Size|How big the space is: on NEBULA, how far apart its echoes are."},
@@ -433,6 +429,10 @@ static const std::map<std::string, std::string> PARAMS = {
   {"tools.steps", "Shift|Moves each note up or down the scale by this many steps."},
   {"tools.oct", "Octave|Moves each note up or down by octaves."},
   {"tools.quant", "Quantise|ON pulls every note onto the scale (KEY and SCALE)."},
+  {"tracker.w1", "Random Note 1 (old)|Column 1's RANDOM NOTE, from before each note had its own: a session using it has it moved onto that column's notes when loaded."},
+  {"tracker.w2", "Random Note 2 (old)|Column 2's RANDOM NOTE, from before each note had its own: a session using it has it moved onto that column's notes when loaded."},
+  {"tracker.w3", "Random Note 3 (old)|Column 3's RANDOM NOTE, from before each note had its own: a session using it has it moved onto that column's notes when loaded."},
+  {"tracker.w4", "Random Note 4 (old)|Column 4's RANDOM NOTE, from before each note had its own: a session using it has it moved onto that column's notes when loaded."},
   {"tracker.len", "Steps|How many steps it plays round."},
   {"sixteen.steps", "Steps|How many steps it plays round (1 to 64: past 16, it goes on into the next page)."},
   {"sixteen.dir", "Direction|Which way it goes round: forward, backward, bouncing back and forth, or a random step each time."},
@@ -620,7 +620,7 @@ static const std::map<std::string, std::string> PORTS = {
 };
 
 static const std::map<std::string, std::string> OTHER = {
-  {"TRACKER COLUMN", "Random Note|Drag a column's number up or down: each time that column plays a note, it can wander up to that many steps of the scale either way from the note entered, so the pattern changes every time round and stays in the scale. Tap twice to turn it off."},
+  {"TRACKER STEPS", "Steps|Tap a step to put the cursor there; the arrow keys move it. RETURN puts a blank step in at the cursor (it and those below move down one); BACKSPACE takes the step at the cursor out (those below move up); DELETE empties the note at the cursor. RANDOM NOTE, for each note on its own: SHIFT and drag the note up or down, or [ and ] at the cursor. Each time it plays, it can wander up to that many steps of the scale either way from the note entered (shown as a number beside it), so the pattern changes every time round and stays in the scale."},
   {"PLUCK STRING", "String|The plain plucked string (Karplus-Strong), as it always was."},
   {"PLUCK GUITAR", "Guitar|Plucked near the bridge, with a guitar's wooden body booming round it."},
   {"PLUCK HARP", "Harp|Plucked in the middle, rounder and longer, with a harp's soundboard."},

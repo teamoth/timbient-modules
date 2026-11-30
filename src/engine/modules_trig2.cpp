@@ -82,7 +82,8 @@ static Reg rTools(new ModuleDef{"tools", "TRIG TOOLS", Cat::Trig, {{"NOTES IN", 
 // ---------------- TRACKER: notes typed in step by step ----------------
 static const int TRK_DIV[3] = {1, 2, 4};
 struct Tracker : Module {
-  enum { SYNC, BPM, DIV, LEN, ESTEP, REC, VEL, CHANCE, DEL, CLEAR, W1 };   // W1..W4: each column's RANDOM NOTE (set from its number above the steps)
+  enum { SYNC, BPM, DIV, LEN, ESTEP, REC, VEL, CHANCE, DEL, CLEAR, W1 };   // W1..W4: each column's RANDOM NOTE, as it once was (sessions from before are moved onto their notes when loaded)
+  static int wi(int row, int col) { return si(row, col + COLS); }   // each note's own RANDOM NOTE: in the unused columns 5 to 8 (-1: none)
   static constexpr int COLS = 4;   // always four columns
   int cols() const { return COLS; }
   int pos = -1; double next = -1; ClockIn2 ck;
@@ -95,13 +96,13 @@ struct Tracker : Module {
     Event p; p.note = note(4, 0); p.vel = e[VEL]; p.period = per; p.ppb = ppb; emit(1, p);
     for (int c = 0; c < cols(); c++) {   // every column's note on this step, together
       const float nt = seq[si(pos, c)].load(std::memory_order_relaxed);
-      if (nt >= 0 && rng.uni() < e[CHANCE]) { Event ev; ev.note = wander(nt, c); ev.vel = e[VEL]; /* every step at VELOCITY: patch into its socket to move it */ ev.period = per; ev.ppb = ppb; disp[8 + c].store(ev.note); disp[12].store(disp[12].load() + 1);   /* what each column last played */
+      if (nt >= 0 && rng.uni() < e[CHANCE]) { Event ev; ev.note = wander(nt, pos, c); ev.vel = e[VEL]; /* every step at VELOCITY: patch into its socket to move it */ ev.period = per; ev.ppb = ppb; disp[8 + c].store(ev.note); disp[12].store(disp[12].load() + 1);   /* what each column last played */
         emit(0, ev); emit(2 + c, ev); } }   // TRIG has every column; outputs 1 to 4 one each (CHANCE rolled once, for both)
   }
   // RANDOM NOTE: up to N steps of the scale either side of the note entered, each equally likely. Worked out from the
   // note itself every time (so it can never drift), and at the very top or bottom of the range it goes the other way
-  float wander(float nt, int c) {
-    const int n = std::max(0, std::min(7, (int)std::lround(e[W1 + c]))); if (n == 0) return nt;
+  float wander(float nt, int row, int c) {
+    const int n = std::max(0, std::min(7, (int)std::lround(seq[wi(row, c)].load(std::memory_order_relaxed)))); if (n == 0) return nt;
     return wanderNote(nt, n, root(), scale(), rng.next());
   }
   void blockStart(int) override { clockedIn.store(patched(0)); int c = cursor.load(); if (c >= len()) cursor.store(len() - 1); if (cursorCol.load() >= cols()) cursorCol.store(cols() - 1); }
@@ -115,7 +116,12 @@ struct Tracker : Module {
   }
   void action(const std::string& k) override {
     const int c = std::min(cursor.load(), len() - 1);
-    if (k == "del") { seq[si(c, std::min(cursorCol.load(), cols() - 1))].store(-1); seqVer.fetch_add(1); }
+    if (k == "del") { const int cc = std::min(cursorCol.load(), cols() - 1); seq[si(c, cc)].store(-1); seq[wi(c, cc)].store(-1); seqVer.fetch_add(1); }
+    else if (k == "ins" || k == "delrow") {   // RETURN: a blank step in at the cursor, it and those below moving down one; BACKSPACE: the step at the cursor out, those below moving up
+      const int N = SEQ_MAX * SEQ_COLS * 2, at = si(c, 0), rowW = SEQ_COLS * 2;
+      if (k == "ins") { for (int i = N - 1; i >= at + rowW; i--) seq[i].store(seq[i - rowW].load()); for (int i = 0; i < SEQ_COLS; i++) { seq[at + i * 2].store(-1); seq[at + i * 2 + 1].store(0.8f); } }
+      else { for (int i = at; i < N - rowW; i++) seq[i].store(seq[i + rowW].load()); for (int i = 0; i < SEQ_COLS; i++) { seq[N - rowW + i * 2].store(-1); seq[N - rowW + i * 2 + 1].store(0.8f); } }
+      seqVer.fetch_add(1); }
     else if (k == "clear") { for (int i = 0; i < SEQ_MAX * SEQ_COLS; i++) seq[i * 2].store(-1); cursor.store(0); cursorCol.store(0); seqVer.fetch_add(1); }
   }
   void render(int a, int b) override {

@@ -31,6 +31,10 @@ static void readCol(Module* m, int col, const Json* sq) {   // every step of the
 static void readSeq(Module* m, const Json* p) {
   readCol(m, 0, p ? p->get("seq") : nullptr); const Json* more = p ? p->get("seqc") : nullptr;
   for (int c = 1; c < Module::SEQ_COLS; c++) readCol(m, c, more && more->t == Json::ARR && c - 1 < (int)more->a.size() ? &more->a[c - 1] : nullptr);
+  if (m->def->type == "tracker") for (int c = 0; c < 4; c++) {   // TRACKER: RANDOM NOTE used to be set for a whole column; from a session from then, it goes onto each of that column's notes
+    const int k = m->def->paramIndex("w" + std::to_string(c + 1)); const float w = k >= 0 ? m->p[k].load() : 0; if (w < 0.5f) continue;
+    for (int i = 0; i < Module::SEQ_MAX; i++) if (m->seq[Module::si(i, c)].load() >= 0 && m->seq[Module::si(i, c + 4)].load() < 0) m->seq[Module::si(i, c + 4)].store(std::round(w));
+    m->p[k].store(0); }
 }
 
 static int outIdx(const ModuleDef* d, const std::string& n) { const int i = d->outIndex(n); if (i >= 0) return i;

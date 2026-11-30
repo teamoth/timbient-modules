@@ -613,9 +613,7 @@ void Ui::drawTracker(Canvas& c, UiMod& u, int x, int y0, int w, float dt) {
   if (head) {   // which columns are on show, and < > to move along
     if (u.colScroll > 0) c.text("<", x + 1, y0, 9);
     if (u.colScroll + TR_VIS < nc) c.text(">", x + w - 4, y0, 9);
-    for (int k = 0; k < vis; k++) { const int col = u.colScroll + k; const std::string t = std::to_string(col + 1); c.text(t, x + 16 + k * cw, y0, col == curC ? 4 : 18);
-      const int wi = m->def->paramIndex("w" + std::to_string(col + 1)); const int wn = wi >= 0 ? (int)std::lround(m->p[wi].load()) : 0;
-      if (wn > 0) { const std::string wt = std::string("\x03") + std::to_string(wn); c.text(wt, x + 16 + k * cw + Canvas::tw(t) + 2, y0, 9); } } }   // RANDOM NOTE on: how far it can wander
+    for (int k = 0; k < vis; k++) { const int col = u.colScroll + k; const std::string t = std::to_string(col + 1); c.text(t, x + 16 + k * cw, y0, col == curC ? 4 : 18); } }
   auto num = [](int r) { char b[16]; std::snprintf(b, 16, "%03d", r + 1); return std::string(b); };
   for (int i = 0; i < TR_ROWS; i++) { const int r = sc + i, ry = y + 1 + i * 6; if (r >= shown) break;
     if (r >= len) { if (r == len) { for (int k = 0; k < w; k += 2) c.px(x + k, ry - 1, 18); c.text("OFF", x + w - 13, ry, 18); }
@@ -627,6 +625,7 @@ void Ui::drawTracker(Canvas& c, UiMod& u, int x, int y0, int w, float dt) {
     for (int k = 0; k < vis; k++) { const int col = u.colScroll + k, cx = x + 16 + k * cw; const float nt = m->seq[Module::si(r, col)].load(); const bool has = nt >= 0;
       const bool here = isCur && col == curC && !play; if (here) c.rect(cx - 1, ry - 1, cw, 7, 21);   // the cursor: this step, this column
       c.text(has ? noteName((int)nt) : "---", cx, ry, play ? 15 : has || here ? 9 : 18);
+      const int wn = (int)std::lround(m->seq[Module::si(r, col + 4)].load()); if (wn > 0) c.text(std::to_string(wn), cx + cw - 5, ry, play ? 15 : has ? 4 : 18);   // its RANDOM NOTE: how far it can wander
     }
     if (isCur) { c.px(x - 2, ry + 1, 4); c.px(x - 2, ry + 2, 4); c.px(x - 2, ry + 3, 4); c.px(x - 1, ry + 2, 4); }
   }
@@ -636,12 +635,21 @@ void Ui::drawTracker(Canvas& c, UiMod& u, int x, int y0, int w, float dt) {
     if (pos >= 0) { const int py = (int)std::lround((float)pos / std::max(1, shown - 1) * (H - 2)); c.px(x + w + 1, y + py - 1, 17); c.px(x + w + 1, y + py, 17); c.px(x + w, y + py, 17); }
   }
 }
+void Ui::trWander(UiMod& u, int r, int c, int by, float to) {   // a note's RANDOM NOTE: up or down by one (or set), 0 to 7
+  std::atomic<float>& w = u.m->seq[Module::si(r, c + 4)]; const float now = std::max(0.f, w.load());
+  const float v = to >= 0 ? to : std::max(0.f, std::min(7.f, now + by)); if (v == now) return; w.store(v > 0 ? v : -1.f); u.m->seqVer.fetch_add(1);
+  char b[80]; if (v > 0) std::snprintf(b, 80, "STEP %03d COLUMN %d RANDOM NOTE: UP TO %d STEP%s OF THE SCALE EITHER WAY", r + 1, c + 1, (int)v, v > 1 ? "S" : ""); else std::snprintf(b, 80, "STEP %03d COLUMN %d RANDOM NOTE OFF", r + 1, c + 1);
+  status(b, 1.5f); }
 // the keyboard on the Tracker last touched: arrows move the cursor between steps and columns; Delete empties the step
 bool Ui::trackerKey(int key) {
   UiMod* u = byId(trFocus); if (!u || u->m->def->type != "tracker") return false; Module* m = u->m;
   const int nc = trCols(m), len = trLen(m); int r = m->cursor.load(), c = std::min(nc - 1, m->cursorCol.load());
   if (key == 1) r = (r + len - 1) % len; else if (key == 2) r = (r + 1) % len; else if (key == 3) c = std::max(0, c - 1); else if (key == 4) c = std::min(nc - 1, c + 1);
-  else if (key == 5) { eng->action(m->id, "del"); status("CLEARED THE STEP", 1); u->hold = 6; return true; } else return false;
+  else if (key == 5) { eng->action(m->id, "del"); status("CLEARED THE STEP", 1); u->hold = 6; return true; }
+  else if (key == 6) { eng->action(m->id, "ins"); char b[48]; std::snprintf(b, 48, "A NEW STEP AT %03d: THE REST MOVED DOWN", r + 1); status(b, 1.5f); u->hold = 6; return true; }   // RETURN
+  else if (key == 7) { eng->action(m->id, "delrow"); char b[48]; std::snprintf(b, 48, "STEP %03d TAKEN OUT: THE REST MOVED UP", r + 1); status(b, 1.5f); u->hold = 6; return true; }   // BACKSPACE
+  else if (key == 8 || key == 9) { trWander(*u, r, c, key == 9 ? 1 : -1); u->hold = 6; return true; }   // [ and ]: this note's RANDOM NOTE
+  else return false;
   m->cursor.store(r); m->cursorCol.store(c); u->hold = 6; trShow(*u, r);
   if (c < u->colScroll) u->colScroll = c; else if (c >= u->colScroll + TR_VIS) u->colScroll = c - TR_VIS + 1;
   char b[40]; std::snprintf(b, 40, "STEP %03d  COLUMN %d", r + 1, c + 1); status(b, 1); return true;
@@ -968,7 +976,7 @@ std::string Ui::helpAt(float sx, float sy) {
     return helpPort(d, jh.out, jh.port); }
   int lx, ly; if (UiMod* u = hit(wx, wy, lx, ly)) { const ModuleDef* d = u->m->def; const Geom g = geom(*u);
     if (ly < HEAD) return !d->fixed && lx >= g.w - 8 ? helpOther("CLOSE") : helpModule(d->type);
-    if (d->type == "tracker" && ly >= g.vy && ly < g.vy + trHead(u->m) && lx >= 3 + 16 && lx < g.w - 3 - 8) return helpOther("TRACKER COLUMN");   // its column numbers: RANDOM NOTE
+    if (d->type == "tracker" && ly >= g.vy + trHead(u->m) && ly < g.vy + g.vh && lx >= 3 + 16) return helpOther("TRACKER STEPS");   // its steps: what the keys and SHIFT do
     if (!d->fixed && ly >= g.h - FOOT) { const bool onOff = d->cat == Cat::Trig || d->cat == Cat::Mod;
       if (lx >= g.w - 13) return helpOther("FOLD"); if (onOff && lx >= 3 && lx < 18) return helpOther("ON"); if (!onOff && lx >= 3 && lx < 12) return helpOther("M");
       if (lx >= 14 && lx < 23) return d->cat == Cat::Voice ? helpOther("S") : d->type == "xfade" ? std::string("Bypass|Only A goes through, at full level, wherever the fade was: as if the crossfader weren't there. B is silent until you switch it back.") : bypassable(d) ? helpOther("B") : std::string(); return {}; }
@@ -1433,15 +1441,10 @@ void Ui::pointerDown(float sx, float sy) {
     if (d->type == "tracker") {   // tap a step (and column) to put the cursor there; drag up and down to scroll. < > move along the columns
       u->hold = 6; trFocus = u->m->id; const int head = trHead(u->m), nc = trCols(u->m), vis = std::min(TR_VIS, nc), cw = (g.w - 6 - 16) / vis;
       if (head && vy < head) { if (vx < 8) { u->colScroll = std::max(0, u->colScroll - 1); return; } if (vx >= g.w - 6 - 8) { u->colScroll = std::min(std::max(0, nc - TR_VIS), u->colScroll + 1); return; }
-        if (vx >= 16) {   // a column's number: drag up or down for its RANDOM NOTE; tap twice to set it back to 0
-          const int col = std::min(nc - 1, u->colScroll + std::min(vis - 1, (vx - 16) / std::max(1, cw))), wi = d->paramIndex("w" + std::to_string(col + 1));
-          if (wi >= 0) {
-            if (wanderTapM == u && wanderTapK == wi && blink - wanderTapT < 0.4f) { u->m->p[wi].store(0); wanderTapM = nullptr; status("COLUMN " + std::to_string(col + 1) + " RANDOM NOTE OFF", 1.5f); return; }
-            wanderTapM = u; wanderTapK = wi; wanderTapT = blink;
-            drag.kind = D_WANDER; drag.m = u; drag.k = wi; drag.n0 = u->m->p[wi].load(); return; } }
         return; }
       const int r = (int)u->scroll + std::max(0, (vy - head - 1) / 6), col = vx >= 16 ? std::min(nc - 1, u->colScroll + std::min(vis - 1, (vx - 16) / std::max(1, cw))) : u->m->cursorCol.load();
-      if (r < trLen(u->m)) { u->m->cursor.store(r); u->m->cursorCol.store(col); char b[40]; std::snprintf(b, 40, "CURSOR AT STEP %03d  COLUMN %d", r + 1, col + 1); status(b, 1.2f); }
+      if (r < trLen(u->m)) { u->m->cursor.store(r); u->m->cursorCol.store(col); char b[40]; std::snprintf(b, 40, "CURSOR AT STEP %03d  COLUMN %d", r + 1, col + 1); status(b, 1.2f);
+        if (shiftHeld && vx >= 16) { drag.kind = D_WANDER; drag.m = u; drag.k = r * 4 + col; drag.n0 = std::max(0.f, u->m->seq[Module::si(r, col + 4)].load()); return; } }   // SHIFT and drag a note up or down: its RANDOM NOTE
       drag.kind = D_SCROLL; drag.m = u; drag.n0 = u->scroll; return; }
   }
   const int pj = paramAt(u, ly);
@@ -1551,8 +1554,7 @@ void Ui::pointerMove(float sx, float sy) {
     if (h != m->p[d->paramIndex("hi" + k)].load() || ro != (int)m->p[d->paramIndex("ro" + k)].load()) { m->p[d->paramIndex("hi" + k)].store(h); m->p[d->paramIndex("ro" + k)].store((float)ro);
       status(std::to_string((int)h) + " HITS IN " + std::to_string(st) + "  ROTATE " + std::to_string(ro), 1.2f); } }
   else if (drag.kind == D_WANDER) {   // up for more, about 6 pixels a step
-    const float v = std::max(0.f, std::min(7.f, std::round(drag.n0 + (drag.sy - sy) / 6))); if (v != drag.m->m->p[drag.k].load()) { drag.m->m->p[drag.k].store(v);
-      const int col = drag.k - drag.m->m->def->paramIndex("w1") + 1; status("COLUMN " + std::to_string(col) + (v > 0 ? " RANDOM NOTE: UP TO " + std::to_string((int)v) + " STEP" + (v > 1 ? "S" : "") + " OF THE SCALE EITHER WAY" : " RANDOM NOTE OFF"), 1.5f); } }
+    const float v = std::max(0.f, std::min(7.f, std::round(drag.n0 + (drag.sy - sy) / 6))); drag.m->hold = 6; trWander(*drag.m, drag.k / 4, drag.k % 4, 0, v); }
   else if (drag.kind == D_SCROLL) { drag.m->hold = 6; drag.m->scroll = drag.n0 - (sy - drag.sy) / 6; trClamp(*drag.m); }
   else if (drag.kind == D_NLOOP) {   // NOTE LOOPER: the start or end line, onto the QUANTISE grid (1/16 when off; Shift: anywhere)
     UiMod& u = *drag.m; Module* m = u.m; const int w = geom(u).w - 6, vx = (int)std::lround(wx) - u.x - 3; const float span = drag.n0;
