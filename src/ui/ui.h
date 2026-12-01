@@ -269,7 +269,8 @@ public:
   void centreView(); bool centrePending = false; int lastH = 0;   // the view to the middle of the session (done at the next frame, when the screen's size is known)
   int trFocus = 0;          // the Tracker last touched: the arrow keys and Delete work on it
   bool trackerKey(int key);
-  void trWander(UiMod& u, int r, int c, int by, float to = -1);   // a TRACKER note's RANDOM NOTE // 1 up, 2 down, 3 left, 4 right, 5 delete
+  void trWander(UiMod& u, int r, int c, int by, float to = -1);
+  void trVel(UiMod& u, int r, int c, float v);   // a TRACKER note's velocity   // a TRACKER note's RANDOM NOTE // 1 up, 2 down, 3 left, 4 right, 5 delete
   std::string inputName;  // AUDIO IN: the input device's name (shown on the module)
   bool helpOn = true;       // HELP (the ? in the top bar): a little note on whatever the pointer rests on
   std::function<void(bool)> onHelpToggle;   // the app keeps the choice
@@ -314,7 +315,7 @@ private:
   struct Drag { int kind = 0; UiMod* m = nullptr; int ox = 0, oy = 0, k = -1; float sx = 0, sy = 0, n0 = 0; int vx0 = 0, vy0 = 0;
     JackHit from; bool rev = false; int wx = 0, wy = 0; bool moved = false, held = false; float holdT = 0, holdSum = 0; int dir = 0; UiCable grab{}; int splice = -1; bool hasOrig = false; UiCable orig{};
     struct At { int id, x, y; }; std::vector<At> group; } drag;   // group: the selection being moved, where each started
-  enum { D_NONE, D_PAN, D_MOVE, D_PARAM, D_CABLE, D_XFADE, D_MENU, D_SCROLL, D_GRAB, D_TEMPO, D_STEP, D_BROWSE, D_PULL, D_EDIT, D_NLOOP, D_WANDER, D_EUCLID, D_BLEND, D_NOTESIZE, D_PADMOVE, D_NOTESEL, D_BOX, D_SIX };
+  enum { D_NONE, D_PAN, D_MOVE, D_PARAM, D_CABLE, D_XFADE, D_MENU, D_SCROLL, D_GRAB, D_TEMPO, D_STEP, D_BROWSE, D_PULL, D_EDIT, D_NLOOP, D_WANDER, D_EUCLID, D_BLEND, D_NOTESIZE, D_PADMOVE, D_NOTESEL, D_BOX, D_SIX, D_TRVEL };
   UiMod* tapM = nullptr; int tapK = -1; std::vector<double> tapTimes;   // TAP on speed rows
   // cables as curves you can touch
   bool cableEnds(const UiCable& c, float& ax, float& ay, float& bx, float& by);

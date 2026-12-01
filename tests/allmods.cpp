@@ -409,9 +409,22 @@ int main(int argc, char** argv) {
     { Json j = serializePatch(ui); std::string t = j.dump(); const size_t at = t.find("\"w1\":"); if (at != std::string::npos) t.replace(at, 6, "\"w1\":5"); else ok = false;
       Json f; Json::parse(t, f); ui.clearPatch(); loadPatch(ui, f); Module* m2 = nullptr; for (auto& up : ui.mods) if (up->m->def->type == "tracker") m2 = up->m;
       chk(m2 && m2->seq[Module::si(0, 4)].load() == 5 && m2->seq[Module::si(2, 4)].load() == 5 && m2->seq[Module::si(1, 4)].load() == 4 && m2->seq[Module::si(5, 4)].load() < 0 && m2->p[m2->def->paramIndex("w1")].load() == 0, "an old session's column 1 RANDOM NOTE: onto its notes (not one with its own, nor an empty step), and the column's own off"); }
+    { Module* m3 = nullptr; UiMod* t3 = nullptr; for (auto& up : ui.mods) if (up->m->def->type == "tracker") { m3 = up->m; t3 = up.get(); }
+      if (m3) { ui.trFocus = m3->id; m3->cursor.store(0); m3->cursorCol.store(0); const float v0 = m3->seq[Module::si(0, 0) + 1].load(); ui.trackerKey(11); ui.trackerKey(11);
+        chk(std::fabs(m3->seq[Module::si(0, 0) + 1].load() * 99 - std::min(99.f, std::round(v0 * 99) + 10)) < 0.01f, ". twice: its velocity up 10");
+        ui.trackerKey(10); chk(std::fabs(m3->seq[Module::si(0, 0) + 1].load() * 99 - std::min(99.f, std::round(v0 * 99) + 5)) < 0.01f, ", : down 5");
+        const auto g3 = ui.geom(*t3); const int cw3 = (g3.w - 6 - 16) / 4; ui.shiftHeld = true; const float px = (float)(t3->x - ui.viewX + 3 + 16 + 22 + 0 * cw3), py = (float)(t3->y - ui.viewY + g3.vy + 7 + 1 + 2);
+        ui.pointerDown(px, py); ui.pointerMove(px, py + 300); ui.pointerUp(px, py + 300); ui.shiftHeld = false;
+        chk(std::fabs(m3->seq[Module::si(0, 0) + 1].load() * 99 - 1) < 0.01f && m3->seq[Module::si(0, 4)].load() == 5, "SHIFT-drag down on its velocity: down to 01 (its RANDOM NOTE untouched)");
+        m3->seq[Module::si(0, 0) + 1].store(0.25f); m3->seq[Module::si(0, 4)].store(-1); ui.set(t3, "len", 1); ui.set(t3, "chance", 1); m3->disp[13].store(-1); run(eng, 1.5f);
+        chk(std::fabs(m3->disp[13].load() - 0.25f) < 0.001f, "it plays at the note's own velocity (" + std::to_string(m3->disp[13].load()) + ")"); } }
     if (std::getenv("SHOT")) { for (auto& up : ui.mods) if (up->m->def->type == "tracker") { up->x = 10; up->y = 10; up->m->seq[Module::si(0, 1)].store(73); up->m->seq[Module::si(0, 5)].store(7); } ui.viewX = ui.viewY = 0;
       Canvas sc; sc.resize(200, 160); sc.beginFrame(); ui.draw(sc, 0.016f); applyTheme(sc, presets()[0].second); sc.toRGBA();
       FILE* f = std::fopen("/tmp/tracker.ppm", "wb"); std::fprintf(f, "P6 %d %d 255\n", sc.W, sc.H); for (auto px : sc.rgba) { unsigned char rgb[3] = {(unsigned char)(px >> 16), (unsigned char)(px >> 8), (unsigned char)px}; std::fwrite(rgb, 1, 3, f); } std::fclose(f); }
+    { Json j = serializePatch(ui); std::string t = j.dump(); size_t at = t.find("\"cellvel\":"); if (at != std::string::npos) { const size_t e2 = t.find_first_of(",}", at); t.erase(at, e2 - at + (t[e2] == ',' ? 1 : 0)); } else ok = false;
+      at = t.find("\"vel\":"); if (at != std::string::npos) { const size_t e2 = t.find_first_of(",}", at); t.replace(at, e2 - at, "\"vel\":0.5"); }
+      Json f; Json::parse(t, f); ui.clearPatch(); loadPatch(ui, f); Module* m4 = nullptr; for (auto& up : ui.mods) if (up->m->def->type == "tracker") m4 = up->m;
+      chk(m4 && std::fabs(m4->seq[Module::si(0, 0) + 1].load() - 0.5f) < 0.001f && std::fabs(m4->seq[Module::si(2, 1) + 1].load() - 0.5f) < 0.001f && m4->p[m4->def->paramIndex("vel")].load() == 1 && m4->p[m4->def->paramIndex("cellvel")].load() == 1, "an old session's VELOCITY (0.5) onto every note"); }
     ui.clearPatch(); if (!ok) fails++; std::printf("tracker steps:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
   // LEVEL, CROSSFADER, SPECTRUM; and old sessions: OUTPUT's B left out, A into IN, TIMELINE and MUTE SEQUENCER left out with a note
   { auto sineIn = [](Module* m, double& ph, float hz, float amp, int port) { for (int i = 0; i < 64; i++) { const float x = amp * (float)std::sin(ph); ph += TAU * hz / 48000; m->in[port][0][i] = m->in[port][1][i] = x; } };

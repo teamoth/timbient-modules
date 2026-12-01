@@ -803,7 +803,7 @@ int main(int argc, char** argv) {
           if (ev.key.key == SDLK_ESCAPE && ui.sixLearning()) { ui.cancelSixLearn(); ui.status("LEARN 64 STEPS CANCELLED", 2); break; }
           if (ev.key.key == SDLK_ESCAPE && !ui.picked.empty() && !ui.br.open && !ui.ed.open && !ui.learning()) { ui.picked.clear(); ui.status("NOTHING SELECTED", 1); break; }
           if (!ui.ask && !ui.br.open && !ui.ed.open) {   // the Tracker last touched: arrows move its cursor; Delete, Return, Backspace, [ and ]
-            const SDL_Keycode kk = ev.key.key; const int tk = kk == SDLK_UP ? 1 : kk == SDLK_DOWN ? 2 : kk == SDLK_LEFT ? 3 : kk == SDLK_RIGHT ? 4 : kk == SDLK_DELETE ? 5 : (kk == SDLK_RETURN || kk == SDLK_KP_ENTER) ? 6 : kk == SDLK_BACKSPACE ? 7 : kk == SDLK_LEFTBRACKET ? 8 : kk == SDLK_RIGHTBRACKET ? 9 : 0;   // DELETE: empty the note; RETURN, BACKSPACE: a step in, a step out; [ ]: its RANDOM NOTE
+            const SDL_Keycode kk = ev.key.key; const int tk = kk == SDLK_UP ? 1 : kk == SDLK_DOWN ? 2 : kk == SDLK_LEFT ? 3 : kk == SDLK_RIGHT ? 4 : kk == SDLK_DELETE ? 5 : (kk == SDLK_RETURN || kk == SDLK_KP_ENTER) ? 6 : kk == SDLK_BACKSPACE ? 7 : kk == SDLK_LEFTBRACKET ? 8 : kk == SDLK_RIGHTBRACKET ? 9 : kk == SDLK_COMMA ? 10 : kk == SDLK_PERIOD ? 11 : 0;   // DELETE: empty the note; RETURN, BACKSPACE: a step in, a step out; [ ]: its RANDOM NOTE; , .: its velocity
             if (tk && ui.trackerKey(tk)) break; }
           if (ui.learning() && ev.key.key == SDLK_ESCAPE) { ui.cancelLearn(); ui.status("MIDI LEARN CANCELLED", 2); break; }
           if (ui.ed.open && (ev.key.key == SDLK_ESCAPE || ev.key.key == SDLK_SPACE)) { ui.editorKey(ev.key.key == SDLK_ESCAPE ? 27 : ' '); break; }

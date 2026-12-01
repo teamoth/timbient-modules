@@ -33,7 +33,7 @@ struct Bursts : Module {
   }
 };
 static Reg rBursts(new ModuleDef{"bursts", "BURSTS", Cat::Trig, {{"CLOCK", PType::Trig}}, {{"TRIG", PType::Trig}},
-  {pct("vel", "VELOCITY", 1), pct("chance", "CHANCE", 1), ST("hits", "HITS", 2, 9, 5), pr("clump", "CLUMP", 0, 0.9f, 0.5f), T("len", "LENGTH", 0.4f, 6, 1.8f), T("rest", "REST", 0.2f, 12, 3), ST("range", "RANGE", 1, 8, 4), OCTP("oct", 1, 8, 4)},
+  {only(pct("vel", "VELOCITY", 1), "never"), pct("chance", "CHANCE", 1), ST("hits", "HITS", 2, 9, 5), pr("clump", "CLUMP", 0, 0.9f, 0.5f), T("len", "LENGTH", 0.4f, 6, 1.8f), T("rest", "REST", 0.2f, 12, 3), ST("range", "RANGE", 1, 8, 4), OCTP("oct", 1, 8, 4)},
   7, 68, false, [] { return new Bursts(); }});
 
 // ---------------- WALKER: a head that gets pushed along the scale and slides to a stop ----------------
@@ -96,7 +96,7 @@ struct Tracker : Module {
     Event p; p.note = note(4, 0); p.vel = e[VEL]; p.period = per; p.ppb = ppb; emit(1, p);
     for (int c = 0; c < cols(); c++) {   // every column's note on this step, together
       const float nt = seq[si(pos, c)].load(std::memory_order_relaxed);
-      if (nt >= 0 && rng.uni() < e[CHANCE]) { Event ev; ev.note = wander(nt, pos, c); ev.vel = e[VEL]; /* every step at VELOCITY: patch into its socket to move it */ ev.period = per; ev.ppb = ppb; disp[8 + c].store(ev.note); disp[12].store(disp[12].load() + 1);   /* what each column last played */
+      if (nt >= 0 && rng.uni() < e[CHANCE]) { Event ev; ev.note = wander(nt, pos, c); ev.vel = std::max(0.01f, std::min(1.f, seq[si(pos, c) + 1].load(std::memory_order_relaxed))); /* each note at its own velocity */ ev.period = per; ev.ppb = ppb; disp[8 + c].store(ev.note); disp[13].store(ev.vel); disp[12].store(disp[12].load() + 1);   /* what each column last played */
         emit(0, ev); emit(2 + c, ev); } }   // TRIG has every column; outputs 1 to 4 one each (CHANCE rolled once, for both)
   }
   // RANDOM NOTE: up to N steps of the scale either side of the note entered, each equally likely. Worked out from the
@@ -141,8 +141,8 @@ static Reg rTracker(new ModuleDef{"tracker", "TRACKER", Cat::Trig, {{"CLOCK", PT
   {only(tog(OP("sync", "TEMPO", {"OWN", "SHARED"}, 1)), "free"), only(fmt([] { auto q = ST("bpm", "BPM", 20, 240, 90); q.step = 0.1f; return q; }(), [](float v) { return bpmText(v); }), "own"),
    only(OP("div", "EVERY", {"1/4", "1/8", "1/16"}, 1), "free"), ST("len", "STEPS", 1, 128, 16), noMod(ST("estep", "STEP JUMP", 0, 8, 1)), OP("rec", "STEP RECORD", {"OFF", "ON"}, 0), pct("vel", "VELOCITY", 1), pct("chance", "CHANCE", 1),
    ACT("del", "CLEAR STEP"), ACT("clear", "CLEAR ALL"),
-   only(ST("w1", "RANDOM 1", 0, 7, 0), "never"), only(ST("w2", "RANDOM 2", 0, 7, 0), "never"), only(ST("w3", "RANDOM 3", 0, 7, 0), "never"), only(ST("w4", "RANDOM 4", 0, 7, 0), "never")},
-  85, 92, false, [] { return new Tracker(); }});
+   only(ST("w1", "RANDOM 1", 0, 7, 0), "never"), only(ST("w2", "RANDOM 2", 0, 7, 0), "never"), only(ST("w3", "RANDOM 3", 0, 7, 0), "never"), only(ST("w4", "RANDOM 4", 0, 7, 0), "never"), only(OP("cellvel", "NOTE VEL", {"OLD", "YES"}, 1), "never")},
+  85, 144, false, [] { return new Tracker(); }});
 
 // ---------------- SIXTEEN: 64 steps in four pages of 16, made for a controller with 16 push knobs (each knob a step on the page
 // it's on). A step is on or off, has a note (a step of the scale, up to RANGE octaves from OCTAVE up) and a length (in steps; 0: the voice

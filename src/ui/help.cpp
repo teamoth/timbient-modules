@@ -433,6 +433,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"tracker.w2", "Random Note 2 (old)|Column 2's RANDOM NOTE, from before each note had its own: a session using it has it moved onto that column's notes when loaded."},
   {"tracker.w3", "Random Note 3 (old)|Column 3's RANDOM NOTE, from before each note had its own: a session using it has it moved onto that column's notes when loaded."},
   {"tracker.w4", "Random Note 4 (old)|Column 4's RANDOM NOTE, from before each note had its own: a session using it has it moved onto that column's notes when loaded."},
+  {"tracker.cellvel", "Note Velocities|Whether this TRACKER is from before each note had its own velocity (when it's loaded, its old VELOCITY goes onto every note)."},
   {"tracker.len", "Steps|How many steps it plays round."},
   {"sixteen.steps", "Steps|How many steps it plays round (1 to 64: past 16, it goes on into the next page)."},
   {"sixteen.dir", "Direction|Which way it goes round: forward, backward, bouncing back and forth, or a random step each time."},
@@ -620,7 +621,7 @@ static const std::map<std::string, std::string> PORTS = {
 };
 
 static const std::map<std::string, std::string> OTHER = {
-  {"TRACKER STEPS", "Steps|Tap a step to put the cursor there; the arrow keys move it. RETURN puts a gap in the cursor's column (its notes from there down move down one); BACKSPACE takes the note at the cursor out of its column (those below move up); DELETE empties the note at the cursor. The other columns stay where they are. RANDOM NOTE, for each note on its own: SHIFT and drag the note up or down, or [ and ] at the cursor. Each time it plays, it can wander up to that many steps of the scale either way from the note entered (shown as a number beside it), so the pattern changes every time round and stays in the scale."},
+  {"TRACKER STEPS", "Steps|Tap a step to put the cursor there; the arrow keys move it. RETURN puts a gap in the cursor's column (its notes from there down move down one); BACKSPACE takes the note at the cursor out of its column (those below move up); DELETE empties the note at the cursor. The other columns stay where they are. Each note plays at its own VELOCITY (the two figures to its right, 01 to 99; a note recorded in comes with the velocity it was played at): SHIFT and drag those figures up or down, or , and . at the cursor. RANDOM NOTE, for each note on its own: SHIFT and drag the note itself up or down, or [ and ] at the cursor. Each time it plays, it can wander up to that many steps of the scale either way from the note entered (shown as a number beside it), so the pattern changes every time round and stays in the scale."},
   {"PLUCK STRING", "String|The plain plucked string (Karplus-Strong), as it always was."},
   {"PLUCK GUITAR", "Guitar|Plucked near the bridge, with a guitar's wooden body booming round it."},
   {"PLUCK HARP", "Harp|Plucked in the middle, rounder and longer, with a harp's soundboard."},

@@ -35,6 +35,9 @@ static void readSeq(Module* m, const Json* p) {
     const int k = m->def->paramIndex("w" + std::to_string(c + 1)); const float w = k >= 0 ? m->p[k].load() : 0; if (w < 0.5f) continue;
     for (int i = 0; i < Module::SEQ_MAX; i++) if (m->seq[Module::si(i, c)].load() >= 0 && m->seq[Module::si(i, c + 4)].load() < 0) m->seq[Module::si(i, c + 4)].store(std::round(w));
     m->p[k].store(0); }
+  if (m->def->type == "tracker") { const int cv = m->def->paramIndex("cellvel"), vk = m->def->paramIndex("vel");   // ...its VELOCITY goes onto every note, so it plays as it did
+    if (cv >= 0 && m->p[cv].load() < 0.5f) { const float v = vk >= 0 ? m->p[vk].load() : 1; for (int i = 0; i < Module::SEQ_MAX; i++) for (int c = 0; c < 4; c++) if (m->seq[Module::si(i, c)].load() >= 0) m->seq[Module::si(i, c) + 1].store(v);
+      m->p[cv].store(1); if (vk >= 0) m->p[vk].store(1); } }
 }
 
 static int outIdx(const ModuleDef* d, const std::string& n) { const int i = d->outIndex(n); if (i >= 0) return i;
@@ -206,6 +209,7 @@ std::string loadPatch(Ui& ui, const Json& data0) {
     if ((ty == "clock" || ty == "tracker") && !p->get("sync")) p->set("sync", Json::number(0));   // older sessions keep their own tempos
     if (ty == "ducker" && !p->get("dip")) {   // before 0.50 DEPTH was the share taken off (0.6 took 60%): the same dip, in dB
       const double d = p->num("depth", 0.6); p->set("dip", Json::number(d >= 0.999 ? 60.0 : std::min(60.0, -20 * std::log10(std::max(1e-3, 1 - d))))); oldDuck.insert((int)m.num("id")); }
+    if (ty == "tracker" && !p->get("cellvel")) p->set("cellvel", Json::number(0));   // TRACKER: from before each note had its own velocity (VELOCITY played them all)
     if (ty == "looper" && !p->get("src")) p->set("src", Json::number(1));   // GRAIN LOOPER: from before LIVE, it played what it held
   }
   // sessions from before the modules grew 8 wider for their - and + buttons: spread them out so they don't overlap
