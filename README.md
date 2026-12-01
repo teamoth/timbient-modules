@@ -31,13 +31,6 @@ turns are recognised, as are fine 14-bit controls and NRPN, and values go back t
 displays match the screen. **SETTINGS > MIDI > MIDI MAP** lists every mapping. Mappings are saved with the session, or can be
 kept for every session.
 
-## Layout
-
-- `src/engine`: the sound engine and modules (plain C++, no libraries)
-- `src/ui`: the pixel interface
-- `src/app`: the window (SDL3) and the sound device (miniaudio)
-- `tests`: offline tests that render patches to WAV files and the interface to images
-
 ## Web player
 
 To listen to a session on a phone, a tablet or any computer without installing anything, open
