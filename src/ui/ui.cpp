@@ -492,10 +492,10 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     for (int r = 0; r < 3; r++) { const int ry = y + 7 + (2 - r) * 8; c.text(std::to_string(r), x, ry + 1, 18);
       for (int k = 0; k < 12; k++) { const int i = r * 12 + k, cx = x + 6 + k * cw; u.lit[i] = std::max(0.f, u.lit[i] - dt);
         const bool learn = qwLearn == i && std::fmod(blink, 0.5f) < 0.3f, lit = u.lit[i] > 0, sharp = NN[k] == '#';
-        if (lit || learn) c.rect(cx, ry, cw - 1, 7, learn ? 12 : 4); else c.rect(cx, ry, cw - 1, 7, sharp ? 26 : 21);
-        const int deg = ((k - qRoot) % 12 + 12) % 12; bool in = false; for (int st : qSteps) if (st == deg) in = true;   // in the session's key and scale: its key in the accent colour
+        const int deg = ((k - qRoot) % 12 + 12) % 12; bool in = false; for (int st : qSteps) if (st == deg) in = true;   // in the session's key and scale: the accent colour, as on NOTE GRID
+        if (lit || learn) c.rect(cx, ry, cw - 1, 7, learn ? 12 : 4); else c.rect(cx, ry, cw - 1, 7, in ? 24 : sharp ? 26 : 21);
         std::string s = qwKeys[i]; if (s.size() > 2) s = s.substr(0, 2); if (qwLearn == i) s = "?";
-        if (!s.empty()) c.text(s, cx + (cw - 1 - Canvas::tw(s)) / 2, ry + 1, lit || learn ? 15 : in ? 4 : 9); } }
+        if (!s.empty()) c.text(s, cx + (cw - 1 - Canvas::tw(s)) / 2, ry + 1, lit || learn || in ? 15 : 9); } }
   } else if (ty == "euclid") {   // EUCLID DRUMS: each lane's rhythm as a ring (its hits filled in, where it's got to lit), the chosen lane brighter
     static const char* NM[4] = {"KICK", "SNARE", "HAT", "PERC"}; const int lane = (int)std::lround(m->p[m->def->paramIndex("lane")].load());
     const int r = std::max(6, std::min(14, w / 8 - 2));
