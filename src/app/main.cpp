@@ -106,15 +106,19 @@ struct DialogResult { bool open; std::string path; int target = 0, slot = 0; boo
 static std::mutex dlgMx; static std::vector<DialogResult> dlgResults;
 static const SDL_DialogFileFilter JSON_FILTER[] = {{"Timbient session", "tmbnt;json;txt"}};
 static void onOpenDialog(void*, const char* const* files, int) { if (files && files[0]) { std::lock_guard<std::mutex> l(dlgMx); dlgResults.push_back({true, files[0]}); } }
-// "calm example" in D flat YO: "calm example (db_yo)". A key-and-scale bracket already at the end (from an earlier save) is
-// replaced, not added to. Lower case, flats as b, F# as #; the scale's name without spaces
-std::string withKeyTag(std::string n, int root, int scale) {
-  auto isTag = [](const std::string& in) { const size_t u = in.find('_'); return u != std::string::npos && u > 0 && u + 1 < in.size() && in.find(' ') == std::string::npos && in.find('_', u + 1) == std::string::npos; };
+// "calm example" in D flat YO at 72 BPM: "calm example (db_yo_72bpm)". A bracket like it already at the end (from an earlier
+// save, with or without its BPM) is replaced, not added to. Lower case, flats as b, F# as #; the scale's name without spaces;
+// the BPM to a tenth when it has one (72.5bpm)
+std::string withKeyTag(std::string n, int root, int scale, float bpm) {
+  auto isTag = [](const std::string& in) { const size_t u = in.find('_'); if (u == std::string::npos || u == 0 || u + 1 >= in.size() || in.find(' ') != std::string::npos) return false;
+    const size_t u2 = in.find('_', u + 1); if (u2 == std::string::npos) return true;   // (key_scale)
+    const std::string b = in.substr(u2 + 1); return b.size() > 3 && b.compare(b.size() - 3, 3, "bpm") == 0 && b.find_first_not_of("0123456789.", 0) == b.size() - 3; };   // (key_scale_NNbpm)
   while (!n.empty() && n.back() == ' ') n.pop_back();
   if (!n.empty() && n.back() == ')') { const size_t o = n.rfind('('); if (o != std::string::npos && isTag(n.substr(o + 1, n.size() - o - 2))) { n.resize(o); while (!n.empty() && n.back() == ' ') n.pop_back(); } }
   std::string k; for (const char* p = KEY_NAMES[((root % 12) + 12) % 12]; *p; p++) k += *p == '\x02' ? 'b' : (char)std::tolower((unsigned char)*p);
   std::string sc; const auto& all = scales(); if (scale >= 0 && scale < (int)all.size()) for (char ch : std::string(all[scale].name)) if (ch != ' ') sc += (char)std::tolower((unsigned char)ch);
-  return (n.empty() ? n : n + " ") + "(" + k + "_" + sc + ")";
+  char bt[16]; const float b10 = std::round(bpm * 10) / 10; if (std::fabs(b10 - std::round(b10)) < 0.01f) std::snprintf(bt, 16, "%d", (int)std::lround(b10)); else std::snprintf(bt, 16, "%.1f", b10);
+  return (n.empty() ? n : n + " ") + "(" + k + "_" + sc + "_" + bt + "bpm)";
 }
 static void onBlendDialog(void*, const char* const* files, int) { if (files && files[0]) { std::lock_guard<std::mutex> l(dlgMx); DialogResult r{true, files[0]}; r.target = -2; dlgResults.push_back(r); } }   // BLEND TO
 static void onSaveDialog(void*, const char* const* files, int) { if (files && files[0]) { std::lock_guard<std::mutex> l(dlgMx); dlgResults.push_back({false, files[0]}); } }
@@ -425,11 +429,11 @@ int main(int argc, char** argv) {
   static std::string saveName;   // SAVE AS: a name first (the dice suggests some), then where it goes
   auto saveAs = [&] { ui.askName("NAME THIS SESSION", [&](const std::string& n) { std::string fn; for (char ch : n) fn += (ch == '/' ? '-' : (char)std::tolower((unsigned char)ch));
       const bool tag = ui.askChecked > 0; settings.set("keyInName", Json::number(tag ? 1 : 0)); saveSettings();
-      if (tag) fn = withKeyTag(fn, curEng->key.root.load(), curEng->key.scale.load());   // "calm example (db_yo)"
+      if (tag) fn = withKeyTag(fn, curEng->key.root.load(), curEng->key.scale.load(), curEng->tempo.bpm.load());   // "calm example (db_yo_72bpm)"
       if (fn.empty()) fn = "session"; saveName = fn + ".tmbnt";
       std::string start = saveName; if (!curFile.empty()) { const size_t sl = curFile.find_last_of("/\\"); if (sl != std::string::npos) start = curFile.substr(0, sl + 1) + saveName; }
       SDL_ShowSaveFileDialog(onSaveDialog, nullptr, win, JSON_FILTER, 1, start.c_str()); });
-    if (ui.ask) { ui.ask->check = settings.num("keyInName", 0) > 0.5 ? 1 : 0; ui.ask->checkLabel = "ADD KEY AND SCALE";
+    if (ui.ask) { ui.ask->check = settings.num("keyInName", 0) > 0.5 ? 1 : 0; ui.ask->checkLabel = "ADD KEY, SCALE AND BPM";
       if (!curFile.empty()) { std::string n = fileName(curFile); const size_t dot = n.rfind('.'); if (dot != std::string::npos && dot > 0) n.resize(dot); ui.ask->text = n; } } };   // a saved session: its own name to start from (NEW NAME: a random one)
   std::vector<std::string> dropLog;   // DROPOUT LOG (SETTINGS): the last dozen, newest last
   // ---- GROUPS: several modules together, with the cables between them. COPY puts them on the clipboard (as text), PASTE adds
