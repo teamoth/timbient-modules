@@ -117,10 +117,13 @@ struct Tracker : Module {
   void action(const std::string& k) override {
     const int c = std::min(cursor.load(), len() - 1);
     if (k == "del") { const int cc = std::min(cursorCol.load(), cols() - 1); seq[si(c, cc)].store(-1); seq[wi(c, cc)].store(-1); seqVer.fetch_add(1); }
-    else if (k == "ins" || k == "delrow") {   // RETURN: a blank step in at the cursor, it and those below moving down one; BACKSPACE: the step at the cursor out, those below moving up
-      const int N = SEQ_MAX * SEQ_COLS * 2, at = si(c, 0), rowW = SEQ_COLS * 2;
-      if (k == "ins") { for (int i = N - 1; i >= at + rowW; i--) seq[i].store(seq[i - rowW].load()); for (int i = 0; i < SEQ_COLS; i++) { seq[at + i * 2].store(-1); seq[at + i * 2 + 1].store(0.8f); } }
-      else { for (int i = at; i < N - rowW; i++) seq[i].store(seq[i + rowW].load()); for (int i = 0; i < SEQ_COLS; i++) { seq[N - rowW + i * 2].store(-1); seq[N - rowW + i * 2 + 1].store(0.8f); } }
+    else if (k == "ins" || k == "delrow") {   // RETURN: a blank note in at the cursor, it and those below in its column moving down one; BACKSPACE: the note at the cursor out, those below in its column moving up (the other columns stay put)
+      const int cc = std::min(cursorCol.load(), cols() - 1);
+      for (int col : {cc, cc + COLS}) {   // the column's notes, and their RANDOM NOTE with them
+        auto mv = [&](int to, int from) { seq[si(to, col)].store(seq[si(from, col)].load()); seq[si(to, col) + 1].store(seq[si(from, col) + 1].load()); };
+        auto blank = [&](int r) { seq[si(r, col)].store(-1); seq[si(r, col) + 1].store(0.8f); };
+        if (k == "ins") { for (int r = SEQ_MAX - 1; r > c; r--) mv(r, r - 1); blank(c); }
+        else { for (int r = c; r < SEQ_MAX - 1; r++) mv(r, r + 1); blank(SEQ_MAX - 1); } }
       seqVer.fetch_add(1); }
     else if (k == "clear") { for (int i = 0; i < SEQ_MAX * SEQ_COLS; i++) seq[i * 2].store(-1); cursor.store(0); cursorCol.store(0); seqVer.fetch_add(1); }
   }

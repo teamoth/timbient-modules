@@ -648,8 +648,8 @@ bool Ui::trackerKey(int key) {
   const int nc = trCols(m), len = trLen(m); int r = m->cursor.load(), c = std::min(nc - 1, m->cursorCol.load());
   if (key == 1) r = (r + len - 1) % len; else if (key == 2) r = (r + 1) % len; else if (key == 3) c = std::max(0, c - 1); else if (key == 4) c = std::min(nc - 1, c + 1);
   else if (key == 5) { eng->action(m->id, "del"); status("CLEARED THE STEP", 1); u->hold = 6; return true; }
-  else if (key == 6) { eng->action(m->id, "ins"); char b[48]; std::snprintf(b, 48, "A NEW STEP AT %03d: THE REST MOVED DOWN", r + 1); status(b, 1.5f); u->hold = 6; return true; }   // RETURN
-  else if (key == 7) { eng->action(m->id, "delrow"); char b[48]; std::snprintf(b, 48, "STEP %03d TAKEN OUT: THE REST MOVED UP", r + 1); status(b, 1.5f); u->hold = 6; return true; }   // BACKSPACE
+  else if (key == 6) { eng->action(m->id, "ins"); char b[48]; std::snprintf(b, 48, "COLUMN %d: A GAP AT %03d, THE REST DOWN", c + 1, r + 1); status(b, 1.5f); u->hold = 6; return true; }   // RETURN
+  else if (key == 7) { eng->action(m->id, "delrow"); char b[48]; std::snprintf(b, 48, "COLUMN %d: %03d TAKEN OUT, THE REST UP", c + 1, r + 1); status(b, 1.5f); u->hold = 6; return true; }   // BACKSPACE
   else if (key == 8 || key == 9) { trWander(*u, r, c, key == 9 ? 1 : -1); u->hold = 6; return true; }   // [ and ]: this note's RANDOM NOTE
   else return false;
   m->cursor.store(r); m->cursorCol.store(c); u->hold = 6; trShow(*u, r);

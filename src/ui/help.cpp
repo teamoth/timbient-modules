@@ -620,7 +620,7 @@ static const std::map<std::string, std::string> PORTS = {
 };
 
 static const std::map<std::string, std::string> OTHER = {
-  {"TRACKER STEPS", "Steps|Tap a step to put the cursor there; the arrow keys move it. RETURN puts a blank step in at the cursor (it and those below move down one); BACKSPACE takes the step at the cursor out (those below move up); DELETE empties the note at the cursor. RANDOM NOTE, for each note on its own: SHIFT and drag the note up or down, or [ and ] at the cursor. Each time it plays, it can wander up to that many steps of the scale either way from the note entered (shown as a number beside it), so the pattern changes every time round and stays in the scale."},
+  {"TRACKER STEPS", "Steps|Tap a step to put the cursor there; the arrow keys move it. RETURN puts a gap in the cursor's column (its notes from there down move down one); BACKSPACE takes the note at the cursor out of its column (those below move up); DELETE empties the note at the cursor. The other columns stay where they are. RANDOM NOTE, for each note on its own: SHIFT and drag the note up or down, or [ and ] at the cursor. Each time it plays, it can wander up to that many steps of the scale either way from the note entered (shown as a number beside it), so the pattern changes every time round and stays in the scale."},
   {"PLUCK STRING", "String|The plain plucked string (Karplus-Strong), as it always was."},
   {"PLUCK GUITAR", "Guitar|Plucked near the bridge, with a guitar's wooden body booming round it."},
   {"PLUCK HARP", "Harp|Plucked in the middle, rounder and longer, with a harp's soundboard."},

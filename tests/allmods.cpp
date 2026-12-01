@@ -399,9 +399,10 @@ int main(int argc, char** argv) {
     chk(m->cursor.load() == 2 && m->cursorCol.load() == 0, "a tap puts the cursor on step 3 (" + std::to_string(m->cursor.load()) + ")");
     ui.trackerKey(9); ui.trackerKey(9); run(eng, 0.02f); chk(wn(2, 0) == 2, "] twice: step 3's note wanders 2");
     ui.trackerKey(6); run(eng, 0.02f);
-    chk(nt(0, 0) == 60 && nt(1, 0) == 61 && nt(2, 0) < 0 && nt(2, 1) < 0 && wn(2, 0) < 0 && nt(3, 0) == 62 && nt(3, 1) == 70 && wn(3, 0) == 2 && wn(3, 1) == 2 && nt(4, 0) == 63, "RETURN: a blank step, the rest down (with their RANDOM NOTE)");
+    chk(nt(0, 0) == 60 && nt(1, 0) == 61 && nt(2, 0) < 0 && wn(2, 0) < 0 && nt(3, 0) == 62 && wn(3, 0) == 2 && nt(4, 0) == 63, "RETURN: a gap in column 1, its notes down (with their RANDOM NOTE)");
+    chk(nt(2, 1) == 70 && wn(2, 1) == 2 && nt(3, 1) < 0, "and column 2 stays put");
     ui.trackerKey(7); run(eng, 0.02f);
-    chk(nt(2, 0) == 62 && nt(2, 1) == 70 && wn(2, 0) == 2 && nt(3, 0) == 63 && nt(4, 0) < 0, "BACKSPACE: the step out, the rest up");
+    chk(nt(2, 0) == 62 && wn(2, 0) == 2 && nt(3, 0) == 63 && nt(4, 0) < 0 && nt(2, 1) == 70, "BACKSPACE: column 1's note out, the rest of it up; column 2 still put");
     ui.trackerKey(8); ui.trackerKey(8); run(eng, 0.02f); chk(wn(2, 0) < 0, "[ twice: back to none");
     { ui.shiftHeld = true; const float px = (float)(tr->x - ui.viewX + 3 + 18), py = (float)(tr->y - ui.viewY + ui.geom(*tr).vy + 7 + 1 + 1 * 6 + 2); ui.pointerDown(px, py); ui.pointerMove(px, py - 25); ui.pointerUp(px, py - 25); ui.shiftHeld = false;
       chk(wn(1, 0) == 4 && m->cursor.load() == 1, "SHIFT-drag up a note: its RANDOM NOTE (" + std::to_string(wn(1, 0)) + ")"); }
