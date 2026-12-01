@@ -487,11 +487,14 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     c.text("GR", x, gy - 1, 18); c.rect(bx, gy, bw, 2, 21); if (gr > 0.003f) c.rect(bx + bw - (int)std::lround(gr * bw), gy, (int)std::lround(gr * bw), 2, 14);
     if (ty == "master") { const float gg = clampf(-D(2) / 12, 0, 1); if (gg > 0.003f) c.rect(bx + bw - (int)std::lround(gg * bw), gy + 1, (int)std::lround(gg * bw), 1, 12); }
   } else if (ty == "qwerty") {   // the 36 notes, an octave a row (C-0 at the bottom), each with its key. Tap one, then press a key to put it there
+    const int qRoot = eng->key.root.load(std::memory_order_relaxed); const auto& qSc = scales()[std::clamp(eng->key.scale.load(std::memory_order_relaxed), 0, (int)scales().size() - 1)]; const auto& qSteps = qSc.steps;
     const int cw = (w - 6) / 12; static const char* NN = "C#D#EF#G#A#B"; for (int k = 0; k < 12; k++) { const std::string l(1, NN[k]); c.text(l, x + 6 + k * cw + (cw - 1 - Canvas::tw(l)) / 2, y, NN[k] == '#' ? 21 : 18); }   // C # D # E F # G # A # B
     for (int r = 0; r < 3; r++) { const int ry = y + 7 + (2 - r) * 8; c.text(std::to_string(r), x, ry + 1, 18);
       for (int k = 0; k < 12; k++) { const int i = r * 12 + k, cx = x + 6 + k * cw; u.lit[i] = std::max(0.f, u.lit[i] - dt);
         const bool learn = qwLearn == i && std::fmod(blink, 0.5f) < 0.3f, lit = u.lit[i] > 0, sharp = NN[k] == '#';
-        if (lit || learn) c.rect(cx, ry, cw - 1, 7, learn ? 12 : 4); else c.rect(cx, ry, cw - 1, 7, sharp ? 26 : 21);
+        if (lit || learn) c.rect(cx, ry, cw - 1, 7, learn ? 12 : 4); else { c.rect(cx, ry, cw - 1, 7, sharp ? 26 : 21);
+          const int deg = ((k - qRoot) % 12 + 12) % 12; bool in = false; for (int st : qSteps) if (st == deg) in = true;   // in the session's key and scale: a line along its foot (the key note: along its top too)
+          if (in) { c.rect(cx, ry + 6, cw - 1, 1, 4); if (deg == 0) c.rect(cx, ry, cw - 1, 1, 4); } }
         std::string s = qwKeys[i]; if (s.size() > 2) s = s.substr(0, 2); if (qwLearn == i) s = "?";
         if (!s.empty()) c.text(s, cx + (cw - 1 - Canvas::tw(s)) / 2, ry + 1, lit || learn ? 15 : 9); } }
   } else if (ty == "euclid") {   // EUCLID DRUMS: each lane's rhythm as a ring (its hits filled in, where it's got to lit), the chosen lane brighter
