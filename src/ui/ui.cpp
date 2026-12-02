@@ -1122,6 +1122,8 @@ bool Ui::noteWheel(float sx, float sy, float dy) {
   if (padAt(sx, sy)) return scroll(pad.get());
   for (auto& u : mods) if (u->m->def->type == "notes") { const Geom g = geom(*u); const float x = (float)(u->x - viewX), y = (float)(u->y - viewY);
     if (sx >= x && sx < x + g.w && sy >= y + g.vy && sy < y + g.vy + g.vh) return scroll(u.get()); }
+  for (auto& u : mods) if (u->m->def->type == "tracker") { const Geom g = geom(*u); const float x = (float)(u->x - viewX), y = (float)(u->y - viewY);   // TRACKER: the wheel over its steps scrolls them
+    if (sx >= x && sx < x + g.w && sy >= y + g.vy + trHead(u->m) && sy < y + g.vy + trHead(u->m) + trRows(u->m) * 6 + 2) { u->hold = 6; u->scroll -= dy * 2; trClamp(*u); return true; } }
   return false; }
 
 // a name for a session, from two lists of quiet words (SAVE AS: the dice gives another)
@@ -1566,7 +1568,7 @@ void Ui::pointerMove(float sx, float sy) {
   else if (drag.kind == D_WANDER) {   // up for more, about 6 pixels a step
     const float v = std::max(0.f, std::min(7.f, std::round(drag.n0 + (drag.sy - sy) / 6))); drag.m->hold = 6; trWander(*drag.m, drag.k / 4, drag.k % 4, 0, v); }
   if (drag.kind == D_TRVEL && drag.m) { drag.m->hold = 6; trVel(*drag.m, drag.k / 4, drag.k % 4, drag.n0 + (drag.sy - sy) / 99.f); return; }   // a TRACKER note's velocity: a step a pixel
-  else if (drag.kind == D_SCROLL) { drag.m->hold = 6; drag.m->scroll = drag.n0 - (sy - drag.sy) / 6; trClamp(*drag.m); }
+  else if (drag.kind == D_SCROLL) { drag.m->hold = 6; drag.m->scroll = drag.n0 + (sy - drag.sy) / 6; trClamp(*drag.m); }   // the way its scroll bar goes: down for later steps
   else if (drag.kind == D_NLOOP) {   // NOTE LOOPER: the start or end line, onto the QUANTISE grid (1/16 when off; Shift: anywhere)
     UiMod& u = *drag.m; Module* m = u.m; const int w = geom(u).w - 6, vx = (int)std::lround(wx) - u.x - 3; const float span = drag.n0;
     float t = clampf((float)vx / std::max(1, w - 2) * span, 0, 256); static const float GR[4] = {0.25f, 0.25f, 0.5f, 1};

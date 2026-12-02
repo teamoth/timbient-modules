@@ -418,6 +418,11 @@ int main(int argc, char** argv) {
         chk(std::fabs(m3->seq[Module::si(0, 0) + 1].load() * 99 - 1) < 0.01f && m3->seq[Module::si(0, 4)].load() == 5, "SHIFT-drag down on its velocity: down to 01 (its RANDOM NOTE untouched)");
         m3->seq[Module::si(0, 0) + 1].store(0.25f); m3->seq[Module::si(0, 4)].store(-1); ui.set(t3, "len", 1); ui.set(t3, "chance", 1); m3->disp[13].store(-1); run(eng, 1.5f);
         chk(std::fabs(m3->disp[13].load() - 0.25f) < 0.001f, "it plays at the note's own velocity (" + std::to_string(m3->disp[13].load()) + ")"); } }
+    { UiMod* tr = nullptr; for (auto& up : ui.mods) if (up->m->def->type == "tracker") tr = up.get(); if (!tr) tr = ui.add("tracker", 10, 10); Module* m = tr->m;   // (the one in the patch now: the test above loaded another)
+      ui.set(tr, "len", 64); for (int r = 0; r < 64; r++) m->seq[Module::si(r, 2)].store(50); tr->scroll = 10; const float px = (float)(tr->x - ui.viewX + 3 + 60), py = (float)(tr->y - ui.viewY + ui.geom(*tr).vy + 7 + 20);
+      ui.pointerDown(px, py); ui.pointerMove(px, py + 30); ui.pointerUp(px, py + 30); chk(tr->scroll > 12, "a drag down the steps: later steps, the way the scroll bar goes (" + std::to_string(tr->scroll) + ")");
+      const float s0 = tr->scroll; ui.noteWheel(px, py, -1); chk(tr->scroll > s0, "the wheel over the steps scrolls them (" + std::to_string(tr->scroll) + " from " + std::to_string(s0) + ")");
+      const int vx0 = ui.viewY; ui.noteWheel(px, (float)(tr->y - ui.viewY + 2), -1); chk(ui.viewY == vx0, "(over its title: not the steps)"); }
     if (std::getenv("SHOT")) { for (auto& up : ui.mods) if (up->m->def->type == "tracker") { up->x = 10; up->y = 10; up->m->seq[Module::si(0, 1)].store(73); up->m->seq[Module::si(0, 5)].store(7); } ui.viewX = ui.viewY = 0;
       Canvas sc; sc.resize(200, 160); sc.beginFrame(); ui.draw(sc, 0.016f); applyTheme(sc, presets()[0].second); sc.toRGBA();
       FILE* f = std::fopen("/tmp/tracker.ppm", "wb"); std::fprintf(f, "P6 %d %d 255\n", sc.W, sc.H); for (auto px : sc.rgba) { unsigned char rgb[3] = {(unsigned char)(px >> 16), (unsigned char)(px >> 8), (unsigned char)px}; std::fwrite(rgb, 1, 3, f); } std::fclose(f); }
