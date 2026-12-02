@@ -154,10 +154,10 @@ void Ui::demoPatch() {
 // ---------------- geometry and hit testing ----------------
 static int trLen(Module* m) { return std::max(1, std::min(Module::SEQ_MAX, (int)m->p[3].load())); }
 static int trCols(Module*) { return 4; }   // the TRACKER always has four
-static int trShown(Module* m) { int last = -1; const int nc = trCols(m); for (int i = Module::SEQ_MAX - 1; i >= 0 && last < 0; i--) for (int c = 0; c < nc; c++) if (m->seq[Module::si(i, c)].load() >= 0) { last = i; break; } return std::max(trLen(m), last + 1); }
+static int trShown(Module* m) { return trLen(m); }   // only its STEPS (notes past the end are kept, but out of sight until STEPS reaches them)
 static constexpr int TR_VIS = 4;   // columns on show at once
 static int trHead(Module* m) { return trCols(m) > 1 ? 7 : 0; }   // with more than one column: a strip numbering those on show, with < and > to move along
-static int trRows(Module* m) { return std::min(16, trShown(m)); }   // the Tracker grows with the rows in use, up to 16; beyond that it scrolls
+static int trRows(Module* m) { return std::min(16, trShown(m)); }   // the Tracker grows with its STEPS, up to 16; beyond that it scrolls
 // THE ORDER OF THE ROWS (only how they're shown: sessions keep the stored order, by name). Every module reads the same:
 // VOICES; a big RECORD button; the settings that change what the others do (SOURCE, SYNC with BPM, KEY and SCALE...);
 // its buttons (CLEAR last); what it does (PITCH with GLIDE under it...); tone (CUTOFF, RES); setup (CHANNELS); and
@@ -259,7 +259,7 @@ void keysCell(const UiMod& u, int& cw, int& ch) { cw = 15; ch = 9; if (u.m->def-
   static const int W[3] = {15, 19, 24}, H[3] = {9, 11, 13}; cw = W[std::max(0, std::min(2, z))]; ch = H[std::max(0, std::min(2, z))]; }
 static float sixV(const UiMod& u, const char* k); static std::string sixSay(const UiMod& u, int st, const Engine& eng, int sc, int root);   // (SIXTEEN's, below)
 Ui::Geom Ui::geom(const UiMod& u) const {
-  const ModuleDef* d = u.m->def; const int jr = (int)std::max(d->ins.size(), outInHead(u) ? (size_t)0 : d->outs.size()), np = u.fold ? 0 : (int)rowOrder(u).size();
+  const ModuleDef* d = u.m->def; const int jr = (int)std::max(d->ins.size(), outInHead(u) ? (size_t)0 : d->type == "tracker" ? std::min((size_t)2, d->outs.size()) : d->outs.size()),   /* (TRACKER: CHN 1 to 4 sit on its column numbers) */ np = u.fold ? 0 : (int)rowOrder(u).size();
   int cw = 15, ch = 9; keysCell(u, cw, ch);
   const int vh = d->type == "tracker" && d->vis ? trRows(u.m) * 6 + 1 + trHead(u.m) : d->type == "keys" ? ch * 4 : d->vis;
   Geom g; g.jr = jr; g.vh = vh; g.vy = HEAD + jr * ROW + (vh ? 1 : 0); g.py = HEAD + jr * ROW + (vh ? vh + 2 : 0); g.h = g.py + (np ? rowsHeight(u, rowOrder(u)) : 0) + (np ? 2 : 0) + FOOT;   // a little room under the last row (for the tails of g, p, y)
@@ -279,7 +279,7 @@ Ui::JackHit Ui::jackAt(int wx, int wy, int tol) {
   for (int i = (int)mods.size() - 1; i >= 0; i--) { UiMod& u = *mods[i]; const ModuleDef* d = u.m->def;
     if (covered(i, wx, wy)) continue;
     for (size_t k = 0; k < d->ins.size(); k++) { const int jx = inJackX(u), jy = u.y + jackY((int)k); if (std::abs(wx - jx) <= tol && std::abs(wy - jy) <= tol && !covered(i, jx, jy)) return {&u, false, (int)k, d->ins[k].type, jx, jy}; }
-    for (size_t k = 0; k < d->outs.size(); k++) { const int jx = outJackX(u), jy = u.y + outJackY(u, (int)k); if (std::abs(wx - jx) <= tol && std::abs(wy - jy) <= tol && !covered(i, jx, jy)) return {&u, true, (int)k, d->outs[k].type, jx, jy}; }
+    for (size_t k = 0; k < d->outs.size(); k++) { const int jx = outJackX(u, (int)k), jy = u.y + outJackY(u, (int)k); if (std::abs(wx - jx) <= tol && std::abs(wy - jy) <= tol && !covered(i, jx, jy)) return {&u, true, (int)k, d->outs[k].type, jx, jy}; }
     if (hasSwitch(u)) { const int jx = swX(u), jy = swY(u); if (std::abs(wx - jx) <= std::min(tol, 3) && std::abs(wy - jy) <= std::min(tol, 3) && !covered(i, jx, jy)) return {&u, false, SWITCH_PORT, PType::Trig, jx, jy}; }
     if (hasKey(u)) { const int jx = kyX(u), jy = swY(u); if (std::abs(wx - jx) <= std::min(tol, 3) && std::abs(wy - jy) <= std::min(tol, 3) && !covered(i, jx, jy)) return {&u, false, KEY_PORT, PType::Trig, jx, jy}; }
     if (!u.fold) { const Geom g = geom(u); const int st = std::min(tol, 3);   // the mod socket beside each setting that can be moved
@@ -309,7 +309,7 @@ void Ui::drawCable(Canvas& c, int ax, int ay, int bx, int by, int col, int flowC
 }
 bool Ui::cableEnds(const UiCable& cb, float& ax, float& ay, float& bx, float& by) {
   UiMod *a = byId(cb.from), *b = byId(cb.to); if (!a || !b) return false;
-  ax = (float)outJackX(*a); ay = (float)(a->y + outJackY(*a, cb.fromPort));
+  ax = (float)outJackX(*a, cb.fromPort); ay = (float)(a->y + outJackY(*a, cb.fromPort));
   if (cb.type == PType::Mod) { const Geom g = geom(*b); bx = (float)sockX(*b); by = (float)(b->y + (b->fold ? g.h - FOOT : g.py + rowPx(*b, cb.toParam) + 3)); }
   else if (cb.toPort == SWITCH_PORT) { bx = (float)swX(*b); by = (float)swY(*b); }
   else if (cb.toPort == KEY_PORT) { bx = (float)kyX(*b); by = (float)swY(*b); }
@@ -627,8 +627,8 @@ void Ui::drawTracker(Canvas& c, UiMod& u, int x, int y0, int w, float dt) {
     for (int k = 0; k < vis; k++) { const int col = u.colScroll + k, cx = x + 16 + k * cw; const float nt = m->seq[Module::si(r, col)].load(); const bool has = nt >= 0;
       const bool here = isCur && col == curC && !play; if (here) c.rect(cx - 1, ry - 1, cw, 7, 21);   // the cursor: this step, this column
       c.text(has ? noteName((int)nt) : "---", cx, ry, play ? 15 : has || here ? 9 : 18);
-      const int wn = (int)std::lround(m->seq[Module::si(r, col + 4)].load()); if (wn > 0) c.text(std::to_string(wn), cx + 14, ry, play ? 15 : has ? 4 : 18);   // its RANDOM NOTE: how far it can wander
-      if (has) { char vb[4]; std::snprintf(vb, 4, "%02d", std::max(0, std::min(99, (int)std::lround(m->seq[Module::si(r, col) + 1].load() * 99)))); c.text(vb, cx + 20, ry, play ? 15 : here ? 9 : 18); }   // its velocity, 01 to 99
+      { const int wn = (int)std::lround(m->seq[Module::si(r, col + 4)].load()); if (wn > 0) c.text(std::to_string(wn), cx + 12, ry, play ? 15 : has ? 4 : 18); }   // its RANDOM NOTE: how far it can wander
+      if (has) { const int vh = std::max(1, (int)std::lround(m->seq[Module::si(r, col) + 1].load() * 5)); c.rect(cx + 16, ry + 5 - vh, 2, vh, play ? 15 : here ? 9 : 18); }   // its velocity: a little bar, taller for louder
     }
     if (isCur) { c.px(x - 2, ry + 1, 4); c.px(x - 2, ry + 2, 4); c.px(x - 2, ry + 3, 4); c.px(x - 1, ry + 2, 4); }
   }
@@ -715,7 +715,8 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
       if (lit) c.rect(lx0 - 2, ly0 - 1, bw, 8, 9); else c.frame(lx0 - 2, ly0 - 1, bw, 8, 9); c.text("SHAKE", lx0, ly0, lit ? 27 : 9); continue; }
     c.text(d->ins[k].name, lx0, ly0, 9); }
   for (size_t k = 0; k < d->outs.size(); k++) { bool conn = false; for (auto& cb : cables) if (cb.from == u.m->id && cb.fromPort == (int)k) conn = true;
-    const int ojx = outJackX(u) - viewX, ojy = y + outJackY(u, (int)k);
+    const int ojx = outJackX(u, (int)k) - viewX, ojy = y + outJackY(u, (int)k);
+    if (trChnJack(u, (int)k)) { drawJack(c, ojx, ojy, d->outs[k].type, conn, false); continue; }   // TRACKER: a column's output, beside its number (no name)
     if (outInHead(u)) { c.rect(ojx - 3, ojy - 3, 7, 7, 27); drawJack(c, ojx, ojy, d->outs[k].type, conn, false); continue; }   // in the title bar: on a patch of the module's own colour, no name
     drawJack(c, ojx, ojy, d->outs[k].type, conn, fl && d->outs[k].type == PType::Trig); c.text(d->outs[k].name, x + w - 4 - (jacksIn ? 5 : 0) - Canvas::tw(d->outs[k].name), ojy - 2, 9); }
   if (d->vis) drawDisplay(c, u, x + 3, y + g.vy, w - 6, dt);
@@ -796,7 +797,7 @@ void Ui::draw(Canvas& c, float dt) {
   // cables first, so modules sit on top of them
   for (auto& cb : cables) {
     UiMod *a = byId(cb.from), *b = byId(cb.to); if (!a || !b) continue;
-    const int ax = outJackX(*a) - viewX, ay = a->y + outJackY(*a, cb.fromPort) - viewY;
+    const int ax = outJackX(*a, cb.fromPort) - viewX, ay = a->y + outJackY(*a, cb.fromPort) - viewY;
     int bx, by; if (cb.type == PType::Mod) { const Geom g = geom(*b); bx = sockX(*b) - viewX; by = b->y + (b->fold ? g.h - FOOT : g.py + rowPx(*b, cb.toParam) + 3) - viewY; } else if (cb.toPort == SWITCH_PORT) { bx = swX(*b) - viewX; by = swY(*b) - viewY; } else if (cb.toPort == KEY_PORT) { bx = kyX(*b) - viewX; by = swY(*b) - viewY; } else { bx = inJackX(*b) - viewX; by = b->y + jackY(cb.toPort) - viewY; }
     const bool hi = (selT > 0 && sameCable(cb, sel)) || (drag.kind == D_MOVE && drag.splice >= 0 && drag.splice < (int)cables.size() && sameCable(cb, cables[drag.splice]));
     if (!cableMotion) { drawCable(c, ax, ay, bx, by, hi ? 4 : typeCol(cb.type)); continue; }   // still: nothing moves or flashes
@@ -843,7 +844,7 @@ void Ui::draw(Canvas& c, float dt) {
   if (drag.kind == D_CABLE) {
     drawCable(c, drag.from.x - viewX, drag.from.y - viewY, drag.wx - viewX, drag.wy - viewY, 4);
     for (auto& up : mods) { UiMod& u = *up; const auto& list = drag.rev ? u.m->def->outs : u.m->def->ins;
-      for (size_t k = 0; k < list.size(); k++) if (list[k].type == drag.from.type && &u != drag.from.u) drawJack(c, (drag.rev ? outJackX(u) : inJackX(u)) - viewX, u.y + (drag.rev ? outJackY(u, (int)k) : jackY((int)k)) - viewY, list[k].type, true, true); }
+      for (size_t k = 0; k < list.size(); k++) if (list[k].type == drag.from.type && &u != drag.from.u) drawJack(c, (drag.rev ? outJackX(u, (int)k) : inJackX(u)) - viewX, u.y + (drag.rev ? outJackY(u, (int)k) : jackY((int)k)) - viewY, list[k].type, true, true); }
   }
   // top bar, menus and panels: drawn in the MENUS colours (light text on black, or text to suit a pale shade)
   static uint8_t menuInk[128]; static bool mInit = false; if (!mInit) { for (int i = 0; i < 128; i++) menuInk[i] = (uint8_t)i; menuInk[4] = MENU_HI; menuInk[9] = MENU_TEXT; menuInk[18] = MENU_MID; menuInk[21] = MENU_LINE; mInit = true; }
@@ -1454,8 +1455,8 @@ void Ui::pointerDown(float sx, float sy) {
         return; }
       const int r = (int)u->scroll + std::max(0, (vy - head - 1) / 6), col = vx >= 16 ? std::min(nc - 1, u->colScroll + std::min(vis - 1, (vx - 16) / std::max(1, cw))) : u->m->cursorCol.load();
       if (r < trLen(u->m)) { u->m->cursor.store(r); u->m->cursorCol.store(col); char b[40]; std::snprintf(b, 40, "CURSOR AT STEP %03d  COLUMN %d", r + 1, col + 1); status(b, 1.2f);
-        if (shiftHeld && vx >= 16) { const int inCell = (vx - 16) % std::max(1, cw);   // SHIFT and drag up or down: on its velocity (the right of the step), that; on the note, its RANDOM NOTE
-          if (inCell >= 19) { drag.kind = D_TRVEL; drag.m = u; drag.k = r * 4 + col; drag.n0 = u->m->seq[Module::si(r, col) + 1].load(); return; }
+        if (shiftHeld && vx >= 16) { const int inCell = (vx - 16) % std::max(1, cw);   // SHIFT and drag up or down: on its velocity bar (the right of the step), that; on the note, its RANDOM NOTE
+          if (inCell >= 15) { drag.kind = D_TRVEL; drag.m = u; drag.k = r * 4 + col; drag.n0 = u->m->seq[Module::si(r, col) + 1].load(); return; }
           drag.kind = D_WANDER; drag.m = u; drag.k = r * 4 + col; drag.n0 = std::max(0.f, u->m->seq[Module::si(r, col + 4)].load()); return; } }
       drag.kind = D_SCROLL; drag.m = u; drag.n0 = u->scroll; return; }
   }
@@ -1545,7 +1546,7 @@ void Ui::pointerMove(float sx, float sy) {
   else if (drag.kind == D_GRAB || drag.kind == D_PULL) {
     if (std::hypot(sx - drag.sx, sy - drag.sy) > 5) {   // moved far enough to mean it: carry the cable's end (it stays plugged in until it lands)
       const UiCable c0 = drag.grab; UiMod* src = byId(c0.from);
-      if (src) { drag.kind = D_CABLE; drag.from = {src, true, c0.fromPort, c0.type, outJackX(*src), src->y + outJackY(*src, c0.fromPort)}; drag.rev = false; drag.hasOrig = true; drag.orig = c0;
+      if (src) { drag.kind = D_CABLE; drag.from = {src, true, c0.fromPort, c0.type, outJackX(*src, c0.fromPort), src->y + outJackY(*src, c0.fromPort)}; drag.rev = false; drag.hasOrig = true; drag.orig = c0;
         status("DROP IT ON ANOTHER " + std::string(c0.type == PType::Mod ? "SETTING" : "INPUT") + " TO MOVE IT", 2); } else drag.kind = D_NONE; } }
   else if (drag.kind == D_PARAM && !drag.moved && !drag.held && std::fabs(sx - drag.sx) < 2) {}   // not moved far enough to count as a drag yet
   else if (drag.kind == D_PARAM && drag.held) {}

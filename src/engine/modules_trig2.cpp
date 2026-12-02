@@ -142,7 +142,7 @@ static Reg rTracker(new ModuleDef{"tracker", "TRACKER", Cat::Trig, {{"CLOCK", PT
    only(OP("div", "EVERY", {"1/4", "1/8", "1/16"}, 1), "free"), ST("len", "STEPS", 1, 128, 16), noMod(ST("estep", "STEP JUMP", 0, 8, 1)), OP("rec", "STEP RECORD", {"OFF", "ON"}, 0), only(pct("vel", "VELOCITY", 1), "never"), pct("chance", "CHANCE", 1),   /* (VELOCITY: each note has its own now; this only sets PULSE's) */
    ACT("del", "CLEAR STEP"), ACT("clear", "CLEAR ALL"),
    only(ST("w1", "RANDOM 1", 0, 7, 0), "never"), only(ST("w2", "RANDOM 2", 0, 7, 0), "never"), only(ST("w3", "RANDOM 3", 0, 7, 0), "never"), only(ST("w4", "RANDOM 4", 0, 7, 0), "never"), only(OP("cellvel", "NOTE VEL", {"OLD", "YES"}, 1), "never")},
-  85, 144, false, [] { return new Tracker(); }});
+  85, 98, false, [] { return new Tracker(); }});   /* (its velocities as little bars: as narrow as it was) */
 
 // ---------------- SIXTEEN: 64 steps in four pages of 16, made for a controller with 16 push knobs (each knob a step on the page
 // it's on). A step is on or off, has a note (a step of the scale, up to RANGE octaves from OCTAVE up) and a length (in steps; 0: the voice

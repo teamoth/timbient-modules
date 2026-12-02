@@ -282,10 +282,12 @@ public:
   bool jacksIn = true;     // sockets inside the frame (false: on its edges, half outside)
   bool headOut = false;    // a module's only output sits in its title bar
   bool outInHead(const UiMod& u) const { return headOut && u.m->def->outs.size() == 1; }
-  int outJackY(const UiMod& u, int k) const { return outInHead(u) ? 5 : jackY(k); }
+  bool trChnJack(const UiMod& u, int k) const { return k >= 2 && u.m->def->type == "tracker"; }   // TRACKER: CHN 1 to 4 sit on its column numbers
+  int trChnX(const UiMod& u, int k) const { const int cw = (geom(u).w - 6 - 16) / 4; return u.x + 3 + 16 + (k - 2) * cw + 8; }
+  int outJackY(const UiMod& u, int k) const { return trChnJack(u, k) ? geom(u).vy + 2 : outInHead(u) ? 5 : jackY(k); }
   bool cableMotion = true; float flowT = 0;   // SETTINGS: pulses travel along trigger cables, audio cables flow (off: the old header flash)
   int inJackX(const UiMod& u) const { return u.x + (jacksIn ? 4 : 0); }
-  int outJackX(const UiMod& u) const { return u.x + geom(u).w - 1 - (outInHead(u) && jacksIn ? 11 : jacksIn ? 4 : 0); }
+  int outJackX(const UiMod& u, int k = 0) const { return trChnJack(u, k) ? trChnX(u, k) : u.x + geom(u).w - 1 - (outInHead(u) && jacksIn ? 11 : jacksIn ? 4 : 0); }
   int sockX(const UiMod& u) const { return u.x + (jacksIn ? 4 : -2); }
   // the SWITCH socket in the footer, beside the ON / M buttons: a trigger turns the module on, off or over (any trigger)
   bool hasSwitch(const UiMod& u) const;

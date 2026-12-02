@@ -413,7 +413,7 @@ int main(int argc, char** argv) {
       if (m3) { ui.trFocus = m3->id; m3->cursor.store(0); m3->cursorCol.store(0); const float v0 = m3->seq[Module::si(0, 0) + 1].load(); ui.trackerKey(11); ui.trackerKey(11);
         chk(std::fabs(m3->seq[Module::si(0, 0) + 1].load() * 99 - std::min(99.f, std::round(v0 * 99) + 10)) < 0.01f, ". twice: its velocity up 10");
         ui.trackerKey(10); chk(std::fabs(m3->seq[Module::si(0, 0) + 1].load() * 99 - std::min(99.f, std::round(v0 * 99) + 5)) < 0.01f, ", : down 5");
-        const auto g3 = ui.geom(*t3); const int cw3 = (g3.w - 6 - 16) / 4; ui.shiftHeld = true; const float px = (float)(t3->x - ui.viewX + 3 + 16 + 22 + 0 * cw3), py = (float)(t3->y - ui.viewY + g3.vy + 7 + 1 + 2);
+        const auto g3 = ui.geom(*t3); const int cw3 = (g3.w - 6 - 16) / 4; ui.shiftHeld = true; const float px = (float)(t3->x - ui.viewX + 3 + 16 + 16 + 0 * cw3), py = (float)(t3->y - ui.viewY + g3.vy + 7 + 1 + 2);
         ui.pointerDown(px, py); ui.pointerMove(px, py + 300); ui.pointerUp(px, py + 300); ui.shiftHeld = false;
         chk(std::fabs(m3->seq[Module::si(0, 0) + 1].load() * 99 - 1) < 0.01f && m3->seq[Module::si(0, 4)].load() == 5, "SHIFT-drag down on its velocity: down to 01 (its RANDOM NOTE untouched)");
         m3->seq[Module::si(0, 0) + 1].store(0.25f); m3->seq[Module::si(0, 4)].store(-1); ui.set(t3, "len", 1); ui.set(t3, "chance", 1); m3->disp[13].store(-1); run(eng, 1.5f);
@@ -423,6 +423,19 @@ int main(int argc, char** argv) {
       ui.pointerDown(px, py); ui.pointerMove(px, py + 30); ui.pointerUp(px, py + 30); chk(tr->scroll > 12, "a drag down the steps: later steps, the way the scroll bar goes (" + std::to_string(tr->scroll) + ")");
       const float s0 = tr->scroll; ui.noteWheel(px, py, -1); chk(tr->scroll > s0, "the wheel over the steps scrolls them (" + std::to_string(tr->scroll) + " from " + std::to_string(s0) + ")");
       const int vx0 = ui.viewY; ui.noteWheel(px, (float)(tr->y - ui.viewY + 2), -1); chk(ui.viewY == vx0, "(over its title: not the steps)"); }
+    { UiMod* t = nullptr; for (auto& up : ui.mods) if (up->m->def->type == "tracker") t = up.get(); if (!t) t = ui.add("tracker", 10, 10);   // only its STEPS on show; CHN 1-4 on the column numbers
+      ui.set(t, "len", 4); t->m->seq[Module::si(9, 0)].store(60); const auto g = ui.geom(*t); std::string res2; bool ok2 = g.vh == 4 * 6 + 1 + 7;
+      for (int k = 2; k < 6; k++) { if (ui.outJackY(*t, k) != g.vy + 2) ok2 = false; if (k > 2 && ui.outJackX(*t, k) - ui.outJackX(*t, k - 1) != (g.w - 22) / 4) ok2 = false; }
+      if (ui.outJackY(*t, 1) >= g.vy || ui.outJackX(*t, 1) != t->x + g.w - 1 - 4) ok2 = false;   // (PULSE still on the right, above)
+      chk(ok2, "STEPS 4: 4 rows on show (" + std::to_string(g.vh) + "), CHN 1-4 by the column numbers"); t->m->seq[Module::si(9, 0)].store(-1); }
+    if (std::getenv("SHOT3")) { ui.clearPatch(); UiMod* t = ui.add("tracker", 4, 4); t->x = 4; t->y = 4; ui.viewX = ui.viewY = 0; ui.set(t, "len", 16); const int nn[] = {62, 65, 69, 72, 74, 69, 65, 64};
+      for (int r = 0; r < 16; r++) { if (r % 2 == 0) { t->m->seq[Module::si(r, 0)].store((float)nn[(r / 2) % 8]); t->m->seq[Module::si(r, 0) + 1].store(0.8f); } if (r % 4 == 1) { t->m->seq[Module::si(r, 1)].store(50); t->m->seq[Module::si(r, 1) + 1].store(0.6f); } }
+      t->m->seq[Module::si(4, 4)].store(2); t->scroll = 0;
+      int navy = 0; for (size_t i = 0; i < presets().size(); i++) if (std::string(presets()[i].first) == "NAVY") navy = (int)i;
+      t->y = 14; const int wNow = t->m->def->width; for (int pass = 0; pass < 4; pass++) { const_cast<ModuleDef*>(t->m->def)->width = pass == 0 ? wNow : pass == 1 ? 100 : pass == 2 ? 98 : 62; if (pass >= 2) setenv("TRK_COMPACT", "1", 1);
+      Canvas sc; sc.resize(170, 260); sc.beginFrame(); ui.draw(sc, 0.016f); applyTheme(sc, presets()[navy].second); sc.toRGBA();
+      const char* fnm[] = {"/tmp/trk.ppm", "/tmp/trk100.ppm", "/tmp/trk98c.ppm", "/tmp/trk62c.ppm"}; FILE* f = std::fopen(fnm[pass], "wb"); std::fprintf(f, "P6 %d %d 255\n", sc.W, sc.H); for (auto px : sc.rgba) { unsigned char rgb[3] = {(unsigned char)(px >> 16), (unsigned char)(px >> 8), (unsigned char)px}; std::fwrite(rgb, 1, 3, f); } std::fclose(f); } const_cast<ModuleDef*>(t->m->def)->width = wNow; unsetenv("TRK_COMPACT");
+      const auto g = ui.geom(*t); std::printf("TRK geom w %d h %d vy %d vh %d\n", g.w, g.h, g.vy, g.vh); }
     if (std::getenv("SHOT")) { for (auto& up : ui.mods) if (up->m->def->type == "tracker") { up->x = 10; up->y = 10; up->m->seq[Module::si(0, 1)].store(73); up->m->seq[Module::si(0, 5)].store(7); } ui.viewX = ui.viewY = 0;
       Canvas sc; sc.resize(200, 160); sc.beginFrame(); ui.draw(sc, 0.016f); applyTheme(sc, presets()[0].second); sc.toRGBA();
       FILE* f = std::fopen("/tmp/tracker.ppm", "wb"); std::fprintf(f, "P6 %d %d 255\n", sc.W, sc.H); for (auto px : sc.rgba) { unsigned char rgb[3] = {(unsigned char)(px >> 16), (unsigned char)(px >> 8), (unsigned char)px}; std::fwrite(rgb, 1, 3, f); } std::fclose(f); }
