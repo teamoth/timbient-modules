@@ -20,7 +20,7 @@ struct Vca : Module {
   void prepare() override { dw.init(sr, 1 - e[MIX], e[MIX]); }
   void trig(int port, const Event&) override { if (port == 1) { from = g; tt = 0; } }
   void render(int a, int b) override {
-    dw.target(1 - e[MIX], e[MIX]); const float dt = 1.f / sr, atk = std::max(0.002f, e[ATK]), endT = std::max(atk, e[HOLD]);
+    dw.target(1 - e[MIX], e[MIX]); const float dt = 1.f / sr, atk = std::max(0.0005f, e[ATK]), endT = std::max(atk, e[HOLD]);
     const float kd = 1 - std::exp(-dt * 3 / std::max(0.01f, e[DEC])), kr = 1 - std::exp(-dt * 3 / std::max(0.01f, e[REL]));
     for (int i = a; i < b; i++) {
       tt += dt;
@@ -31,7 +31,7 @@ struct Vca : Module {
   }
 };
 static Reg rVca(new ModuleDef{"vca", "ENVELOPE VCA", Cat::Proc, {{"IN", PType::Audio}, {"TRIG", PType::Trig}}, {{"OUT", PType::Audio}},
-  {T("atk", "ATTACK", 0.002f, 4, 0.02f), T("dec", "DECAY", 0.01f, 4, 0.3f), pct("sus", "SUSTAIN", 0.6f), T("hold", "HOLD", 0.01f, 8, 0.6f), T("rel", "RELEASE", 0.01f, 8, 1.5f), pct("mix", "MIX", 1)},
+  {T("atk", "ATTACK", 0.0005f, 4, 0.02f), T("dec", "DECAY", 0.01f, 4, 0.3f), pct("sus", "SUSTAIN", 0.6f), T("hold", "HOLD", 0.01f, 8, 0.6f), T("rel", "RELEASE", 0.01f, 8, 1.5f), pct("mix", "MIX", 1)},
   0, 68, false, [] { return new Vca(); }});
 
 // ---------------- RESONATOR: things that ring when the incoming sound excites them, tuned to notes of the chord on the key.

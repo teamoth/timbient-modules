@@ -172,7 +172,7 @@ static Reg rSample(new ModuleDef{"sample", "SAMPLER", Cat::Voice, {{"TRIG", PTyp
   {ACT("load", "LOAD FILE"), OP("kind", "SOUNDS", {"ONE", "SLICES", "KIT", "MULTI"}, 0), only(stepper(noMod(ST("slices", "SLICES", 2, 32, 8))), "slices"),
    OP("mode", "TRIG", {"LOOP", "ONCE"}, 0), only(OP("notes", "NOTES", {"OFF", "ON"}, 0), "one"), only(fine(pct("start", "START", 0)), "region"), fmt(prExp("len", "LENGTH", 0.0005f, 1, 1), [](float v) { char b[16]; std::snprintf(b, 16, v < 0.1f ? "%.1f%%" : "%.0f%%", v * 100); return std::string(b); }),   // the screen shows these as times
    ST("pitch", "PITCH", -24, 24, 0), OP("rev", "PLAY", {"FWD", "BACK", "BOUNCE", "RANDOM"}, 0),
-   only(T("atk", "ATTACK", 0.002f, 10, 0.01f), "once"), only(T("rel", "RELEASE", 0.005f, 20, 0.3f), "once"), only(T("fade", "FADE", 0.005f, 4, 0.4f), "loop"),
+   only(T("atk", "ATTACK", 0.0005f, 10, 0.01f), "once"), only(T("rel", "RELEASE", 0.005f, 20, 0.3f), "once"), only(T("fade", "FADE", 0.005f, 4, 0.4f), "loop"),
    only(pctX("drift", "DRIFT", 3, 0), "region"), prHz("cut", "CUTOFF", 40, 20000, 20000), pct("res", "RES", 0), pct("vsens", "VEL SENS", 1), pct("width", "WIDTH", 0), LEVEL(), ACT("edit", "EDIT SOUND"),
    only(OP("every", "RESTART", {"OFF", "BEAT", "BAR", "2 BARS", "4 BARS", "8 BARS"}, 2), "clock"),
    OP("rec", "RECORD", {"OFF", "ON"}, 0), OP("reclen", "REC BARS", {"FREE", "1", "2", "4", "8", "16"}, 0), OP("recmode", "REC MODE", {"REPLACE", "OVERDUB"}, 0),

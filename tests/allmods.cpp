@@ -306,6 +306,13 @@ int main(int argc, char** argv) {
     if (std::getenv("SHOT")) { bk->snd[0].peaks.assign(64, 0.f); for (int k = 0; k < 64; k++) bk->snd[0].peaks[k] = (k % 8 == 0 ? 0.9f : k % 4 == 0 ? 0.6f : 0.25f); bk->snd[0].secs = 2; ui.set(bk, "chop", 0.3f); ui.viewX = ui.viewY = 0; bk->x = 10; bk->y = 10; grab(1.1f); Canvas sc; sc.resize(200, 200); sc.beginFrame(); ui.draw(sc, 0.016f); applyTheme(sc, presets()[0].second); sc.toRGBA();
       FILE* f = std::fopen("/tmp/breaks.ppm", "wb"); std::fprintf(f, "P6 %d %d 255\n", sc.W, sc.H); for (auto px : sc.rgba) { unsigned char rgb[3] = {(unsigned char)(px >> 16), (unsigned char)(px >> 8), (unsigned char)px}; std::fwrite(rgb, 1, 3, f); } std::fclose(f); }
     eng.tempo.bpm.store(100); ui.clearPatch(); if (!ok) fails++; std::printf("breaks:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
+  // ATTACK down to half a millisecond, shown as such; a voice there starts sharply but not from nothing in one sample
+  { ui.clearPatch(); UiMod* out = ui.add("out", 300, 20); UiMod* an = ui.add("analog", 0, 20); ui.connect(an, "OUT", out, "IN"); const int ak = an->m->def->paramIndex("atk");
+    const bool range = ak >= 0 && std::fabs(an->m->def->params[ak].min - 0.0005f) < 1e-6f && fmtParam(an->m->def->params[ak], 0.0005f, 0) == "0.5MS" && fmtParam(an->m->def->params[ak], 0.002f, 0) == "2.0MS" && fmtParam(an->m->def->params[ak], 0.05f, 0) == "50MS";
+    ui.set(an, "atk", 0.0005f); run(eng, 0.3f); Event ev; ev.note = 48; ev.vel = 1; ev.len = 0.3f; eng.trigger(an->m->id, 0, ev);
+    std::vector<float> L(48), R(48); eng.render(L.data(), R.data(), 48); float firstJump = 0, peak = 0; for (int i = 0; i < 48; i++) { peak = std::max(peak, std::fabs(L[i])); if (i < 4) firstJump = std::max(firstJump, std::fabs(L[i])); }
+    const bool ok = range && peak > 0.02f && firstJump < peak * 0.6f; if (!ok) fails++;
+    std::printf("attack: 0.5ms is its least (%s), a note's first samples %.3f of its first millisecond's %.3f%s\n", range ? "shown 0.5MS" : "NOT", firstJump, peak, ok ? "" : "  WRONG"); ui.clearPatch(); }
   // ACID: a note arriving while the last is held slides (no new snap of the filter, the pitch glides there); an accent is louder
   { ui.clearPatch(); UiMod* out = ui.add("out", 300, 20); UiMod* ac = ui.add("acid", 0, 20); ui.connect(ac, "OUT", out, "IN"); ui.set(ac, "decay", 0.15f); ui.set(ac, "envmod", 0.8f);
     std::vector<float> L(64), R(64);
