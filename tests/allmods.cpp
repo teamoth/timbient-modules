@@ -434,6 +434,8 @@ int main(int argc, char** argv) {
       ui.set(t, "len", 4); t->m->seq[Module::si(9, 0)].store(60); const auto g = ui.geom(*t); std::string res2; bool ok2 = g.vh == 4 * 6 + 1 + 7;
       for (int k = 2; k < 6; k++) { if (ui.outJackY(*t, k) != g.vy + 2) ok2 = false; if (k > 2 && ui.outJackX(*t, k) - ui.outJackX(*t, k - 1) != (g.w - 22) / 4) ok2 = false; }
       if (ui.outJackY(*t, 1) >= g.vy || ui.outJackX(*t, 1) != t->x + g.w - 1 - 4) ok2 = false;   // (PULSE still on the right, above)
+      { const int lk = t->m->def->paramIndex("len"); const auto rows = ui.shownRows(*t); const auto g4 = ui.geom(*t); ui.set(t, "len", 12); const auto g12 = ui.geom(*t); ui.set(t, "len", 4);
+        if (!(!rows.empty() && rows[0] == lk && g4.vy == g12.vy && g4.py == g12.py && g4.py < g4.vy && g12.h == g4.h + 8 * 6)) { ok2 = false; res += " [STEPS first, above the steps, staying put: vy " + std::to_string(g4.vy) + "/" + std::to_string(g12.vy) + " h " + std::to_string(g4.h) + "/" + std::to_string(g12.h) + "]"; } }
       chk(ok2, "STEPS 4: 4 rows on show (" + std::to_string(g.vh) + "), CHN 1-4 by the column numbers"); t->m->seq[Module::si(9, 0)].store(-1); }
     if (std::getenv("SHOT3")) { ui.clearPatch(); UiMod* t = ui.add("tracker", 4, 4); t->x = 4; t->y = 4; ui.viewX = ui.viewY = 0; ui.set(t, "len", 16); const int nn[] = {62, 65, 69, 72, 74, 69, 65, 64};
       for (int r = 0; r < 16; r++) { if (r % 2 == 0) { t->m->seq[Module::si(r, 0)].store((float)nn[(r / 2) % 8]); t->m->seq[Module::si(r, 0) + 1].store(0.8f); } if (r % 4 == 1) { t->m->seq[Module::si(r, 1)].store(50); t->m->seq[Module::si(r, 1) + 1].store(0.6f); } }

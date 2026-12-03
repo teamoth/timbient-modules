@@ -172,6 +172,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   auto key = [&](const char* k) { return d->paramIndex(k); };
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
+    {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "del", "clear", "|", "div", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
   };
   auto sp = SPEC.find(d->type);
@@ -231,7 +232,8 @@ std::vector<std::string> Ui::cutOff() const {   // rows whose name, or one of wh
   return v; }
 static constexpr int LINE_GAP = 3;   // the room a line between parts takes
 static bool recRow(const UiMod& u, int j) { return j >= 0 && recButton(u.m->def, u.m->def->params[j]); }
-static int rowTopOf(const UiMod& u, const std::vector<int>& o, int r) { int y = r * ROW;   // a line between parts takes a little room; so does a RECORD button (a little taller)
+static int trackerGap(const UiMod& u) { return u.m->def->type == "tracker" && u.m->def->vis && !u.fold ? trRows(u.m) * 6 + 1 + trHead(u.m) + 3 : 0; }   // TRACKER: its STEPS row on top, then its steps, then the rest
+static int rowTopOf(const UiMod& u, const std::vector<int>& o, int r) { int y = r * ROW + (r >= 1 ? trackerGap(u) : 0);   // a line between parts takes a little room; so does a RECORD button (a little taller)
   for (int k = 0; k <= r && k < (int)o.size(); k++) { if (k > 0 && lineAbove(u, o, k)) y += LINE_GAP; if (recRow(u, o[k])) y += 2; if (k < r && recRow(u, o[k])) y += 2; } return y; }
 static int rowsHeight(const UiMod& u, const std::vector<int>& o) { return o.empty() ? 0 : rowTopOf(u, o, (int)o.size() - 1) + ROW + (recRow(u, o.back()) ? 2 : 0); }
 static int rowPx(const UiMod& u, int j) { const auto o = rowOrder(u); for (int r = 0; r < (int)o.size(); r++) if (o[r] == j) return rowTopOf(u, o, r); return 0; }   // a hidden row: where the first is
@@ -263,6 +265,7 @@ Ui::Geom Ui::geom(const UiMod& u) const {
   int cw = 15, ch = 9; keysCell(u, cw, ch);
   const int vh = d->type == "tracker" && d->vis ? trRows(u.m) * 6 + 1 + trHead(u.m) : d->type == "keys" ? ch * 4 : d->vis;
   Geom g; g.jr = jr; g.vh = vh; g.vy = HEAD + jr * ROW + (vh ? 1 : 0); g.py = HEAD + jr * ROW + (vh ? vh + 2 : 0); g.h = g.py + (np ? rowsHeight(u, rowOrder(u)) : 0) + (np ? 2 : 0) + FOOT;   // a little room under the last row (for the tails of g, p, y)
+  if (trackerGap(u) && np) { g.py = HEAD + jr * ROW + 1; g.vy = g.py + ROW + 2; g.h = g.py + rowsHeight(u, rowOrder(u)) + 2 + FOOT; }   // TRACKER: STEPS above its steps, so it stays put as they grow and shrink
   g.w = d->width + (d->type == "keys" ? 8 * (cw - 15) : 0);
   if (d->type == "notes") { g.vh = u.fold ? 8 : u.noteH; g.vy = HEAD + 1; g.py = HEAD + g.vh + 2; g.h = g.py + FOOT; g.w = u.noteW; }
   return g;
