@@ -95,7 +95,7 @@ struct NoteEnv {
   Stage st = OFF; float v = 0, t = 0;
   float atk = 0.003f, dec = 0.3f, sus = 1, hold = 4, rel = 2, sr = 48000;
   float kd = 0, kr = 0, ka = 0, tEnd = 0;
-  void start() { st = ATK; t = 0; const float dt = 1.f / sr; ka = dt / std::max(0.0005f, atk); kd = 1.f - std::exp(-dt * 3.f / std::max(0.01f, dec)); kr = 1.f - std::exp(-dt * 3.f / std::max(0.01f, rel)); tEnd = std::max(atk, hold); }
+  void start() { st = ATK; t = 0; const float dt = 1.f / sr; ka = atk <= 0.00015f ? 2.f : dt / std::max(0.0005f, atk);   /* (ATTACK 0: full at the first sample) */ kd = 1.f - std::exp(-dt * 3.f / std::max(0.01f, dec)); kr = 1.f - std::exp(-dt * 3.f / std::max(0.01f, rel)); tEnd = std::max(atk, hold); }
   inline float tick() {
     t += 1.f / sr;
     switch (st) {
