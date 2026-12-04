@@ -434,6 +434,8 @@ static const std::map<std::string, std::string> PARAMS = {
   {"tracker.w3", "Random Note 3 (old)|Column 3's RANDOM NOTE, from before each note had its own: a session using it has it moved onto that column's notes when loaded."},
   {"tracker.w4", "Random Note 4 (old)|Column 4's RANDOM NOTE, from before each note had its own: a session using it has it moved onto that column's notes when loaded."},
   {"tracker.cellvel", "Note Velocities|Whether this TRACKER is from before each note had its own velocity (when it's loaded, its old VELOCITY goes onto every note)."},
+  {"tracker.ins", "Insert Step|Puts a gap in the cursor's column: its notes from there down move down one (as RETURN does). Shown with TOUCH CONTROLS on (in SETTINGS)."},
+  {"tracker.delrow", "Remove Step|Takes the note at the cursor out of its column: those below move up one (as BACKSPACE does). Shown with TOUCH CONTROLS on (in SETTINGS)."},
   {"tracker.len", "Steps|How many steps it plays round."},
   {"sixteen.steps", "Steps|How many steps it plays round (1 to 64: past 16, it goes on into the next page)."},
   {"sixteen.dir", "Direction|Which way it goes round: forward, backward, bouncing back and forth, or a random step each time."},

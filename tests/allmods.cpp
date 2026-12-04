@@ -438,6 +438,15 @@ int main(int argc, char** argv) {
       { const int lk = t->m->def->paramIndex("len"); const auto rows = ui.shownRows(*t); const auto g4 = ui.geom(*t); ui.set(t, "len", 12); const auto g12 = ui.geom(*t); ui.set(t, "len", 4);
         if (!(!rows.empty() && rows[0] == lk && g4.vy == g12.vy && g4.py == g12.py && g4.py < g4.vy && g12.h == g4.h + 8 * 6)) { ok2 = false; res += " [STEPS first, above the steps, staying put: vy " + std::to_string(g4.vy) + "/" + std::to_string(g12.vy) + " h " + std::to_string(g4.h) + "/" + std::to_string(g12.h) + "]"; } }
       chk(ok2, "STEPS 4: 4 rows on show (" + std::to_string(g.vh) + "), CHN 1-4 by the column numbers"); t->m->seq[Module::si(9, 0)].store(-1); }
+    { UiMod* t = nullptr; for (auto& up : ui.mods) if (up->m->def->type == "tracker") t = up.get(); if (!t) t = ui.add("tracker", 10, 10);   // TOUCH CONTROLS: INSERT and REMOVE STEP buttons; the top bar's SHIFT, for one touch
+      const int ik = t->m->def->paramIndex("ins"); auto shown = [&]() { Canvas sc; sc.resize(400, 300); sc.beginFrame(); ui.draw(sc, 0.016f); const auto r = ui.shownRows(*t); return std::find(r.begin(), r.end(), ik) != r.end(); };
+      const bool off = !shown(); ui.touchControls = true; const bool on = shown();
+      std::vector<float> keep(Module::SEQ_MAX * Module::SEQ_COLS * 2); for (size_t i = 0; i < keep.size(); i++) keep[i] = t->m->seq[i].load();   // (put back after)
+      t->m->cursor.store(0); t->m->cursorCol.store(0); t->m->seq[Module::si(0, 0)].store(60); t->m->seq[Module::si(1, 0)].store(-1); eng.action(t->m->id, "ins"); run(eng, 0.02f);
+      const bool ins = t->m->seq[Module::si(0, 0)].load() < 0 && t->m->seq[Module::si(1, 0)].load() == 60;
+      ui.stickyShift = 1; ui.shiftHeld = true; ui.pointerDown(390, 290); ui.pointerUp(390, 290); const bool once = ui.stickyShift == 0;
+      for (size_t i = 0; i < keep.size(); i++) t->m->seq[i].store(keep[i]);   // (as it was, for the tests after)
+      ui.stickyShift = 0; ui.touchControls = false; chk(off && on && ins && once, std::string("TOUCH CONTROLS: step buttons ") + (on && off ? "shown only then" : "WRONG") + (ins ? "" : ", INSERT didn't") + (once ? "" : ", SHIFT stayed on")); }
     if (std::getenv("SHOT3")) { ui.clearPatch(); UiMod* t = ui.add("tracker", 4, 4); t->x = 4; t->y = 4; ui.viewX = ui.viewY = 0; ui.set(t, "len", 16); const int nn[] = {62, 65, 69, 72, 74, 69, 65, 64};
       for (int r = 0; r < 16; r++) { if (r % 2 == 0) { t->m->seq[Module::si(r, 0)].store((float)nn[(r / 2) % 8]); t->m->seq[Module::si(r, 0) + 1].store(0.8f); } if (r % 4 == 1) { t->m->seq[Module::si(r, 1)].store(50); t->m->seq[Module::si(r, 1) + 1].store(0.6f); } }
       t->m->seq[Module::si(4, 4)].store(2); t->scroll = 0;

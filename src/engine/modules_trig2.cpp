@@ -141,7 +141,8 @@ static Reg rTracker(new ModuleDef{"tracker", "TRACKER", Cat::Trig, {{"CLOCK", PT
   {only(tog(OP("sync", "TEMPO", {"OWN", "SHARED"}, 1)), "free"), only(fmt([] { auto q = ST("bpm", "BPM", 20, 240, 90); q.step = 0.1f; return q; }(), [](float v) { return bpmText(v); }), "own"),
    only(OP("div", "EVERY", {"1/4", "1/8", "1/16"}, 1), "free"), ST("len", "STEPS", 1, 128, 16), noMod(ST("estep", "STEP JUMP", 0, 8, 1)), OP("rec", "STEP RECORD", {"OFF", "ON"}, 0), only(pct("vel", "VELOCITY", 1), "never"), pct("chance", "CHANCE", 1),   /* (VELOCITY: each note has its own now; this only sets PULSE's) */
    ACT("del", "CLEAR STEP"), ACT("clear", "CLEAR ALL"),
-   only(ST("w1", "RANDOM 1", 0, 7, 0), "never"), only(ST("w2", "RANDOM 2", 0, 7, 0), "never"), only(ST("w3", "RANDOM 3", 0, 7, 0), "never"), only(ST("w4", "RANDOM 4", 0, 7, 0), "never"), only(OP("cellvel", "NOTE VEL", {"OLD", "YES"}, 1), "never")},
+   only(ST("w1", "RANDOM 1", 0, 7, 0), "never"), only(ST("w2", "RANDOM 2", 0, 7, 0), "never"), only(ST("w3", "RANDOM 3", 0, 7, 0), "never"), only(ST("w4", "RANDOM 4", 0, 7, 0), "never"), only(OP("cellvel", "NOTE VEL", {"OLD", "YES"}, 1), "never"),
+   only(ACT("ins", "INSERT STEP"), "touch"), only(ACT("delrow", "REMOVE STEP"), "touch")},   /* (TOUCH CONTROLS: RETURN and BACKSPACE as buttons; at the end, so the others keep their places) */
   85, 98, false, [] { return new Tracker(); }});   /* (its velocities as little bars: as narrow as it was) */
 
 // ---------------- SIXTEEN: 64 steps in four pages of 16, made for a controller with 16 push knobs (each knob a step on the page

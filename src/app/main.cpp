@@ -632,7 +632,7 @@ int main(int argc, char** argv) {
   // ---- SCREEN: how often the picture is redrawn when nothing is being touched (it always runs at full speed while you work) ----
   static const int FPS[3] = {60, 30, 20};
   int fpsIdx = std::max(0, std::min(2, (int)settings.num("fps", 1)));
-  ui.cableMotion = settings.num("cableMotion", 1) > 0.5;
+  ui.cableMotion = settings.num("cableMotion", 1) > 0.5; ui.touchControls = settings.num("touch", 0) > 0.5;
   // MIDI LEARN: values go back to the devices (on unless turned off); the EVERY SESSION mappings live in the settings
   ui.midiFeedback = settings.num("midiFeedback", 1) > 0.5; if (const Json* g = settings.get("midiGlobal")) ui.midiMapsLoad(*g, true, nullptr);
   ui.onMidiSend = [&](const std::string& dev, const unsigned char* b, int n) { return midi.sendTo(dev, b, n); };
@@ -656,7 +656,7 @@ int main(int argc, char** argv) {
     Dropdown d; d.x = x0; d.y = 11;
     const std::string bpm = "BPM  " + bpmText((*curEng).tempo.bpm.load());
     char buf[64]; std::snprintf(buf, 64, "AUDIO BUFFER  %d (%.0f MS)", BUFFERS[sound.bufIdx], BUFFERS[sound.bufIdx] * 3 * 1000.0 / (*curEng).sr);
-    d.items = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")")};
+    d.items = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")"), std::string("TOUCH CONTROLS  ") + (ui.touchControls ? "ON" : "OFF")};
     d.title = -1;
     d.pick = [&, x0](int i) {
       Dropdown q; q.x = x0; q.y = 11;
@@ -695,6 +695,8 @@ int main(int argc, char** argv) {
       else if (i == 8) { ui.cableMotion = !ui.cableMotion; settings.set("cableMotion", Json::number(ui.cableMotion ? 1 : 0)); saveSettings();
         ui.status(ui.cableMotion ? "CABLE MOTION ON: PULSES AND FLOW ALONG THE CABLES" : "CABLE MOTION OFF: A LITTLE LIGHTER ON OLDER COMPUTERS", 4); return; }
       else if (i == 9) { openTheme(x0); return; }
+      else if (i == 14) { ui.touchControls = !ui.touchControls; ui.stickyShift = 0; settings.set("touch", Json::number(ui.touchControls ? 1 : 0)); saveSettings();   // TOUCH CONTROLS: for a pen or finger, no keyboard
+        ui.status(ui.touchControls ? "TOUCH CONTROLS ON: SHIFT IN THE TOP BAR, AND STEP BUTTONS ON THE TRACKER" : "TOUCH CONTROLS OFF", 4); return; }
       else if (i == 11) { ui.openMidiMenu(x0, 11); return; }   // MIDI: DEVICES, MONITOR, MIDI MAP
       else if (i == 13) {   // DROPOUT LOG: the last few, newest first, with which kind and when (tap one: nothing; CLEAR empties it)
         q.title = 0; q.items = {dropLog.empty() ? "NO DROPOUTS SINCE THE APP STARTED" : "DROPOUTS, NEWEST FIRST"}; for (auto it = dropLog.rbegin(); it != dropLog.rend(); ++it) q.items.push_back(*it);
@@ -836,7 +838,7 @@ int main(int argc, char** argv) {
           break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:   // right click, or Ctrl-click (a Mac trackpad): the module's menu
           if (ev.button.button == SDL_BUTTON_RIGHT || (ev.button.button == SDL_BUTTON_LEFT && (SDL_GetModState() & SDL_KMOD_CTRL))) { ui.contextAt(ev.button.x * dens / scale, ev.button.y * dens / scale); ctxClick = true; break; }
-          if (ev.button.button == SDL_BUTTON_LEFT) { ui.shiftHeld = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0; ui.pointerDown(ev.button.x * dens / scale, ev.button.y * dens / scale); } break;
+          if (ev.button.button == SDL_BUTTON_LEFT) { ui.shiftHeld = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0 || ui.stickyShift > 0; ui.pointerDown(ev.button.x * dens / scale, ev.button.y * dens / scale); } break;
         case SDL_EVENT_MOUSE_MOTION: ui.pointerMove(ev.motion.x * dens / scale, ev.motion.y * dens / scale); break;
         case SDL_EVENT_MOUSE_BUTTON_UP: if (ctxClick) { ctxClick = false; break; } if (ev.button.button == SDL_BUTTON_LEFT) ui.pointerUp(ev.button.x * dens / scale, ev.button.y * dens / scale); break;
         case SDL_EVENT_MOUSE_WHEEL:   // with Ctrl or Cmd held: zoom. Otherwise: move around the patch
@@ -968,7 +970,7 @@ int main(int argc, char** argv) {
     const Uint64 now = SDL_GetTicksNS(); const float dt = std::min(0.1f, (now - last) / 1e9f); last = now;
     if (W != canvas.W || H != canvas.H) canvas.resize(W, H);
     canvas.fine = letters < 2 && scale >= 1.95f; canvas.letterCase = letters;   // below 2x: the classic ones (they'd be too small to read)
-    ui.shiftHeld = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+    ui.shiftHeld = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0 || ui.stickyShift > 0;   // (the top bar's SHIFT counts as held)
     canvas.beginFrame();
     ui.draw(canvas, dt);
     if (!tex || texW != W || texH != H) { if (tex) SDL_DestroyTexture(tex); tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, W, H); SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_PIXELART); texW = W; texH = H; }

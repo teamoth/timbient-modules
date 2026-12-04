@@ -172,7 +172,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   auto key = [&](const char* k) { return d->paramIndex(k); };
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
-    {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "del", "clear", "|", "div", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
+    {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "div", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
   };
   auto sp = SPEC.find(d->type);
@@ -199,6 +199,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   return cache[d] = L;
 }
 // rows that don't apply, given this module's own settings, fold away (the module grows shorter); rows waiting on a cable stay, dimmed
+static bool touchOn = false;   // TOUCH CONTROLS, as the rows see it (set from Ui::touchControls as it draws)
 static bool hiddenRow(const UiMod& u, int j, const std::vector<UiCable>* cables = nullptr) {
   const ModuleDef* d = u.m->def; const ParamDef& q = d->params[j]; const auto P = [&](const char* k) { const int i = d->paramIndex(k); return i >= 0 ? u.m->p[i].load() : 0.f; };
   if (q.only == "file" && P("src") < 0.5f) return true;                 // STRETCH: only for a loaded file
@@ -206,7 +207,8 @@ static bool hiddenRow(const UiMod& u, int j, const std::vector<UiCable>* cables 
   if (q.only == "held" && P("src") < 0.5f) return true;                 // GRAIN LOOPER LIVE: nothing held to edit
   if (q.only == "overdub" && P("recmode") < 0.5f) return true;          // SAMPLER: KEEP is for OVERDUB
   if (q.only == "adsr" && u.m->p[6].load() < 0.5f) return true;
-  if (q.only == "never") return true;   // kept with the session, but set somewhere else (the Tracker's RANDOM NOTE: on its column numbers)
+  if (q.only == "never") return true;
+  if (q.only == "touch" && !touchOn) return true;   // TOUCH CONTROLS only (a setting)   // kept with the session, but set somewhere else (the Tracker's RANDOM NOTE: on its column numbers)
   if (q.only.rfind("l:", 0) == 0) return std::to_string(std::lround(P("lane"))) != q.only.substr(2);   // EUCLID DRUMS: only the chosen LANE's settings
   if (q.only.rfind("v:", 0) == 0) {   // shown for some TYPEs only ("v:4,12": types 4 and 12)
     const std::string want = "," + q.only.substr(2) + ",", t = "," + std::to_string(std::lround(P(d->paramIndex("type") >= 0 ? "type" : d->paramIndex("move") >= 0 ? "move" : "mode"))) + ",";   /* TYPE, or PITCH SHIFT's MODE */ return want.find(t) == std::string::npos; }         // MI VOICES: the envelope is only used in ADSR
@@ -793,6 +795,7 @@ void Ui::centreView() {
   viewY = (y1 - y0 <= vh ? (y0 + y1) / 2 - vh / 2 : y0 - 4) - TOP;
 }
 void Ui::draw(Canvas& c, float dt) {
+  touchOn = touchControls;
   lastW = c.W; lastH = c.H; if (centrePending) { centrePending = false; centreView(); }
   blink += dt;
   lastW = c.W;
@@ -864,6 +867,8 @@ void Ui::draw(Canvas& c, float dt) {
   for (auto& b : bar) { const int x0 = bx; auto fn = b.fn; btn(b.label, b.col, [fn, x0] { fn(x0); }); }
   { bool open = false; for (auto& u : mods) if (!u->m->def->fixed && !u->fold) open = true;
     btn(open ? "FOLD ALL" : "OPEN ALL", 9, [this, open] { for (auto& u : mods) if (!u->m->def->fixed) u->fold = open; changed(); }); }
+  if (touchControls) btn(stickyShift == 2 ? "SHIFT ON" : "SHIFT", stickyShift ? 4 : 9, [this] { stickyShift = (stickyShift + 1) % 3;   // a tap: SHIFT for the next touch; again: kept on; again: off
+    status(stickyShift == 1 ? "SHIFT FOR THE NEXT TOUCH (TAP AGAIN TO KEEP IT ON)" : stickyShift == 2 ? "SHIFT KEPT ON (TAP AGAIN FOR OFF)" : "SHIFT OFF", 2); });
   btn("NOTEPAD", padOpen ? 4 : 9, [this] { padOpen = !padOpen; if (!padOpen && noteEdit == PAD_ID) noteEdit = 0; padDirty = true; });
   btn("?", helpOn ? 4 : 18, [this] { helpOn = !helpOn; hoverT = -1; if (onHelpToggle) onHelpToggle(helpOn); status(helpOn ? "HELP ON: REST THE POINTER ON ANYTHING FOR A NOTE ON IT" : "HELP OFF (THE ? BRINGS IT BACK)", 3); });
   const std::string fs = isFullscreen ? "WINDOW" : "FULLSCREEN"; const int fx = c.W - Canvas::tw(fs) - 4; c.text(fs, fx, 3, 9); barHits.push_back({fx, fx + Canvas::tw(fs), [this] { wantFullscreen = !isFullscreen; }, fs});
@@ -1321,6 +1326,7 @@ void Ui::contextAt(float sx, float sy) {
   q.pick = [it](int i) { if (i >= 0 && i < (int)it.size()) it[i].second(); }; openDropdown(q);
 }
 void Ui::pointerDown(float sx, float sy) {
+  stickyUsed = stickyShift == 1 && sy > TOP;   // (the top bar's SHIFT, for one touch: this one, unless it's on the top bar itself)
   hoverT = -1;   // a tap hides the note until the pointer moves on
   lastPX = sx; lastPY = sy;
   noteWas = noteEdit; noteEdit = 0;   // (NOTES: a press anywhere but in a note's text stops the typing; a press in one starts it again below)
@@ -1595,6 +1601,7 @@ void Ui::insertInto(const UiCable& c0, int mid) { UiMod *a = byId(c0.from), *b =
       status("INSERTED " + md->name + (mi >= 0 ? " (FULLY DRY: RAISE ITS MIX)" : md->type == "xfade" ? " (ALL A: PLUG SOMETHING INTO B)" : ""), 4); changed(); }
 
 void Ui::pointerUp(float sx, float sy) {
+  if (stickyUsed) { stickyShift = 0; stickyUsed = false; shiftHeld = false; }
   const int wx = (int)sx + viewX, wy = (int)sy + viewY; const Drag d = drag; drag = Drag();
   if (d.kind == D_TEMPO) { changed(); return; }
   if (d.kind == D_SIX && d.m) { if (!d.moved) { if (d.held) sixSet(*d.m, d.k, 3, sixAcc(d.m->m, d.k) ? 0.f : 1.f); else sixSet(*d.m, d.k, 2, d.m->m->seq[Module::si(d.k, 1)].load() < 0.5f ? 1.f : 0.f);   /* (with SHIFT: its accent) */ status(sixSay(*d.m, d.k, *eng, scaleOf(*d.m, *eng), keyOf(*d.m, *eng)), 1.5f); } changed(); return; }   // a tap: on, or off

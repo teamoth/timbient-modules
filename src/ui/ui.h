@@ -58,6 +58,7 @@ public:
   bool borders = false;   // THEME > BORDERS: the line round each module
   bool shadows = true;    // THEME > SHADOWS   // THEME > SHADOWS: a drop shadow under each module
   std::string qwKeys[36]; int qwLearn = -1;
+  bool touchControls = false; int stickyShift = 0; bool stickyUsed = false;   // TOUCH CONTROLS (a setting): the top bar's SHIFT (1: for the next touch, 2: kept on) and the Tracker's step buttons
   bool hasQwerty() const;      // a QWERTY MIDI that's on: the computer keys play it
   void qwertyPlay(int i);      // note i (0 = C-0) on every QWERTY MIDI   // the app's own handling of some buttons (LOAD FILE, RECORD...); true if it took it
 
