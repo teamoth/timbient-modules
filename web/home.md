@@ -37,6 +37,8 @@ xattr -cr "/Applications/Timbient Modules.app"
 
 **Windows**: unzip and run *timbient modules.exe*. If Windows warns, click *More info*, then *Run anyway*.
 
+On some Windows 11 computers, *Smart App Control* blocks the app outright, with no option to run it. If that happens, open *Windows Security* › *App & browser control* › *Smart App Control settings* and choose *Off*, then run the app again. On an up-to-date Windows 11 you can switch Smart App Control back on later from the same place.
+
 **Linux**: unpack and run *timbient-modules*.
 
 Sessions saved from the app can also be played on a phone or tablet with the [web player](player/).
