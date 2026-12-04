@@ -65,7 +65,7 @@ jobs:
         if: matrix.name == 'mac'
         run: |
           codesign --force --deep --sign - "build/Timbient Modules.app"
-          mkdir -p pkg && cp -R "build/Timbient Modules.app" pkg/ && cp CREDITS.md pkg/
+          mkdir -p pkg && cp -R "build/Timbient Modules.app" pkg/ && cp CREDITS.md LICENSE pkg/
           ditto -c -k pkg Timbient-Modules-Mac.zip
       - name: "Check it runs on Windows 7 (32-bit)"
         if: matrix.name == 'windows32'
@@ -73,7 +73,7 @@ jobs:
       - name: Package (Windows 32-bit)
         if: matrix.name == 'windows32'
         run: |
-          mkdir -p "pkg/Timbient Modules" && cp "build/Timbient Modules.exe" CREDITS.md "pkg/Timbient Modules/"
+          mkdir -p "pkg/Timbient Modules" && cp "build/Timbient Modules.exe" CREDITS.md LICENSE "pkg/Timbient Modules/"
           (cd pkg && zip -r ../Timbient-Modules-Windows-32bit.zip "Timbient Modules")
       - name: Package (Windows)
         if: matrix.name == 'windows'
@@ -81,12 +81,12 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path "pkg/Timbient Modules" | Out-Null
           Copy-Item "build/Release/Timbient Modules.exe" "pkg/Timbient Modules/"
-          Copy-Item "CREDITS.md" "pkg/Timbient Modules/"
+          Copy-Item "CREDITS.md" "pkg/Timbient Modules/"; Copy-Item "LICENSE" "pkg/Timbient Modules/"
           Compress-Archive -Path "pkg/Timbient Modules" -DestinationPath Timbient-Modules-Windows.zip
       - name: Package (Linux)
         if: matrix.name == 'linux'
         run: |
-          mkdir -p "pkg/timbient-modules" && cp build/timbient-modules CREDITS.md pkg/timbient-modules/
+          mkdir -p "pkg/timbient-modules" && cp build/timbient-modules CREDITS.md LICENSE pkg/timbient-modules/
           tar -czf Timbient-Modules-Linux.tar.gz -C pkg timbient-modules
       - uses: actions/upload-artifact@v4
         with:

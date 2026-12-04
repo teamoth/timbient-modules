@@ -2,6 +2,9 @@
 
 Timbient Modules was designed by Tim Medlicott and built with Claude, Anthropic's AI.
 
+Timbient Modules is free software, released under the GNU General Public License, version 3 (GPL-3.0): see `LICENSE`.
+Its source code is at https://github.com/teamoth/timbient-modules
+
 Timbient Modules is built on these open-source projects, each used as its licence allows. Thank you to their authors.
 Everything else in Timbient Modules was written for it.
 
