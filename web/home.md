@@ -46,11 +46,3 @@ Sessions saved from the app can also be played on a phone or tablet with the [we
 ## Licence
 
 Timbient Modules is free and open source, released under the [GNU General Public License, version 3](https://github.com/teamoth/timbient-modules/blob/main/LICENSE). The [source code](https://github.com/teamoth/timbient-modules) is on GitHub, and the open-source projects it builds on are listed in the [credits](CREDITS.md).
-
-## Code signing policy
-
-The Windows downloads are being prepared for free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-Committers and reviewers: [Tim Medlicott](https://github.com/teamoth). Approvers: [Tim Medlicott](https://github.com/teamoth).
-
-Privacy policy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. (SEND FEEDBACK, in the app's settings, opens a feedback form in your web browser with the app's version and your sound settings filled in; nothing is sent unless you send that form.)
