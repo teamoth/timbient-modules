@@ -447,14 +447,21 @@ struct Listen : Module {
     for (int i = 0; i < N; i++) { re[i] = rg[(size_t)((w + i) % N)] * win[i]; im[i] = 0; }
     fft.run(re.data(), im.data(), false);
     float now[12] = {0}, tot = 0;
-    for (int k = 1; k < N / 2; k++) { const float f = k * sr / N; if (f < 55 || f > 4000) continue;
-      const float mag = std::hypot(re[k], im[k]); const float midi = 69 + 12 * std::log2(f / 440); const int pc = (((int)std::lround(midi)) % 12 + 12) % 12;
-      now[pc] += mag; tot += mag; }
+    // its notes: only the spectrum's peaks (a bell's in-between partials, reverb's wash and noise spread across every bin
+    // and blurred the picture), each at its own frequency, with its harmonics counting towards it
+    const int k0 = std::max(2, (int)(55 * N / sr)), k1 = std::min(N / 2 - 2, (int)(4000 * N / sr)); float top = 0;
+    for (int k = k0; k <= k1; k++) { im[k] = std::hypot(re[k], im[k]); top = std::max(top, im[k]); }   // (im: the magnitudes, from here)
+    for (int k = k0 + 1; k < k1; k++) { const float m0 = im[k]; if (m0 < top * 0.05f || m0 < im[k - 1] || m0 <= im[k + 1]) continue;
+      const float a0 = im[k - 1], c0 = im[k + 1], den = a0 - 2 * m0 + c0, off = std::fabs(den) > 1e-9f ? 0.5f * (a0 - c0) / den : 0.f;
+      const float f = (k + off) * sr / N, midi = 69 + 12 * std::log2(f / 440); const float cents = std::fabs(midi - std::round(midi));
+      if (cents > 0.35f) continue;   // well between two notes: an out-of-tune partial, not a note
+      const int pc = (((int)std::lround(midi)) % 12 + 12) % 12; now[pc] += m0; tot += m0; }
     const float rms = tot / N; level += (rms - level) * 0.3f;
     if (tot < 1e-3f) return;   // silence: keep what it heard before
     const float k = 1 - std::exp(-(HOP / sr) / std::max(0.5f, e[TIME]));
     for (int i = 0; i < 12; i++) chroma[i] += (now[i] / tot - chroma[i]) * k;
     // match against every key and scale
+    { int heard = 0; for (float c : chroma) if (c > 0.06f) heard++; if (heard < 4) return; }   // two or three notes can't say which scale: keep what it last thought
     KeyMatch km = matchKey(chroma); const int br = km.root, bs = km.scale, sr2 = km.root2, ss = km.scale2; const float best = km.conf, second = km.conf2;
     if (e[FOLLOWK] > 0.5f && best >= 0.55f) {   // FOLLOW: when it has heard the same key for a while (about 2 s), that becomes the session's key and scale
       if (br == candR && bs == candS) held++; else { candR = br; candS = bs; held = 0; }

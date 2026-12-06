@@ -34,7 +34,9 @@ KeyMatch matchKey(const float chroma[12]) {
   if (cv > 1e-9f) for (int sc = 0; sc < (int)scales().size(); sc++) { const auto& st = scales()[sc].steps; if (st.size() >= 12) continue;
     for (int r = 0; r < 12; r++) { float t[12] = {0}; for (int d : st) t[(r + d) % 12] = 1; t[r] = 1.6f; t[(r + 7) % 12] *= (t[(r + 7) % 12] > 0 ? 1.15f : 1);
       float tm = 0; for (float x : t) tm += x; tm /= 12; float num = 0, tv = 0; for (int i = 0; i < 12; i++) { num += (chroma[i] - mean) * (t[i] - tm); tv += (t[i] - tm) * (t[i] - tm); }
-      const float corr = num / std::sqrt(cv * tv) - 0.004f * st.size();   // a nudge towards the smaller scale when two explain it equally
+      static const char* RARE[] = {"IWATO", "KUMOI", "INSEN", "EGYPTIAN", "BLUES", "PELOG", "BYZANTINE", "HUNGARIAN", "PROMETHEUS", "PERSIAN", "ENIGMATIC", "AUGMENTED", "DIMINISHED", "WHOLE TONE", "LOCRIAN"};
+      bool rare = false; for (const char* rn : RARE) if (std::string(scales()[sc].name) == rn) rare = true;
+      const float corr = num / std::sqrt(cv * tv) - 0.004f * st.size() - (rare ? 0.03f : 0.f);   // a nudge towards the smaller scale when two explain it equally; and towards the usual scales, when the notes don't clearly ask for an unusual one
       if (corr > best) { if (!(r == br && sc == bs)) { second = best; sr2 = br; ss = bs; } best = corr; br = r; bs = sc; }
       else if (corr > second && !(r == br && sc == bs)) { second = corr; sr2 = r; ss = sc; } } }
   k.root = br; k.scale = bs; k.root2 = sr2; k.scale2 = ss; k.conf = std::max(0.f, std::min(1.f, best)); k.conf2 = std::max(0.f, std::min(1.f, second)); return k;
