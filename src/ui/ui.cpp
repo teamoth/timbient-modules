@@ -64,7 +64,7 @@ static const std::vector<std::pair<std::string, std::vector<std::string>>> MENU 
   {"VOICES", {"tone", "pluck", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "noinput", "audioin"}},
   {"PROCESS", {"amp", "vca", "filter", "phaser", "echo", "reverb", "pitchshift", "stretch", "resonator", "ducker", "looper", "tape", "comp", "limit", "master", "mixer", "xfade", "level", "listen", "pitchnotes", "spectrum"}},
   {"MOD", {"lfo", "env", "rand", "follow"}},
-  {"MISC", {"notes"}}};
+  {"MISC", {"notes", "stage"}}};
 
 // ---------------- building ----------------
 UiMod* Ui::add(const std::string& type, int x, int y, int id) {
@@ -529,6 +529,14 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     else { const int hx = X(D(0)); for (int j = 0; j < H; j++) c.px(hx, y + j, st == 2 ? 14 : 9);
       for (int e2 = 0; e2 < 2; e2++) { const int lx = std::min(x + w - 2, X(e2 ? S + L : S)), col = drag.kind == D_NLOOP && drag.m == &u && drag.dir == e2 ? 4 : 12;   // the start and end lines: drag them
         for (int j = 0; j < H; j += 2) c.px(lx, y + j, col); c.rect(lx - 1, y, 3, 3, col); c.rect(lx - 1, y + H - 3, 3, 3, col); } }
+  } else if (ty == "stage") {   // the video, small, as the stage window shows it; and its name
+    auto it = stagePrev.find(m->id); const int ph = vh - 9;
+    if (it != stagePrev.end() && it->second.w > 0 && it->second.h > 0 && ph > 4) { const StagePrev& sp = it->second;
+      for (int j = 0; j < ph; j++) for (int i = 0; i < w - 2; i++) { const int sx = i * sp.w / (w - 2), sy = j * sp.h / ph; c.px(x + 1 + i, y + j, sp.px[(size_t)sy * sp.w + sx]); }
+      std::string nm = sp.name; while (!nm.empty() && Canvas::tw(nm) > w - 2) nm.pop_back(); c.text(nm, x + 1, y + ph + 2, 9); }
+    else { const std::string n = it != stagePrev.end() && !it->second.note.empty() ? it->second.note : std::string("NO VIDEO");
+      std::string line, rest = n; int yy = y + 1; while (!rest.empty() && yy < y + vh - 6) { size_t cut = rest.size(); while (cut > 0 && Canvas::tw(rest.substr(0, cut)) > w - 2) { const size_t sp2 = rest.rfind(' ', cut - 1); cut = sp2 == std::string::npos || sp2 == 0 ? cut - 1 : sp2; }
+        c.text(rest.substr(0, cut), x + 1, yy, 18); rest = cut < rest.size() ? rest.substr(cut + (rest[cut] == ' ' ? 1 : 0)) : std::string(); yy += 7; } }
   } else if (ty == "pitchnotes") {   // the pitch it hears over the last moments (C2 at the foot to C6 at the top), and the note it last sent
     u.ht += dt; if (u.ht > 0.03f) { u.ht = 0; u.hist[u.hi] = D(0); u.hi = (u.hi + 1) % 48; }
     const int gw = w; for (int k = 0; k < 48; k++) { const float v = u.hist[(u.hi + k) % 48]; if (v < 0) continue;
@@ -859,6 +867,7 @@ void Ui::draw(Canvas& c, float dt) {
     for (auto& up : mods) { UiMod& u = *up; const auto& list = drag.rev ? u.m->def->outs : u.m->def->ins;
       for (size_t k = 0; k < list.size(); k++) if (list[k].type == drag.from.type && &u != drag.from.u) drawJack(c, (drag.rev ? outJackX(u, (int)k) : inJackX(u)) - viewX, u.y + (drag.rev ? outJackY(u, (int)k) : jackY((int)k)) - viewY, list[k].type, true, true); }
   }
+  if (onPatchDrawn) onPatchDrawn(c);
   // top bar, menus and panels: drawn in the MENUS colours (light text on black, or text to suit a pale shade)
   static uint8_t menuInk[128]; static bool mInit = false; if (!mInit) { for (int i = 0; i < 128; i++) menuInk[i] = (uint8_t)i; menuInk[4] = MENU_HI; menuInk[9] = MENU_TEXT; menuInk[18] = MENU_MID; menuInk[21] = MENU_LINE; mInit = true; }
   c.ink = menuInk;

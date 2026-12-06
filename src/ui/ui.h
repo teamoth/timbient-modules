@@ -53,6 +53,9 @@ public:
   std::function<void()> onChange;                     // called after anything that should be saved
   std::function<void(int)> onZoom;                    // the zoom buttons: -1 out, +1 in
   std::function<bool(UiMod*, const std::string&)> onAction;
+  std::function<void(Canvas&)> onPatchDrawn;   // the STAGE WINDOW: called mid-draw, once the patch is drawn and before the top bar, menus and panels
+  struct StagePrev { std::vector<uint8_t> px; int w = 0, h = 0; std::string name, note; bool open = false; };   // STAGE: its video, small (palette indices), what's playing, and a note when there's nothing
+  std::map<int, StagePrev> stagePrev;
   // QWERTY MIDI: the key on each of the 36 notes (C-0 to B-2), named by the app; the note waiting for a key, or -1
   bool shiftHeld = false;   // Shift is down (the app says): NOTE LOOPER's lines move freely
   bool borders = false;   // THEME > BORDERS: the line round each module

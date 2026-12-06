@@ -52,7 +52,7 @@ int main(int argc, char** argv) {
       for (size_t i = 0; i < b->d.size(); i++) { ph += (220 + i * 0.003f) / 44100.f; b->d[i] = 0.6f * std::sin(TAU * ph) + 0.05f * rr.bi(); }
       eng.setBuffer(m->m->id, b); }
     const Result r = run(eng, 4);
-    const bool silent = r.peak < 0.005f && d->type != "audioin" && d->type != "notes";   /* AUDIO IN: silent with nothing coming in; NOTES makes no sound */ if (r.bad || silent) fails++;
+    const bool silent = r.peak < 0.005f && d->type != "audioin" && d->type != "notes" && d->type != "stage";   /* AUDIO IN: silent with nothing coming in; NOTES and STAGE make no sound */ if (r.bad || silent) fails++;
     std::printf("%-10s peak %.3f  rms %.4f  cost %5.2f%%%s%s\n", d->type.c_str(), r.peak, r.rms, r.cost, r.bad ? "  NOT FINITE" : "", silent ? "  SILENT" : "");
   }
   // every voice must follow the note it's given: its sound should repeat at the note's period (or a whole multiple of it)
@@ -314,6 +314,10 @@ int main(int argc, char** argv) {
     float f0, p0, f5, p5; onset(ATK_MIN, f0, p0); onset(0.0005f, f5, p5);
     const bool ok = range && p0 > 0.02f && f0 > f5 * 1.3f; if (!ok) fails++;
     std::printf("attack: least is 0 (%s); first samples at 0 %.3f of %.3f, at 0.5ms %.3f of %.3f%s\n", range ? "shown 0MS" : "NOT", f0, p0, f5, p5, ok ? "" : "  WRONG"); ui.clearPatch(); }
+  // STAGE: a trigger into NEXT, or NEXT VIDEO, moves on a clip (round from 64 to 1)
+  { Module* st = eng.create("stage", 995); st->prepare(); const int ci = st->def->paramIndex("clip"); Event ev; st->trig(0, ev); const float a = st->p[ci].load(); st->action("next"); const float b = st->p[ci].load();
+    st->p[ci].store(64); st->trig(0, ev); const float c = st->p[ci].load(); delete st; const bool ok = a == 2 && b == 3 && c == 1; if (!ok) fails++;
+    std::printf("stage: NEXT 1 -> %.0f, NEXT VIDEO -> %.0f, past 64 -> %.0f%s\n", a, b, c, ok ? "" : "  WRONG"); }
   // PITCH TO NOTES: a sung-like line (A3, then E4, a gap, A3 again) comes out as those notes; snapped to the key; FOLLOW KEY on LISTEN
   { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };
     ui.clearPatch(); UiMod* sm = ui.add("sample", 0, 20); UiMod* pn = ui.add("pitchnotes", 200, 20); UiMod* out = ui.add("out", 400, 20); ui.connect(sm, "OUT", pn, "IN"); ui.connect(pn, "OUT", out, "IN");

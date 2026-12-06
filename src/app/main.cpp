@@ -13,6 +13,8 @@
 #include "audio_files.h"
 #include "../engine/analyse.h"
 #include "midi.h"
+#include "stage.h"
+#include <map>
 #include <cstdio>
 #include <fstream>
 #include <ctime>
@@ -360,6 +362,9 @@ int main(int argc, char** argv) {
     std::string dir = settings.str("exportDir"); if (dir.empty()) dir = recDir; if (dir.back() != '/' && dir.back() != '\\') dir += "/";
     const std::string start = dir + name + ".wav";
     SDL_ShowSaveFileDialog(onExportDialog, new std::pair<std::string, bool>(from, temp), win, WAV_FILTER, 1, start.c_str()); };
+  // ---- STAGE: a second window for a projector (the patch as you play, no menus, over a video) and the video folder ----
+  std::string videoDir; { const char* vd = SDL_GetUserFolder(SDL_FOLDER_VIDEOS); videoDir = std::string(vd ? vd : store.dir.c_str()) + "Timbient Modules/"; }
+  bool stageWant = false;
   ui.onAction = [&](UiMod* u, const std::string& k) -> bool {
     const std::string& ty = u->m->def->type;
     if (ty == "qwerty" && k == "reset") {   // KEY LAYOUTS: the ready-made ones to choose from (your own changes are kept until you pick one)
@@ -420,6 +425,8 @@ int main(int argc, char** argv) {
         std::string up = names[i]; for (auto& ch : up) ch = (char)std::toupper((unsigned char)ch); ui.status("MIDI OUT TO " + up); };
       ui.openDropdown(d); return true; }
     if (ty == "out" && k == "again") { SDL_OpenURL(fileUrl(recDir).c_str()); ui.status("OPENING YOUR RECORDINGS"); return true; }
+    if (ty == "stage" && k == "open") { stageWant = !stageWant; ui.status(stageWant ? "STAGE WINDOW OPEN: DRAG IT ONTO THE PROJECTOR'S SCREEN, DOUBLE-CLICK IT FOR FULL SCREEN" : "STAGE WINDOW CLOSED", 5); return true; }
+    if (ty == "stage" && k == "folder") { SDL_CreateDirectory(videoDir.c_str()); SDL_OpenURL(fileUrl(videoDir).c_str()); ui.status("OPENING THE VIDEO FOLDER: CLIPS GO IN HERE AS .MPG FILES", 4); return true; }
     return false;
   };
 
@@ -770,6 +777,48 @@ int main(int argc, char** argv) {
     if (atlas && (!SDL_UpdateTexture(atlas, nullptr, a.data(), atlasW * 4) || !SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND))) { SDL_DestroyTexture(atlas); atlas = nullptr; }
     if (atlas) SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_NEAREST); else atlasErr = SDL_GetError(); }   // without it, the letters go dot by dot
   std::vector<Canvas::Quad> quads; std::vector<SDL_Vertex> verts; std::vector<int> vidx;
+  // the letters, drawn over a canvas scaled by sc (each window has its own letter texture: atl)
+  auto drawLetters = [&](SDL_Renderer* r, SDL_Texture*& atl, Canvas& cv, float sc, bool mainWin) {
+    cv.fineQuads(sc, quads, !atl); verts.clear(); vidx.clear();
+    const float iu = 1.f / atlasW, iv = 1.f / atlasH; const int fc = FONT57_N, su = (fc % Canvas::ATLAS_COLS) * Canvas::CELL_W, sv = (fc / Canvas::ATLAS_COLS) * Canvas::CELL_H;
+    for (auto& q : quads) { const SDL_FColor col{(q.rgba & 255) / 255.f, ((q.rgba >> 8) & 255) / 255.f, ((q.rgba >> 16) & 255) / 255.f, 1.f};
+      float u0, v0, u1, v1; if (q.u >= 0) { u0 = q.u * iu; v0 = q.v * iv; u1 = (q.u + 5) * iu; v1 = (q.v + 9) * iv; } else { u0 = (su + 1) * iu; v0 = (sv + 1) * iv; u1 = (su + 2) * iu; v1 = (sv + 2) * iv; }
+      const int b = (int)verts.size(); const float x0 = (float)q.x, y0 = (float)q.y, x1 = (float)(q.x + q.w), y1 = (float)(q.y + q.h);
+      verts.push_back({{x0, y0}, col, {u0, v0}}); verts.push_back({{x1, y0}, col, {u1, v0}}); verts.push_back({{x1, y1}, col, {u1, v1}}); verts.push_back({{x0, y1}, col, {u0, v1}});
+      for (int k : {0, 1, 2, 0, 2, 3}) vidx.push_back(b + k); }
+    if (!verts.empty() && !SDL_RenderGeometry(r, atl, verts.data(), (int)verts.size(), vidx.data(), (int)vidx.size()) && atl) { SDL_DestroyTexture(atl); atl = nullptr; if (mainWin) atlasErr = SDL_GetError(); } };   // it failed: dot by dot from now on
+  // ---- the STAGE WINDOW: what the patch looked like before the top bar and menus went on (onPatchDrawn), over the STAGE module's video ----
+  SDL_Window* stWin = nullptr; SDL_Renderer* stRen = nullptr; SDL_Texture *stTex = nullptr, *stAtlas = nullptr; int stTexW = 0, stTexH = 0; bool stFull = false;
+  Canvas stCv; std::vector<uint8_t> snapBuf, bgNew, bgOld, pasted; std::vector<uint32_t> snapStamp; std::vector<Canvas::TextRun> snapRuns; int snapW = 0, snapH = 0;
+  ui.onPatchDrawn = [&](Canvas& c) { if (!stWin) return; snapBuf = c.buf; snapStamp = c.stamp; snapRuns = c.runs; snapW = c.W; snapH = c.H; };
+  auto stageClose = [&] { if (stTex) SDL_DestroyTexture(stTex); if (stAtlas) SDL_DestroyTexture(stAtlas); if (stRen) SDL_DestroyRenderer(stRen); if (stWin) SDL_DestroyWindow(stWin);
+    stTex = stAtlas = nullptr; stRen = nullptr; stWin = nullptr; stTexW = stTexH = 0; stFull = false; snapW = snapH = 0; };
+  auto stageOpen = [&] {
+    stWin = SDL_CreateWindow("Timbient Modules Stage", 960, 540, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (stWin) stRen = SDL_CreateRenderer(stWin, nullptr);
+    if (!stWin || !stRen) { stageClose(); stageWant = false; ui.status("COULD NOT OPEN THE STAGE WINDOW", 4); return; }
+    SDL_SetRenderVSync(stRen, 0);   // (the main window waits for the screen; this one doesn't wait as well)
+    { const std::vector<uint32_t> a = Canvas::fontAtlas(atlasW, atlasH); stAtlas = SDL_CreateTexture(stRen, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, atlasW, atlasH);
+      if (stAtlas && (!SDL_UpdateTexture(stAtlas, nullptr, a.data(), atlasW * 4) || !SDL_SetTextureBlendMode(stAtlas, SDL_BLENDMODE_BLEND))) { SDL_DestroyTexture(stAtlas); stAtlas = nullptr; }
+      if (stAtlas) SDL_SetTextureScaleMode(stAtlas, SDL_SCALEMODE_NEAREST); }
+    // a second screen (a projector): it opens there, full screen
+    int nd = 0; SDL_DisplayID* ds = SDL_GetDisplays(&nd); const SDL_DisplayID mine = SDL_GetDisplayForWindow(win);
+    if (ds) { for (int i = 0; i < nd; i++) if (ds[i] != mine) { SDL_Rect r; if (SDL_GetDisplayBounds(ds[i], &r)) { SDL_SetWindowPosition(stWin, r.x + 40, r.y + 40); SDL_SetWindowFullscreen(stWin, true); stFull = true; } break; } SDL_free(ds); } };
+  // its videos: each clip plays on a thread of its own while a STAGE module (this session's, or the last one's while blending) wants it
+  struct VSlot { std::unique_ptr<VideoPlayer> vp; std::vector<uint8_t> luma; int w = 0, h = 0; unsigned seq = 0; bool used = false; };
+  std::map<std::string, VSlot> vids; std::vector<std::string> clips; float clipsT = 0;
+  struct StageSrc { const uint8_t* luma = nullptr; int w = 0, h = 0, px = 3; float fade = 0; std::string name, note; };
+  auto stageSrc = [&](UiMod* u) { StageSrc s; Module* m = u->m; const ModuleDef* d = m->def;
+    auto E = [&](const char* k) { const int i = d->paramIndex(k); return i >= 0 ? m->eff[i].load(std::memory_order_relaxed) : 0.f; };
+    s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.fade = clampf(E("fade"), 0, 1);
+    const int n = (int)clips.size(); if (!n) { s.note = "NO VIDEOS YET. VIDEO FOLDER OPENS THE FOLDER FOR .MPG CLIPS"; return s; }
+    const int ci = d->paramIndex("clip"); const int c0 = (int)std::lround(m->p[ci].load()); if (c0 > n) m->p[ci].store((float)((c0 - 1) % n + 1));   // past the last: round to the first
+    const int c = (((int)std::lround(E("clip")) - 1) % n + n) % n; const std::string path = videoDir + clips[(size_t)c];
+    VSlot& v = vids[path]; if (!v.vp) v.vp.reset(new VideoPlayer(path)); v.used = true; v.vp->speed.store(clampf(E("speed"), 0, 2)); v.vp->latest(v.luma, v.w, v.h, v.seq);
+    s.name = clips[(size_t)c].substr(0, clips[(size_t)c].find_last_of('.')); for (auto& ch : s.name) ch = (char)std::toupper((unsigned char)ch);
+    if (v.vp->failed()) { s.note = "COULD NOT PLAY " + s.name + ". IS IT AN MPEG-1 .MPG? (THE CONVERT SCRIPT MAKES THEM)"; return s; }
+    if (v.w > 0 && v.h > 0 && !v.luma.empty()) { s.luma = v.luma.data(); s.w = v.w; s.h = v.h; } return s; };
+  auto findStage = [](const std::vector<std::unique_ptr<UiMod>>& ms) -> UiMod* { for (auto& up : ms) if (up->m->def->type == "stage") return up.get(); return nullptr; };
   letterReport = [&]() -> std::string { char sc[16]; std::snprintf(sc, 16, "%.1fX", scale);
     if (letters == 2) return "THE CLASSIC LETTERS";
     if (scale < 1.95f) return std::string("THE WINDOW IS DRAWN AT ") + sc + ": TOO SMALL FOR THE FINER LETTERS, SO THE CLASSIC ONES (ZOOM IN WITH CTRL +)";
@@ -784,6 +833,7 @@ int main(int argc, char** argv) {
   bool running = true, hidden = false, held = false; float busyT = 1; Uint64 last = SDL_GetTicksNS(), lastLoop = last;
   while (running) {
     const Uint64 tl = SDL_GetTicksNS(); const float ldt = std::min(0.25f, (tl - lastLoop) / 1e9f); lastLoop = tl; busyT -= ldt;
+    if (stageWant && !stWin) stageOpen(); else if (!stageWant && stWin) stageClose();
     int pw = 0, ph = 0; SDL_GetCurrentRenderOutputSize(ren, &pw, &ph);
     float dens = SDL_GetWindowPixelDensity(win); if (dens <= 0) dens = 1;
     // apply a zoom change, keeping the middle of the view where it was
@@ -796,6 +846,15 @@ int main(int argc, char** argv) {
     const int W = std::max(64, (int)(pw / scale)), H = std::max(48, (int)(ph / scale));
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
+      if (stWin && SDL_GetWindowFromEvent(&ev) == stWin) {   // the stage window: close it, or full screen (a double-click, F or F11; Esc leaves it). Nothing else is played from it
+        if (ev.type == SDL_EVENT_MOUSE_MOTION) SDL_HideCursor();   // no pointer over the picture
+        if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) stageWant = false;
+        else if ((ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.clicks >= 2) || (ev.type == SDL_EVENT_KEY_DOWN && (ev.key.key == SDLK_F || ev.key.key == SDLK_F11))) { stFull = !stFull; SDL_SetWindowFullscreen(stWin, stFull); }
+        else if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE && stFull) { stFull = false; SDL_SetWindowFullscreen(stWin, false); }
+        else if (ev.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN) stFull = true; else if (ev.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) stFull = false;
+        continue; }
+      if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && SDL_GetWindowFromEvent(&ev) == win) running = false;
+      if (ev.type == SDL_EVENT_MOUSE_MOTION && !SDL_CursorVisible()) SDL_ShowCursor();   // (with the stage window open, closing this one doesn't quit by itself)
       if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) held = true; if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) held = false;
       if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_MOTION || ev.type == SDL_EVENT_MOUSE_WHEEL || ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_PINCH_UPDATE || ev.type == SDL_EVENT_TEXT_INPUT) { busyT = 0.6f; hidden = false; }
       switch (ev.type) {
@@ -993,27 +1052,60 @@ int main(int argc, char** argv) {
     if (dirty) { saveT -= ldt; if (saveT <= 0) { store.writeAutosave(autosaveData()); dirty = false; } }
     if (histDirty) { histT -= ldt; if (histT <= 0) { snapshot(); histDirty = false; } }
     // draw only when it's time: never while the window can't be seen; at the chosen rate when idle; at full speed while you work
-    { const float every = hidden ? 1e9f : (busyT > 0 || held || ui.typing()) ? 0.f : 1.f / FPS[fpsIdx], since = (SDL_GetTicksNS() - last) / 1e9f;
+    { const bool stageOn = stWin != nullptr || findStage(ui.mods) != nullptr;   // a video playing (in the stage window or a STAGE module): at least 30 times a second, even with this window hidden
+      const float every = hidden && !stWin ? 1e9f : (busyT > 0 || held || ui.typing()) ? 0.f : stageOn ? std::min(1.f / 30, 1.f / FPS[fpsIdx]) : 1.f / FPS[fpsIdx], since = (SDL_GetTicksNS() - last) / 1e9f;
       if (since < every) { SDL_WaitEventTimeout(nullptr, (Sint32)std::max(1.f, std::min(100.f, (every - since) * 1000))); continue; } }
     const Uint64 now = SDL_GetTicksNS(); const float dt = std::min(0.1f, (now - last) / 1e9f); last = now;
     if (W != canvas.W || H != canvas.H) canvas.resize(W, H);
     canvas.fine = letters < 2 && scale >= 1.95f; canvas.letterCase = letters;   // below 2x: the classic ones (they'd be too small to read)
     ui.shiftHeld = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0 || ui.stickyShift > 0;   // (the top bar's SHIFT counts as held)
+    // STAGE: the clips there are (looked at every few seconds), each STAGE module's video small on the module, the players no one wants any more stopped
+    if ((clipsT -= dt) <= 0) { clipsT = 3; clips = listVideos(videoDir); }
+    for (auto& kv : vids) kv.second.used = false;
+    StageSrc srcNew, srcOld; UiMod* stNew = findStage(ui.mods); UiMod* stOld = curEng->blending() && blendStash.held ? findStage(blendStash.mods) : nullptr;
+    if (stOld) srcOld = stageSrc(stOld); if (stNew) srcNew = stageSrc(stNew);   /* (a clip both use: this session's SPEED) */
+    { std::set<int> live; for (UiMod* sm : {stNew}) if (sm) { live.insert(sm->m->id); Ui::StagePrev& sp = ui.stagePrev[sm->m->id]; sp.name = srcNew.name; sp.note = srcNew.note; sp.open = stWin != nullptr;
+        if (srcNew.luma) { sp.w = 64; sp.h = 36; sp.px.resize(64 * 36); stageBackground(srcNew.luma, srcNew.w, srcNew.h, 1, 1.f, canvas.pal, sp.px.data(), 64, 36); } else { sp.w = sp.h = 0; sp.px.clear(); } }
+      for (auto it = ui.stagePrev.begin(); it != ui.stagePrev.end();) if (!live.count(it->first)) it = ui.stagePrev.erase(it); else ++it; }
+    for (auto it = vids.begin(); it != vids.end();) if (!it->second.used) it = vids.erase(it); else ++it;
     canvas.beginFrame();
     ui.draw(canvas, dt);
     if (!tex || texW != W || texH != H) { if (tex) SDL_DestroyTexture(tex); tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, W, H); SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_PIXELART); texW = W; texH = H; }
     SDL_UpdateTexture(tex, nullptr, canvas.rgba.data(), W * 4);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255); SDL_RenderClear(ren);
     SDL_FRect dst{0, 0, (float)(W * scale), (float)(H * scale)}; SDL_RenderTexture(ren, tex, nullptr, &dst);
-    if (canvas.fine) { canvas.fineQuads(scale, quads, !atlas); verts.clear(); vidx.clear();
-      const float iu = 1.f / atlasW, iv = 1.f / atlasH; const int sc = FONT57_N, su = (sc % Canvas::ATLAS_COLS) * Canvas::CELL_W, sv = (sc / Canvas::ATLAS_COLS) * Canvas::CELL_H;
-      for (auto& q : quads) { const SDL_FColor col{(q.rgba & 255) / 255.f, ((q.rgba >> 8) & 255) / 255.f, ((q.rgba >> 16) & 255) / 255.f, 1.f};
-        float u0, v0, u1, v1; if (q.u >= 0) { u0 = q.u * iu; v0 = q.v * iv; u1 = (q.u + 5) * iu; v1 = (q.v + 9) * iv; } else { u0 = (su + 1) * iu; v0 = (sv + 1) * iv; u1 = (su + 2) * iu; v1 = (sv + 2) * iv; }
-        const int b = (int)verts.size(); const float x0 = (float)q.x, y0 = (float)q.y, x1 = (float)(q.x + q.w), y1 = (float)(q.y + q.h);
-        verts.push_back({{x0, y0}, col, {u0, v0}}); verts.push_back({{x1, y0}, col, {u1, v0}}); verts.push_back({{x1, y1}, col, {u1, v1}}); verts.push_back({{x0, y1}, col, {u0, v1}});
-        for (int k : {0, 1, 2, 0, 2, 3}) vidx.push_back(b + k); }
-      if (!verts.empty() && !SDL_RenderGeometry(ren, atlas, verts.data(), (int)verts.size(), vidx.data(), (int)vidx.size()) && atlas) { SDL_DestroyTexture(atlas); atlas = nullptr; atlasErr = SDL_GetError(); } }   // it failed: dot by dot from now on
+    if (canvas.fine) drawLetters(ren, atlas, canvas, scale, true);
     SDL_RenderPresent(ren);
+    // the STAGE WINDOW: the patch as it was drawn (no top bar or menus), in the middle, scaled to fit; around and behind it the video
+    if (stWin && snapW > 0 && snapH > 0 && (int)snapBuf.size() == snapW * snapH) {
+      int spw = 0, sph = 0; SDL_GetCurrentRenderOutputSize(stRen, &spw, &sph);
+      if (spw > 0 && sph > 0) {
+        const float ss = std::min((float)spw / snapW, (float)sph / snapH); const int SW = std::max(snapW, (int)std::ceil(spw / ss)), SH = std::max(snapH, (int)std::ceil(sph / ss));
+        if (stCv.W != SW || stCv.H != SH) stCv.resize(SW, SH);
+        std::memcpy(stCv.pal, canvas.pal, sizeof stCv.pal); stCv.fine = canvas.fine; stCv.letterCase = canvas.letterCase;
+        const size_t NN = (size_t)SW * SH; bgNew.resize(NN); bgOld.resize(NN); pasted.assign(NN, 0);
+        const bool vid = srcNew.luma || srcOld.luma;
+        stageBackground(srcNew.luma, srcNew.w, srcNew.h, srcNew.px, srcNew.fade, stCv.pal, bgNew.data(), SW, SH);
+        if (stOld && ui.blendAt >= 0) { stageBackground(srcOld.luma, srcOld.w, srcOld.h, srcOld.px, srcOld.fade, stCv.pal, bgOld.data(), SW, SH); stageDissolve(bgOld.data(), bgNew.data(), ui.blendAt, stCv.buf.data(), SW, SH); }
+        else std::memcpy(stCv.buf.data(), bgNew.data(), NN);
+        // the patch on top: every pixel that isn't the background, and the whole of each module (a display's dark parts too)
+        const int ox = (SW - snapW) / 2, oy = (SH - snapH) / 2;
+        std::vector<uint8_t> inMod((size_t)snapW * snapH, 0);
+        for (auto& up : ui.mods) { const Ui::Geom g = ui.geom(*up); const int x0 = std::max(0, up->x - ui.viewX), y0 = std::max(0, up->y - ui.viewY), x1 = std::min(snapW, up->x - ui.viewX + g.w), y1 = std::min(snapH, up->y - ui.viewY + g.h);
+          for (int y = y0; y < y1; y++) std::memset(&inMod[(size_t)y * snapW + x0], 1, (size_t)std::max(0, x1 - x0)); }
+        std::fill(stCv.stamp.begin(), stCv.stamp.end(), 0u);
+        for (int y = 0; y < snapH; y++) for (int x = 0; x < snapW; x++) { const size_t si = (size_t)y * snapW + x, di = (size_t)(y + oy) * SW + x + ox;
+          if (snapBuf[si] != 25 || inMod[si]) { stCv.buf[di] = snapBuf[si]; pasted[di] = 1; } stCv.stamp[di] = snapStamp.size() == snapBuf.size() ? snapStamp[si] : 0; }
+        if (vid) for (int y = 1; y < SH - 1; y++) for (int x = 1; x < SW - 1; x++) { const size_t i = (size_t)y * SW + x; if (pasted[i]) continue;   // a dark edge round the patch, so it stands clear of the picture
+          if (pasted[i - 1] || pasted[i + 1] || pasted[i - SW] || pasted[i + SW] || pasted[i - SW - 1] || pasted[i - SW + 1] || pasted[i + SW - 1] || pasted[i + SW + 1]) stCv.buf[i] = 26; }
+        stCv.runs = snapRuns; for (auto& r : stCv.runs) { r.x += ox; r.y += oy; }
+        stCv.toRGBA();
+        if (!stTex || stTexW != SW || stTexH != SH) { if (stTex) SDL_DestroyTexture(stTex); stTex = SDL_CreateTexture(stRen, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, SW, SH); SDL_SetTextureScaleMode(stTex, SDL_SCALEMODE_PIXELART); stTexW = SW; stTexH = SH; }
+        SDL_UpdateTexture(stTex, nullptr, stCv.rgba.data(), SW * 4);
+        SDL_SetRenderDrawColor(stRen, 0, 0, 0, 255); SDL_RenderClear(stRen);
+        SDL_FRect sd{0, 0, SW * ss, SH * ss}; SDL_RenderTexture(stRen, stTex, nullptr, &sd);
+        if (stCv.fine) drawLetters(stRen, stAtlas, stCv, ss, false);
+        SDL_RenderPresent(stRen); } }
   }
   store.writeAutosave(autosaveData());
   if (rec.on()) rec.stop(*curEng);
@@ -1021,6 +1113,7 @@ int main(int argc, char** argv) {
   if (bl.th.joinable()) bl.th.join();
   capture.stop(); sound.stop(); if (gCtxOk) ma_context_uninit(&gCtx);
   { std::lock_guard<std::mutex> l(job.mx); job.stop = true; job.cv.notify_one(); } if (infoThread.joinable()) infoThread.join();
+  stageClose(); vids.clear();
   SDL_DestroyTexture(tex); SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); SDL_Quit();
   return 0;
 }

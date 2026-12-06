@@ -34,4 +34,21 @@ struct Spectrum : Module {
 };
 static Reg rSpectrum(new ModuleDef{"spectrum", "SPECTRUM", Cat::Proc, {{"IN", PType::Audio}}, {{"OUT", PType::Audio}},
   {noMod(OP("guide", "GUIDE", {"OFF", "EDGES", "ALL"}, 1))}, 46, 120, false, [] { return new Spectrum(); }});
+
+// ---------------- STAGE: a video behind the patch, in the stage window (for a projector) ----------------
+// It makes no sound. The app plays its VIDEO (the clips in the Videos / Timbient Modules folder, in name order) behind the
+// patch in the STAGE WINDOW, shrunk to PIXEL SIZE and drawn in the theme's own colours; FADE: how strongly it shows; SPEED:
+// how fast it plays. A trigger into NEXT (or NEXT VIDEO) moves on to the next clip. While a blend goes on, the last session's
+// video dissolves into this one's.
+struct Stage : Module {
+  enum { CLIP, PIX, FADE, SPEED };
+  void next() { const float c = p[CLIP].load(); p[CLIP].store(c >= 64 ? 1.f : c + 1); }   // (the app wraps it to how many clips there are)
+  void trig(int port, const Event&) override { if (port == 0) next(); }
+  void action(const std::string& k) override { if (k == "next") next(); }
+};
+static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Trig}}, {},
+  {ST("clip", "VIDEO", 1, 64, 1), stepper(ST("pix", "PIXEL SIZE", 1, 12, 3)), pct("fade", "FADE", 0.8f),
+   fmt(pr("speed", "SPEED", 0, 2, 1), [](float v) { char b[16]; std::snprintf(b, 16, "X%.2f", v); return std::string(b); }),
+   ACT("open", "STAGE WINDOW"), ACT("next", "NEXT VIDEO"), ACT("folder", "VIDEO FOLDER")}, 46, 68, false, [] { return new Stage(); }});
+
 }  // namespace tb
