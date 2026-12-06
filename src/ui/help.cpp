@@ -15,7 +15,7 @@ static const std::map<std::string, std::string> MODULES = {
   {"xfade", "Crossfader|Fades between A and B, by hand (drag the fader, or FADE) or by itself in the LFO's shapes, to a clock or its own tempo."},
   {"spectrum", "Spectrum|Shows what's in the sound, from the lowest lows (left) to the highest highs (right): drop it onto any sound cable, the sound passes straight through. The shading shows what's outside hearing and at its edges, so stray rumble and fizz stand out; a mark points at narrow peaks. Point at it to read a frequency."},
   {"listen", "Listen|Hears the sound coming in and works out its key and tempo, which you can then use for the whole session."},
-  {"pitchnotes", "Pitch To Notes|Hears a single line sung or played in (one note at a time: a voice, a flute, a guitar picked note by note) and sends each note it hears out of NOTES, to play a voice along with it. The sound itself passes straight through. The picture shows the pitch it hears, and the note it last sent."},
+  {"pitchnotes", "Pitch To Notes|Hears what comes in and sends the notes it hears out of NOTES, to play a voice along with it. MODE: SINGLE for one line sung or played (a voice, a flute, a guitar picked note by note); CHORDS for pads and chord samples; LOUDEST for the strongest note. The sound itself passes straight through. The picture shows the pitch it hears, and the note it last sent."},
   {"audioin", "Audio In|Sound coming into the computer: its microphone, or an audio interface's inputs."},
   {"filter", "Filter|Shapes the sound: takes away lows or highs, rings at a pitch (COMB), speaks vowels (VOWEL), or the warm, singing kinds (LADDER, DIODE, MORPH)."},
   {"echo", "Echo|Repeats of the sound, bouncing left and right, each a little darker."},
@@ -185,6 +185,8 @@ static const std::map<std::string, std::string> PARAMS = {
   {"stretch.freeze", "Freeze|Holds the stretched sound as it is now, endlessly."},
   // LISTEN
   {"listen.follow", "Follow Key|ON: whenever it has heard the same key for a couple of seconds, that becomes the session's KEY and SCALE, so the sequencers keep fitting what's coming in as it changes."},
+  {"pitchnotes.mode", "Mode|SINGLE: one note at a time, for a voice or a solo instrument (it follows quick changes closely). CHORDS: the strongest notes it hears (up to VOICES), sent together whenever they change: a pad or a chord sample plays its own notes on a synth. LOUDEST: just the one strongest note, often the melody over a pad."},
+  {"pitchnotes.voices", "Voices|In CHORDS, how many notes it sends at most (1 to 4); fainter ones are left out."},
   {"pitchnotes.sens", "Sensitivity|How quiet a sound it still hears. Lower it if breaths and room noise set off notes; raise it for a quiet instrument."},
   {"pitchnotes.snap", "Snap|IN KEY: each note moves to the nearest note of the session's key and scale. OFF: the nearest semitone."},
   {"pitchnotes.oct", "Octave|Moves the notes it sends up or down by whole octaves."},

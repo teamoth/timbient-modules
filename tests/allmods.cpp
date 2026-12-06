@@ -324,6 +324,19 @@ int main(int argc, char** argv) {
     std::vector<int> seen; for (int k = 0; k < 2000 / 16; k++) { run(eng, 0.016f); const int c = (int)pn->m->disp[2].load(); if (c >= 0 && (seen.empty() || seen.back() != c)) seen.push_back(c); }
     std::string sq; for (int n : seen) sq += noteName(n) + " ";
     chk(seen.size() >= 3 && seen[0] == 57 && seen[1] == 64 && seen.back() == 57, "A3 E4 A3 heard (" + sq + ")");
+    // CHORDS and LOUDEST: a chord's own notes, in their octaves (not the low ghost note SINGLE hears), and the strongest one
+    { const double fs[3][3] = {{261.63, 329.63, 392.0}, {220, 261.63, 329.63}, {130.81, 196.0, 329.63}}; const int want[3][3] = {{60, 64, 67}, {57, 60, 64}, {48, 55, 64}};
+      for (int ex = 0; ex < 3; ex++) {
+        ui.clearPatch(); UiMod* s2 = ui.add("sample", 0, 20); UiMod* p2 = ui.add("pitchnotes", 200, 20); UiMod* vo = ui.add("pad", 400, 20); ui.connect(s2, "OUT", p2, "IN"); ui.connect(p2, "NOTES", vo, "TRIG"); ui.set(p2, "snap", 0); ui.set(p2, "mode", 1);
+        AudioBuf* bb = new AudioBuf(); bb->sr = 48000; bb->d.assign(48000 * 2, 0.f);
+        for (int i = 0; i < 96000; i++) { double v = 0; for (int q = 0; q < 3; q++) for (int h = 1; h <= 4; h++) v += 0.12 / h * std::sin(TAU * fs[ex][q] * h * (1 + 0.002 * (q - 1)) * i / 48000.0); bb->d[i] = (float)v; }
+        eng.setBuffer(s2->m->id, bb, 0); ui.set(s2, "mode", 0); ui.set(s2, "len", 1); Event e2; e2.note = 60; e2.vel = 1; e2.len = 3; eng.trigger(s2->m->id, 0, e2);
+        std::vector<int> got; for (int k = 0; k < 90; k++) { run(eng, 0.016f); }
+        for (int i = 0; i < (int)p2->m->disp[7].load(); i++) got.push_back((int)p2->m->disp[3 + i].load());
+        std::string gs; for (int n : got) gs += noteName(n) + " ";
+        chk(got.size() == 3 && got[0] == want[ex][0] && got[1] == want[ex][1] && got[2] == want[ex][2], "CHORDS: chord " + std::to_string(ex + 1) + " heard as " + gs);
+        if (ex == 2) { ui.set(p2, "mode", 2); for (int k = 0; k < 40; k++) run(eng, 0.016f); const int lo = (int)p2->m->disp[2].load(); chk(lo == 48 || lo == 55 || lo == 64, "LOUDEST: one of the chord's notes (" + (lo >= 0 ? noteName(lo) : std::string("none")) + ")"); } } }
+
     // the third A3 is a little sharp: snapped to the key it stays A3; and FOLLOW KEY sets the session's key from what LISTEN hears
     ui.clearPatch(); UiMod* ls = ui.add("listen", 0, 20); ui.set(ls, "follow", 1); eng.key.root.store(0); eng.key.scale.store(0);
     chk(ls->m->def->paramIndex("follow") >= 0, "LISTEN has FOLLOW KEY");

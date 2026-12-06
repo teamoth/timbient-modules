@@ -479,15 +479,54 @@ static Reg rListen(new ModuleDef{"listen", "LISTEN", Cat::Proc, {{"IN", PType::A
 // OCTAVE, LENGTH long, as loud as it was sung (VELOCITY: LOUDNESS) or always the same. A new note on each change of pitch,
 // or after a moment's quiet. The sound itself passes straight through.
 struct PitchNotes : Module {
-  enum { SENS, SNAP, OCT, LEN, MINT, VELK };
+  enum { SENS, SNAP, OCT, LEN, MINT, VELK, MODE, VOICES };
+  // CHORDS and LOUDEST: from its spectrum (a quarter of the rate, 12 kHz; 4096 long, a third of a second; a look every 1024):
+  // the strongest peaks, each scored by its harmonics (so a note's overtones count towards it, not as notes of their own)
+  static constexpr int SN = 4096, SHOP = 1024; FFT sfft{SN}; std::vector<float> sring = std::vector<float>(SN, 0.f), swin, sre, sim, smag; int swp = 0, sSince = 0, q4 = 0; float acc4 = 0;
+  std::vector<int> pendSet, curSet; float setSteady = 0;
   static constexpr int RB = 1024, W = 512, TMIN = 20, TMAX = 480, HOP = 256;   // (at 24 kHz)
   float ring[RB] = {0}, xw[RB] = {0}, d[TMAX + 2] = {0}; int wp = 0, since = 0, half = 0; float acc = 0;
   int pend = -1, cur = -1; float steady = 0, quiet = 1, lastLvl = 0, lastMidi = -1;
   void render(int a, int b) override {
     for (int i = a; i < b; i++) { const float x = 0.5f * (in[0][0][i] + in[0][1][i]); out[0][0][i] = in[0][0][i]; out[0][1][i] = in[0][1][i];   // it passes the sound straight through
+      if (e[MODE] > 0.5f) { acc4 += x; if (++q4 < 4) continue; q4 = 0; sring[swp] = acc4 * 0.25f; acc4 = 0; swp = (swp + 1) % SN; if (++sSince >= SHOP) { sSince = 0; eng->pos = i; lookSpectrum(); } continue; }   // CHORDS, LOUDEST
       acc += x; if (++half < 2) continue; half = 0; ring[wp] = acc * 0.5f; acc = 0; wp = (wp + 1) % RB;
       if (++since >= HOP) { since = 0; eng->pos = i; look(); } }
     disp[0].store(lastMidi); disp[1].store(lastLvl); disp[2].store((float)cur);
+  }
+  void lookSpectrum() {
+    const float r4 = sr * 0.25f, dt = SHOP / r4;
+    if (swin.empty()) { swin.resize(SN); sre.resize(SN); sim.resize(SN); smag.resize(SN / 2); for (int j = 0; j < SN; j++) swin[j] = 0.5f - 0.5f * std::cos(TAU * j / SN); }
+    float ms = 0; for (int j = 0; j < SN; j++) { const float v = sring[(swp + j) % SN]; sre[j] = v * swin[j]; sim[j] = 0; ms += v * v; }
+    const float rms = std::sqrt(ms / SN); lastLvl = rms; const float thr = std::pow(10.f, (-52.f + (1 - e[SENS]) * 36.f) / 20.f);
+    std::vector<int> want;
+    if (rms > thr) {
+      sfft.run(sre.data(), sim.data(), false); for (int k = 0; k < SN / 2; k++) smag[k] = std::sqrt(sre[k] * sre[k] + sim[k] * sim[k]);
+      const float bin = r4 / SN; const int k0 = (int)(60 / bin), k1 = std::min(SN / 2 - 2, (int)(2100 / bin));   // 60 Hz to 2.1 kHz
+      float top = 0; for (int k = k0; k <= k1; k++) top = std::max(top, smag[k]);
+      struct Pk { float f, m, sal; }; std::vector<Pk> pk;
+      for (int k = k0; k <= k1; k++) if (smag[k] > top * 0.08f && smag[k] >= smag[k - 1] && smag[k] > smag[k + 1]) {
+        const float a0 = smag[k - 1], b0 = smag[k], c0 = smag[k + 1], den = a0 - 2 * b0 + c0, off = std::fabs(den) > 1e-9f ? 0.5f * (a0 - c0) / den : 0.f; pk.push_back({(k + off) * bin, b0, 0}); }
+      auto magAt = [&](float f) { const int k = (int)std::lround(f / bin); if (k < 1 || k >= SN / 2 - 1) return 0.f; return std::max(smag[k], std::max(smag[k - 1], smag[k + 1])); };
+      for (auto& q : pk) { float sl = 0; for (int h = 1; h <= 6; h++) sl += magAt(q.f * h) / h; q.sal = sl; }   // a peak's harmonics count towards it
+      const int voices = e[MODE] > 1.5f ? 1 : std::max(1, std::min(4, (int)std::lround(e[VOICES]))); std::vector<float> took; float first = 0;
+      for (int v = 0; v < voices; v++) { int best = -1; for (int i = 0; i < (int)pk.size(); i++) { if (pk[i].sal <= 0) continue; if (best < 0 || pk[i].sal > pk[best].sal) best = i; }
+        if (best < 0 || (v > 0 && pk[best].sal < first * 0.3f)) break; if (v == 0) first = pk[best].sal;
+        const float f0 = pk[best].f; took.push_back(f0);
+        for (auto& q : pk) { const float r = q.f / f0; const float rr = std::round(r); if (rr >= 1 && std::fabs(r - rr) < 0.03f * rr) q.sal = 0; } }   // its harmonics are its own: not notes of their own
+      for (float f : took) { const float midi = 69 + 12 * std::log2(f / 440.f); int nt = (int)std::lround(midi);
+        if (e[SNAP] > 0.5f) { const int rt = eng->key.root.load(std::memory_order_relaxed), sc = std::clamp(eng->key.scale.load(std::memory_order_relaxed), 0, (int)scales().size() - 1); nt = (int)std::lround(midiOf(nearDeg(midi, rt, sc), rt, sc)); }
+        if (std::find(want.begin(), want.end(), nt) == want.end()) want.push_back(nt); }
+      std::sort(want.begin(), want.end()); lastMidi = took.empty() ? -1 : 69 + 12 * std::log2(took[0] / 440.f);
+    } else lastMidi = -1;
+    if (want.empty()) { quiet += dt; if (quiet > 0.15f) { curSet.clear(); pendSet.clear(); cur = -1; } return; }
+    quiet = 0;
+    if (want != pendSet) { pendSet = want; setSteady = 0; return; }
+    setSteady += dt;
+    if (setSteady >= e[MINT] && want != curSet) {   // the notes have held, and they're new: out they go, together
+      curSet = want; cur = want.front(); disp[7].store((float)want.size()); for (size_t i = 0; i < 4; i++) disp[3 + i].store(i < want.size() ? (float)want[i] : -1.f);   // (the notes sent, for the picture and the tests)
+      for (int nt : want) { Event ev; ev.note = std::clamp(nt + 12 * (int)std::lround(e[OCT]), 0, 127); ev.len = e[LEN];
+        ev.vel = e[VELK] > 0.5f ? 0.8f : clampf(0.3f + 0.7f * (20 * std::log10(std::max(1e-6f, rms)) + 40) / 34, 0.2f, 1.f); emit(1, ev); } }
   }
   void look() {
     const float r2 = sr * 0.5f, dt = HOP / r2;
@@ -516,7 +555,8 @@ struct PitchNotes : Module {
   }
 };
 static Reg rPitchNotes(new ModuleDef{"pitchnotes", "PITCH TO NOTES", Cat::Proc, {{"IN", PType::Audio}}, {{"OUT", PType::Audio}, {"NOTES", PType::Trig}},
-  {pct("sens", "SENSITIVITY", 0.6f), OP("snap", "SNAP", {"OFF", "IN KEY"}, 1), stepper(noMod(ST("oct", "OCTAVE", -3, 3, 0))), T("len", "LENGTH", 0.05f, 4, 0.3f), T("mint", "MIN TIME", 0.01f, 0.3f, 0.04f), OP("velk", "VELOCITY", {"LOUDNESS", "FIXED"}, 0)},
+  {pct("sens", "SENSITIVITY", 0.6f), OP("snap", "SNAP", {"OFF", "IN KEY"}, 1), stepper(noMod(ST("oct", "OCTAVE", -3, 3, 0))), T("len", "LENGTH", 0.05f, 4, 0.3f), T("mint", "MIN TIME", 0.01f, 0.3f, 0.04f), OP("velk", "VELOCITY", {"LOUDNESS", "FIXED"}, 0),
+   OP("mode", "MODE", {"SINGLE", "CHORDS", "LOUDEST"}, 0), only(stepper(noMod(ST("voices", "VOICES", 1, 4, 3))), "chords")},
   14, 68, false, [] { return new PitchNotes(); }});
 
 // ---------------- AUDIO IN: sound coming into the computer (a microphone, or an audio interface's inputs) ----------------

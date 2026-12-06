@@ -203,6 +203,7 @@ static bool touchOn = false;   // TOUCH CONTROLS, as the rows see it (set from U
 static bool hiddenRow(const UiMod& u, int j, const std::vector<UiCable>* cables = nullptr) {
   const ModuleDef* d = u.m->def; const ParamDef& q = d->params[j]; const auto P = [&](const char* k) { const int i = d->paramIndex(k); return i >= 0 ? u.m->p[i].load() : 0.f; };
   if (q.only == "file" && P("src") < 0.5f) return true;                 // STRETCH: only for a loaded file
+  if (q.only == "chords" && (P("mode") < 0.5f || P("mode") > 1.5f)) return true;   // PITCH TO NOTES: VOICES is for CHORDS
   if (q.only == "wander" && P("path") < 4.5f) return true;              // KEY JOURNEY: HOME PULL is for WANDER
   if (q.only == "held" && P("src") < 0.5f) return true;                 // GRAIN LOOPER LIVE: nothing held to edit
   if (q.only == "overdub" && P("recmode") < 0.5f) return true;          // SAMPLER: KEEP is for OVERDUB
@@ -532,7 +533,8 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     u.ht += dt; if (u.ht > 0.03f) { u.ht = 0; u.hist[u.hi] = D(0); u.hi = (u.hi + 1) % 48; }
     const int gw = w; for (int k = 0; k < 48; k++) { const float v = u.hist[(u.hi + k) % 48]; if (v < 0) continue;
       const int yy = y + 13 - (int)std::lround(clampf((v - 36) / 48, 0, 1) * 6), xx = x + (int)std::lround(k * (gw - 1) / 47.f); c.rect(xx, yy, 1, 1, 11); }
-    const int cn = (int)D(2); const std::string nt = cn >= 0 ? "NOTE " + noteName(cn) : "NO NOTE"; c.text(nt, x + w - 1 - Canvas::tw(nt), y + 1, cn >= 0 ? 4 : 18);
+    const int cn = (int)D(2); const int mk = m->def->paramIndex("mode"); std::string nt = cn >= 0 ? "NOTE " + noteName(cn) : "NO NOTE";
+    if (mk >= 0 && m->p[mk].load() > 0.5f && m->p[mk].load() < 1.5f && D(7) > 0.5f) { nt.clear(); for (int i = 0; i < (int)D(7) && i < 4; i++) nt += (i ? " " : "") + noteName((int)D(3 + i)); }   // CHORDS: the notes it sent c.text(nt, x + w - 1 - Canvas::tw(nt), y + 1, cn >= 0 ? 4 : 18);
   } else if (ty == "listen") {   // what key and scale it hears, how sure it is, the runner-up, and the 12 notes it's hearing
     const int r = (int)D(0), sc = std::max(0, std::min((int)scales().size() - 1, (int)D(1))), r2 = (int)D(3), sc2 = std::max(0, std::min((int)scales().size() - 1, (int)D(4)));
     if (D(2) <= 0 && D(18) < 1e-6f) c.text("LISTENING...", x + 1, y + 1, 18);
