@@ -42,8 +42,32 @@ static inline void flushDenormals() {}
 static std::atomic<unsigned> gDropouts{0}; static std::atomic<bool> gDropArm{false}; static std::atomic<float> gDropRate{48000};
 // the worst since the screen last looked: how long a callback took and how long it had (ms), or how late it came (ms)
 static std::atomic<float> gDropTook{0}, gDropHad{0}, gDropLate{0};
+#ifdef _WIN32
+// Windows: keep the sound thread (and the app) off power saving. On laptops with fast and slow cores (Intel's P and E
+// cores), Windows can slow down, or move to a slow core, work it thinks is background ("EcoQoS"); the sound must never be.
+// (Looked up as it runs, so it does nothing on Windows versions without it.) The sound thread is also marked Pro Audio,
+// for Windows' scheduler for audio work (MMCSS), through miniaudio's wasapi.usage.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+namespace winperf {
+struct PowerThrottle { ULONG Version, ControlMask, StateMask; };   // (PROCESS_ / THREAD_POWER_THROTTLING_STATE)
+inline void noThrottle(bool thread) {
+  HMODULE k = GetModuleHandleW(L"kernel32.dll"); if (!k) return; PowerThrottle st{1, 1 /* EXECUTION_SPEED */, 0 /* off: full speed */};
+  if (thread) { using F = BOOL(WINAPI*)(HANDLE, int, LPVOID, DWORD); if (auto f = (F)(void*)GetProcAddress(k, "SetThreadInformation")) f(GetCurrentThread(), 3 /* ThreadPowerThrottling */, &st, sizeof st); }
+  else { using F = BOOL(WINAPI*)(HANDLE, int, LPVOID, DWORD); if (auto f = (F)(void*)GetProcAddress(k, "SetProcessInformation")) f(GetCurrentProcess(), 4 /* ProcessPowerThrottling */, &st, sizeof st); }
+}
+}
+#endif
 static void audioCallback(ma_device*, void* output, const void*, ma_uint32 frames) {
   flushDenormals();
+#ifdef _WIN32
+  { static thread_local bool done = false; if (!done) { done = true; winperf::noThrottle(true); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL); } }   // (once, on the sound thread)
+#endif
   using clk = std::chrono::steady_clock; static clk::time_point lastStart; static bool had = false; const clk::time_point t0 = clk::now();
   float* out = (float*)output; static float L[4096], R[4096];
   ma_uint32 done = 0;
@@ -92,6 +116,7 @@ struct Sound {
     cfg.playback.format = ma_format_f32; cfg.playback.channels = 2; cfg.sampleRate = rate; cfg.playback.pDeviceID = named ? &id : nullptr;
     cfg.dataCallback = audioCallback; cfg.periodSizeInFrames = (ma_uint32)BUFFERS[bufIdx]; cfg.periods = 3;
     cfg.performanceProfile = bufIdx <= 1 ? ma_performance_profile_low_latency : ma_performance_profile_conservative;
+    cfg.wasapi.usage = ma_wasapi_usage_pro_audio;   // Windows: the sound thread is Pro Audio work (MMCSS)
     if (ma_device_init(gCtxOk ? &gCtx : nullptr, &cfg, &dev) != MA_SUCCESS) return false;
     gDropArm.store(false); gDropRate.store((float)dev.sampleRate);   // (dropouts counted again once it has settled)
     name = named ? want : std::string(dev.playback.name); open = true; if (e.sr != (float)dev.sampleRate) e.setSampleRate((float)dev.sampleRate);   // the engine runs at whatever rate the sound runs at
@@ -165,6 +190,9 @@ static std::vector<std::string> soundIds(const Json& data) {
     if (const Json* sn = p->get("sounds")) if (sn->t == Json::ARR) for (auto& e : sn->a) if (e.t == Json::ARR && !e.a.empty() && e.a[0].t == Json::STR) want(e.a[0].s); }
   return ids; }
 int main(int argc, char** argv) {
+#ifdef _WIN32
+  winperf::noThrottle(false);   // the whole app off power saving (its screen and loading threads too)
+#endif
   // Mac: fullscreen simply covers the screen (not a Space of its own), so the menu bar never drops down over the top bar
   SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0"); SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_MENU_VISIBILITY, "0");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) { std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError()); return 1; }
