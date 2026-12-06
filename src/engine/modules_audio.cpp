@@ -425,7 +425,8 @@ static Reg rBreaks(new ModuleDef{"breaks", "BREAKS", Cat::Voice, {{"CLOCK", PTyp
 // (its "chroma"), lets that build up over TIME seconds, then compares it with every key and scale: a scale scores
 // well when its notes are the ones heard and its other notes aren't, with the key's root and fifth counting a little extra.
 struct Listen : Module {
-  enum { TIME, USE, USET, X2, HALF };
+  enum { TIME, USE, USET, X2, HALF, FOLLOWK };
+  int candR = -1, candS = -1, held = 0;   // FOLLOW: the key it hears, and for how many looks it has stayed the same
   static constexpr int N = 8192, HOP = 4096, EH = 512, EMAX = 2048;   // tempo: the sound's energy each 512 samples, the last 2048 of them (about 20 s)
   FFT fft{N}; std::vector<float> rg, win, re, im; long w = 0; int sinceFrame = 0; float chroma[12] = {0}, level = 0;
   std::vector<float> flux; int eN = 0, eAt = 0, sinceE = 0, sinceT = 0; float eAcc = 0, lastE = -14, bpm = 0, conf = 0, mul = 1;
@@ -455,6 +456,9 @@ struct Listen : Module {
     for (int i = 0; i < 12; i++) chroma[i] += (now[i] / tot - chroma[i]) * k;
     // match against every key and scale
     KeyMatch km = matchKey(chroma); const int br = km.root, bs = km.scale, sr2 = km.root2, ss = km.scale2; const float best = km.conf, second = km.conf2;
+    if (e[FOLLOWK] > 0.5f && best >= 0.55f) {   // FOLLOW: when it has heard the same key for a while (about 2 s), that becomes the session's key and scale
+      if (br == candR && bs == candS) held++; else { candR = br; candS = bs; held = 0; }
+      if (held * HOP >= 2 * sr && (eng->key.root.load(std::memory_order_relaxed) != br || eng->key.scale.load(std::memory_order_relaxed) != bs)) { eng->key.root.store(br, std::memory_order_relaxed); eng->key.scale.store(bs, std::memory_order_relaxed); } }
     disp[0].store((float)br); disp[1].store((float)bs); disp[2].store(clampf(best, 0, 1)); disp[3].store((float)sr2); disp[4].store((float)ss); disp[5].store(clampf(second, 0, 1));
   }
   void render(int a, int b) override {
@@ -467,7 +471,53 @@ struct Listen : Module {
   }
 };
 static Reg rListen(new ModuleDef{"listen", "LISTEN", Cat::Proc, {{"IN", PType::Audio}}, {{"OUT", PType::Audio}},
-  {noMod(T("time", "LISTEN", 1, 60, 8)), ACT("use", "USE THIS KEY"), ACT("usetempo", "USE THIS TEMPO"), ACT("x2", "TEMPO X2"), ACT("half", "TEMPO /2")}, 34, 68, false, [] { return new Listen(); }});
+  {noMod(T("time", "LISTEN", 1, 60, 8)), ACT("use", "USE THIS KEY"), ACT("usetempo", "USE THIS TEMPO"), ACT("x2", "TEMPO X2"), ACT("half", "TEMPO /2"), OP("follow", "FOLLOW KEY", {"OFF", "ON"}, 0)}, 34, 68, false, [] { return new Listen(); }});
+
+// ---------------- PITCH TO NOTES: a single line sung or played in (one note at a time), sent out as notes ----------------
+// It hears the pitch of what comes in (YIN, at half the rate: 50 Hz to 1.2 kHz) about every 10 ms. A note goes out when a
+// pitch has held steady (MIN TIME) while it's loud enough (SENSITIVITY): snapped to the session's key (SNAP), moved by
+// OCTAVE, LENGTH long, as loud as it was sung (VELOCITY: LOUDNESS) or always the same. A new note on each change of pitch,
+// or after a moment's quiet. The sound itself passes straight through.
+struct PitchNotes : Module {
+  enum { SENS, SNAP, OCT, LEN, MINT, VELK };
+  static constexpr int RB = 1024, W = 512, TMIN = 20, TMAX = 480, HOP = 256;   // (at 24 kHz)
+  float ring[RB] = {0}, xw[RB] = {0}, d[TMAX + 2] = {0}; int wp = 0, since = 0, half = 0; float acc = 0;
+  int pend = -1, cur = -1; float steady = 0, quiet = 1, lastLvl = 0, lastMidi = -1;
+  void render(int a, int b) override {
+    for (int i = a; i < b; i++) { const float x = 0.5f * (in[0][0][i] + in[0][1][i]); out[0][0][i] = in[0][0][i]; out[0][1][i] = in[0][1][i];   // it passes the sound straight through
+      acc += x; if (++half < 2) continue; half = 0; ring[wp] = acc * 0.5f; acc = 0; wp = (wp + 1) % RB;
+      if (++since >= HOP) { since = 0; eng->pos = i; look(); } }
+    disp[0].store(lastMidi); disp[1].store(lastLvl); disp[2].store((float)cur);
+  }
+  void look() {
+    const float r2 = sr * 0.5f, dt = HOP / r2;
+    for (int j = 0; j < RB; j++) xw[j] = ring[(wp + j) % RB];   // the last 1024 (oldest first)
+    const float* x = xw + (RB - W - TMAX);   // its window: W samples, with TMAX after them
+    float ms = 0; for (int j = 0; j < W; j++) ms += x[j] * x[j]; const float rms = std::sqrt(ms / W); lastLvl = rms;
+    const float thr = std::pow(10.f, (-52.f + (1 - e[SENS]) * 36.f) / 20.f);   // SENSITIVITY: from about -16 dB (least) to -52 dB (most)
+    float midi = -1;
+    if (rms > thr) {
+      d[0] = 1; float run = 0; int tau = -1;
+      for (int t = 1; t <= TMAX; t++) { float s2 = 0; for (int j = 0; j < W; j++) { const float df = x[j] - x[j + t]; s2 += df * df; } run += s2; d[t] = run > 0 ? s2 * t / run : 1; }
+      for (int t = TMIN; t < TMAX; t++) if (d[t] < 0.15f) { while (t + 1 < TMAX && d[t + 1] < d[t]) t++; tau = t; break; }   // the first dip below 0.15: its period
+      if (tau > 0) { const float a0 = d[tau - 1], b0 = d[tau], c0 = d[tau + 1], den = a0 - 2 * b0 + c0; const float ft = tau + (std::fabs(den) > 1e-9f ? 0.5f * (a0 - c0) / den : 0.f);
+        midi = 69 + 12 * std::log2((r2 / ft) / 440.f); }
+    }
+    lastMidi = midi;
+    if (midi < 0) { quiet += dt; if (quiet > 0.08f) { cur = -1; pend = -1; steady = 0; } return; }
+    quiet = 0;
+    int nt = (int)std::lround(midi);
+    if (e[SNAP] > 0.5f) { const int rt = eng->key.root.load(std::memory_order_relaxed), sc = std::clamp(eng->key.scale.load(std::memory_order_relaxed), 0, (int)scales().size() - 1); nt = (int)std::lround(midiOf(nearDeg(midi, rt, sc), rt, sc)); }
+    if (nt != pend) { pend = nt; steady = 0; return; }
+    steady += dt;
+    if (steady >= e[MINT] && nt != cur) {   // held long enough, and a new note: out it goes
+      cur = nt; Event ev; ev.note = std::clamp(nt + 12 * (int)std::lround(e[OCT]), 0, 127); ev.len = e[LEN];
+      ev.vel = e[VELK] > 0.5f ? 0.8f : clampf(0.3f + 0.7f * (20 * std::log10(std::max(1e-6f, rms)) + 40) / 34, 0.2f, 1.f); emit(1, ev); }
+  }
+};
+static Reg rPitchNotes(new ModuleDef{"pitchnotes", "PITCH TO NOTES", Cat::Proc, {{"IN", PType::Audio}}, {{"OUT", PType::Audio}, {"NOTES", PType::Trig}},
+  {pct("sens", "SENSITIVITY", 0.6f), OP("snap", "SNAP", {"OFF", "IN KEY"}, 1), stepper(noMod(ST("oct", "OCTAVE", -3, 3, 0))), T("len", "LENGTH", 0.05f, 4, 0.3f), T("mint", "MIN TIME", 0.01f, 0.3f, 0.04f), OP("velk", "VELOCITY", {"LOUDNESS", "FIXED"}, 0)},
+  14, 68, false, [] { return new PitchNotes(); }});
 
 // ---------------- AUDIO IN: sound coming into the computer (a microphone, or an audio interface's inputs) ----------------
 // DEVICE picks where it comes from (for the whole app: one input device at a time, so it stays in time); INPUT picks

@@ -62,7 +62,7 @@ static int typeCol(PType t) { return t == PType::Audio ? 43 : t == PType::Trig ?
 static const std::vector<std::pair<std::string, std::vector<std::string>>> MENU = {
   {"RHYTHM", {"clock", "tracker", "sixteen", "keys", "clump", "bursts", "orbits", "hops", "walker", "tombola", "tools", "nloop", "journey", "midi", "midiout", "qwerty"}},
   {"VOICES", {"tone", "pluck", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "noinput", "audioin"}},
-  {"PROCESS", {"amp", "vca", "filter", "phaser", "echo", "reverb", "pitchshift", "stretch", "resonator", "ducker", "looper", "tape", "comp", "limit", "master", "mixer", "xfade", "level", "listen", "spectrum"}},
+  {"PROCESS", {"amp", "vca", "filter", "phaser", "echo", "reverb", "pitchshift", "stretch", "resonator", "ducker", "looper", "tape", "comp", "limit", "master", "mixer", "xfade", "level", "listen", "pitchnotes", "spectrum"}},
   {"MOD", {"lfo", "env", "rand", "follow"}},
   {"MISC", {"notes"}}};
 
@@ -528,6 +528,11 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     else { const int hx = X(D(0)); for (int j = 0; j < H; j++) c.px(hx, y + j, st == 2 ? 14 : 9);
       for (int e2 = 0; e2 < 2; e2++) { const int lx = std::min(x + w - 2, X(e2 ? S + L : S)), col = drag.kind == D_NLOOP && drag.m == &u && drag.dir == e2 ? 4 : 12;   // the start and end lines: drag them
         for (int j = 0; j < H; j += 2) c.px(lx, y + j, col); c.rect(lx - 1, y, 3, 3, col); c.rect(lx - 1, y + H - 3, 3, 3, col); } }
+  } else if (ty == "pitchnotes") {   // the pitch it hears over the last moments (C2 at the foot to C6 at the top), and the note it last sent
+    u.ht += dt; if (u.ht > 0.03f) { u.ht = 0; u.hist[u.hi] = D(0); u.hi = (u.hi + 1) % 48; }
+    const int gw = w; for (int k = 0; k < 48; k++) { const float v = u.hist[(u.hi + k) % 48]; if (v < 0) continue;
+      const int yy = y + 13 - (int)std::lround(clampf((v - 36) / 48, 0, 1) * 6), xx = x + (int)std::lround(k * (gw - 1) / 47.f); c.rect(xx, yy, 1, 1, 11); }
+    const int cn = (int)D(2); const std::string nt = cn >= 0 ? "NOTE " + noteName(cn) : "NO NOTE"; c.text(nt, x + w - 1 - Canvas::tw(nt), y + 1, cn >= 0 ? 4 : 18);
   } else if (ty == "listen") {   // what key and scale it hears, how sure it is, the runner-up, and the 12 notes it's hearing
     const int r = (int)D(0), sc = std::max(0, std::min((int)scales().size() - 1, (int)D(1))), r2 = (int)D(3), sc2 = std::max(0, std::min((int)scales().size() - 1, (int)D(4)));
     if (D(2) <= 0 && D(18) < 1e-6f) c.text("LISTENING...", x + 1, y + 1, 18);
