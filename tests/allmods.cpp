@@ -319,7 +319,7 @@ int main(int argc, char** argv) {
     ui.clearPatch(); UiMod* sm = ui.add("sample", 0, 20); UiMod* pn = ui.add("pitchnotes", 200, 20); UiMod* out = ui.add("out", 400, 20); ui.connect(sm, "OUT", pn, "IN"); ui.connect(pn, "OUT", out, "IN");
     AudioBuf* b = new AudioBuf(); b->sr = 48000; b->d.assign(48000 * 2, 0.f); double ph = 0;
     for (int i = 0; i < 96000; i++) { const double t = i / 48000.0; const double f = t < 0.5 ? 220 : t < 1.0 ? 329.63 : t < 1.3 ? 0 : 220.0 * 1.012; if (f > 0) { ph += f / 48000; b->d[i] = (float)(0.3 * std::sin(TAU * ph) + 0.15 * std::sin(2 * TAU * ph) + 0.08 * std::sin(3 * TAU * ph)); } }
-    eng.setBuffer(sm->m->id, b, 0); ui.set(sm, "mode", 0); ui.set(sm, "len", 1); ui.set(sm, "fade", 0.001f); ui.set(pn, "snap", 0);
+    eng.setBuffer(sm->m->id, b, 0); ui.set(sm, "mode", 0); ui.set(sm, "len", 1); ui.set(sm, "fade", 0.001f); ui.set(pn, "snap", 0); ui.set(pn, "mode", 0);
     Event ev; ev.note = 60; ev.vel = 1; ev.len = 3; eng.trigger(sm->m->id, 0, ev);
     std::vector<int> seen; for (int k = 0; k < 2000 / 16; k++) { run(eng, 0.016f); const int c = (int)pn->m->disp[2].load(); if (c >= 0 && (seen.empty() || seen.back() != c)) seen.push_back(c); }
     std::string sq; for (int n : seen) sq += noteName(n) + " ";

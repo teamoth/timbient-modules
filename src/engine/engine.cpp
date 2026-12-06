@@ -28,7 +28,8 @@ float midiOf(int i, int root, int scale) {
   return 36.f + root + 12.f * o + sc[d];
 }
 
-KeyMatch matchKey(const float chroma[12]) {
+KeyMatch matchKey(const float chroma[12], const float* bass) {
+  float bmx = 0; if (bass) for (int i = 0; i < 12; i++) bmx = std::max(bmx, bass[i]);
   KeyMatch k; float mean = 0; for (int i = 0; i < 12; i++) mean += chroma[i]; mean /= 12; float cv = 0; for (int i = 0; i < 12; i++) cv += (chroma[i] - mean) * (chroma[i] - mean);
   float best = -2, second = -2; int br = 0, bs = 0, sr2 = 0, ss = 0;
   if (cv > 1e-9f) for (int sc = 0; sc < (int)scales().size(); sc++) { const auto& st = scales()[sc].steps; if (st.size() >= 12) continue;
@@ -36,7 +37,7 @@ KeyMatch matchKey(const float chroma[12]) {
       float tm = 0; for (float x : t) tm += x; tm /= 12; float num = 0, tv = 0; for (int i = 0; i < 12; i++) { num += (chroma[i] - mean) * (t[i] - tm); tv += (t[i] - tm) * (t[i] - tm); }
       static const char* RARE[] = {"IWATO", "KUMOI", "INSEN", "EGYPTIAN", "BLUES", "PELOG", "BYZANTINE", "HUNGARIAN", "PROMETHEUS", "PERSIAN", "ENIGMATIC", "AUGMENTED", "DIMINISHED", "WHOLE TONE", "LOCRIAN"};
       bool rare = false; for (const char* rn : RARE) if (std::string(scales()[sc].name) == rn) rare = true;
-      const float corr = num / std::sqrt(cv * tv) - 0.004f * st.size() - (rare ? 0.03f : 0.f);   // a nudge towards the smaller scale when two explain it equally; and towards the usual scales, when the notes don't clearly ask for an unusual one
+      const float corr = num / std::sqrt(cv * tv) - 0.004f * st.size() - (rare ? 0.03f : 0.f) + (bmx > 0.05f ? 0.05f * bass[r] / bmx : 0.f);   // a nudge towards the smaller scale when two explain it equally; and towards the usual scales, when the notes don't clearly ask for an unusual one; and towards the bass note as home
       if (corr > best) { if (!(r == br && sc == bs)) { second = best; sr2 = br; ss = bs; } best = corr; br = r; bs = sc; }
       else if (corr > second && !(r == br && sc == bs)) { second = corr; sr2 = r; ss = sc; } } }
   k.root = br; k.scale = bs; k.root2 = sr2; k.scale2 = ss; k.conf = std::max(0.f, std::min(1.f, best)); k.conf2 = std::max(0.f, std::min(1.f, second)); return k;

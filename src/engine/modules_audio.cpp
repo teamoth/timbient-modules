@@ -428,7 +428,7 @@ struct Listen : Module {
   enum { TIME, USE, USET, X2, HALF, FOLLOWK };
   int candR = -1, candS = -1, held = 0;   // FOLLOW: the key it hears, and for how many looks it has stayed the same
   static constexpr int N = 8192, HOP = 4096, EH = 512, EMAX = 2048;   // tempo: the sound's energy each 512 samples, the last 2048 of them (about 20 s)
-  FFT fft{N}; std::vector<float> rg, win, re, im; long w = 0; int sinceFrame = 0; float chroma[12] = {0}, level = 0;
+  FFT fft{N}; std::vector<float> rg, win, re, im; long w = 0; int sinceFrame = 0; float chroma[12] = {0}, bass[12] = {0}, level = 0;
   std::vector<float> flux; int eN = 0, eAt = 0, sinceE = 0, sinceT = 0; float eAcc = 0, lastE = -14, bpm = 0, conf = 0, mul = 1;
   void prepare() override { rg.assign(N, 0.f); win.resize(N); for (int i = 0; i < N; i++) win[i] = 0.5f - 0.5f * std::cos(TAU * i / N); re.assign(N, 0); im.assign(N, 0); flux.assign(EMAX, 0.f); }
   void action(const std::string& k) override { if (k == "x2") mul = std::min(4.f, mul * 2); else if (k == "half") mul = std::max(0.25f, mul / 2); }
@@ -446,7 +446,7 @@ struct Listen : Module {
   void frame() {
     for (int i = 0; i < N; i++) { re[i] = rg[(size_t)((w + i) % N)] * win[i]; im[i] = 0; }
     fft.run(re.data(), im.data(), false);
-    float now[12] = {0}, tot = 0;
+    float now[12] = {0}, tot = 0; int lowPc = -1;
     // its notes: only the spectrum's peaks (a bell's in-between partials, reverb's wash and noise spread across every bin
     // and blurred the picture), each at its own frequency, with its harmonics counting towards it
     const int k0 = std::max(2, (int)(55 * N / sr)), k1 = std::min(N / 2 - 2, (int)(4000 * N / sr)); float top = 0;
@@ -455,14 +455,16 @@ struct Listen : Module {
       const float a0 = im[k - 1], c0 = im[k + 1], den = a0 - 2 * m0 + c0, off = std::fabs(den) > 1e-9f ? 0.5f * (a0 - c0) / den : 0.f;
       const float f = (k + off) * sr / N, midi = 69 + 12 * std::log2(f / 440); const float cents = std::fabs(midi - std::round(midi));
       if (cents > 0.35f) continue;   // well between two notes: an out-of-tune partial, not a note
-      const int pc = (((int)std::lround(midi)) % 12 + 12) % 12; now[pc] += m0; tot += m0; }
+      const int pc = (((int)std::lround(midi)) % 12 + 12) % 12; now[pc] += m0; tot += m0;
+      if (lowPc < 0 && f < 260 && m0 >= top * 0.25f) lowPc = pc; }   // the lowest strong note below middle C: the bass
     const float rms = tot / N; level += (rms - level) * 0.3f;
     if (tot < 1e-3f) return;   // silence: keep what it heard before
     const float k = 1 - std::exp(-(HOP / sr) / std::max(0.5f, e[TIME]));
     for (int i = 0; i < 12; i++) chroma[i] += (now[i] / tot - chroma[i]) * k;
+    for (int i = 0; i < 12; i++) bass[i] += ((i == lowPc ? 1.f : 0.f) - bass[i]) * k;
     // match against every key and scale
     { int heard = 0; for (float c : chroma) if (c > 0.06f) heard++; if (heard < 4) return; }   // two or three notes can't say which scale: keep what it last thought
-    KeyMatch km = matchKey(chroma); const int br = km.root, bs = km.scale, sr2 = km.root2, ss = km.scale2; const float best = km.conf, second = km.conf2;
+    KeyMatch km = matchKey(chroma, bass); const int br = km.root, bs = km.scale, sr2 = km.root2, ss = km.scale2; const float best = km.conf, second = km.conf2;
     if (e[FOLLOWK] > 0.5f && best >= 0.55f) {   // FOLLOW: when it has heard the same key for a while (about 2 s), that becomes the session's key and scale
       if (br == candR && bs == candS) held++; else { candR = br; candS = bs; held = 0; }
       if (held * HOP >= 2 * sr && (eng->key.root.load(std::memory_order_relaxed) != br || eng->key.scale.load(std::memory_order_relaxed) != bs)) { eng->key.root.store(br, std::memory_order_relaxed); eng->key.scale.store(bs, std::memory_order_relaxed); } }
@@ -563,7 +565,7 @@ struct PitchNotes : Module {
 };
 static Reg rPitchNotes(new ModuleDef{"pitchnotes", "PITCH TO NOTES", Cat::Proc, {{"IN", PType::Audio}}, {{"OUT", PType::Audio}, {"NOTES", PType::Trig}},
   {pct("sens", "SENSITIVITY", 0.6f), OP("snap", "SNAP", {"OFF", "IN KEY"}, 1), stepper(noMod(ST("oct", "OCTAVE", -3, 3, 0))), T("len", "LENGTH", 0.05f, 4, 0.3f), T("mint", "MIN TIME", 0.01f, 0.3f, 0.04f), OP("velk", "VELOCITY", {"LOUDNESS", "FIXED"}, 0),
-   OP("mode", "MODE", {"SINGLE", "CHORDS", "LOUDEST"}, 0), only(stepper(noMod(ST("voices", "VOICES", 1, 4, 3))), "chords")},
+   OP("mode", "MODE", {"SINGLE", "CHORDS", "LOUDEST"}, 1), only(stepper(noMod(ST("voices", "VOICES", 1, 4, 3))), "chords")},
   14, 68, false, [] { return new PitchNotes(); }});
 
 // ---------------- AUDIO IN: sound coming into the computer (a microphone, or an audio interface's inputs) ----------------

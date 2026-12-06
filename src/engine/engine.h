@@ -266,7 +266,7 @@ inline int breakBeats(double secs) {   // BREAKS: a loop this long, how many bea
 float midiOf(int degree, int root, int scale);
 // which key and scale best explain how much of each of the 12 notes there is (LISTEN, and the sound browser)
 struct KeyMatch { int root = 0, scale = 0, root2 = 0, scale2 = 0; float conf = 0, conf2 = 0; };
-KeyMatch matchKey(const float chroma[12]);
+KeyMatch matchKey(const float chroma[12], const float* bass = nullptr);   // bass: how often each note was the lowest strong one (a hint at the home note), or none
 inline int degOf(int oct, int step, int scale) { return (oct - 2) * (int)scales()[scale].steps.size() + step; }
 // a note moved up to n steps of the scale either way (r: any random number). Always within n steps of the note's own place in
 // the scale, and always a playable note (0..127): if a move would go past either end it goes the other way instead
