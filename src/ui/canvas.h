@@ -18,7 +18,7 @@ struct Canvas {
   int W = 0, H = 0;
   std::vector<uint8_t> buf;                 // palette index per pixel
   std::vector<uint32_t> rgba;               // final colours, for the window
-  uint32_t pal[128] = {0};      // 0-48 the web version's colours, 64+ swatches for the theme menu
+  uint32_t pal[256] = {0};      // 0-48 the web version's colours, 64+ swatches for the theme menu, 128+ the stage window's video
   const uint8_t* ink = nullptr;             // while a module draws, some colours are swapped for theme-aware ones
   uint8_t inkMap[128];
   char glyph[128][16] = {};

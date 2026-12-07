@@ -32,9 +32,9 @@ static FILE* openRead(const std::string& p) {   // (on Windows, a name with acce
 VideoPlayer::VideoPlayer(const std::string& p) : path(p) { th = std::thread([this] { run(); }); }
 VideoPlayer::~VideoPlayer() { stop = true; if (th.joinable()) th.join(); }
 
-bool VideoPlayer::latest(std::vector<uint8_t>& luma, int& w, int& h, unsigned& seq) {
-  std::lock_guard<std::mutex> l(mx); if (!bseq) return false;
-  if (seq != bseq) { luma = buf; w = bw; h = bh; seq = bseq; } return true;
+bool VideoPlayer::latest(VideoFrame& f) {
+  std::lock_guard<std::mutex> l(mx); if (!cur.seq) return false;
+  if (f.seq != cur.seq) f = cur; return true;
 }
 
 void VideoPlayer::run() {
@@ -49,9 +49,11 @@ void VideoPlayer::run() {
     if (owed > 0.5) owed = per;   // far behind (a slow moment, or a big jump in SPEED): just the next frame, not a rush to catch up
     plm_frame_t* fr = nullptr;
     while (owed >= per && !stop) { owed -= per; plm_frame_t* g = plm_decode_video(plm); if (g) fr = g; else { plm_rewind(plm); if (++misses > 4) break; } }
-    if (fr) { misses = 0; const int w = (int)fr->width, h = (int)fr->height, st = (int)fr->y.width;
-      std::lock_guard<std::mutex> l(mx); buf.resize((size_t)w * h); for (int y = 0; y < h; y++) std::memcpy(&buf[(size_t)y * w], fr->y.data + (size_t)y * st, (size_t)w);
-      bw = w; bh = h; bseq++; }
+    if (fr) { misses = 0; const int w = (int)fr->width, h = (int)fr->height, st = (int)fr->y.width, cw = (w + 1) / 2, ch = (h + 1) / 2, cst = (int)fr->cb.width;
+      std::lock_guard<std::mutex> l(mx); cur.y.resize((size_t)w * h); cur.cb.resize((size_t)cw * ch); cur.cr.resize((size_t)cw * ch);
+      for (int y = 0; y < h; y++) std::memcpy(&cur.y[(size_t)y * w], fr->y.data + (size_t)y * st, (size_t)w);
+      for (int y = 0; y < ch; y++) { std::memcpy(&cur.cb[(size_t)y * cw], fr->cb.data + (size_t)y * cst, (size_t)cw); std::memcpy(&cur.cr[(size_t)y * cw], fr->cr.data + (size_t)y * cst, (size_t)cw); }
+      cur.w = w; cur.h = h; cur.cw = cw; cur.ch = ch; cur.seq++; }
     else if (misses > 4) { bad = true; break; }
     const double wait = speed.load() > 0.001f ? std::min(0.02, (per - owed) / std::max(0.05f, speed.load())) : 0.02;
     std::this_thread::sleep_for(std::chrono::duration<double>(std::max(0.002, wait)));
@@ -70,31 +72,76 @@ std::vector<std::string> listVideos(const std::string& dir) {
 }
 
 static const int B4[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-static float lumOf(uint32_t c) { return (0.3f * (c & 255) + 0.59f * ((c >> 8) & 255) + 0.11f * ((c >> 16) & 255)) / 255.f; }
+struct RGB { float r, g, b; };
+static RGB unpack(uint32_t c) { return {(c & 255) / 255.f, ((c >> 8) & 255) / 255.f, ((c >> 16) & 255) / 255.f}; }
+static uint32_t pack(RGB c) { auto q = [](float v) { return (uint32_t)std::lround(std::max(0.f, std::min(1.f, v)) * 255); }; return 0xff000000u | q(c.r) | (q(c.g) << 8) | (q(c.b) << 16); }
+static float lumOf(RGB c) { return 0.3f * c.r + 0.59f * c.g + 0.11f * c.b; }
+static float lumOf(uint32_t c) { return lumOf(unpack(c)); }
+// HUE and SATURATION: round the colour wheel, and towards grey or away from it (keeping how light it is)
+static RGB turn(RGB c, float hue, float sat) {
+  if (std::fabs(hue) > 1e-4f) { const float a = hue * 6.2831853f, cs = std::cos(a), sn = std::sin(a);
+    // round the grey axis (Rodrigues, about (1,1,1)/sqrt 3)
+    const float k = (1 - cs) / 3, q = sn / std::sqrt(3.f);
+    const RGB o = c; c.r = o.r * (cs + k) + o.g * (k - q) + o.b * (k + q); c.g = o.r * (k + q) + o.g * (cs + k) + o.b * (k - q); c.b = o.r * (k - q) + o.g * (k + q) + o.b * (cs + k); }
+  if (std::fabs(sat - 1) > 1e-4f) { const float L = lumOf(c); c.r = L + (c.r - L) * sat; c.g = L + (c.g - L) * sat; c.b = L + (c.b - L) * sat; }
+  return c;
+}
+static float tone(float v, const StageLook& lk) { return (v - 0.5f) * lk.contrast + 0.5f + lk.bright * 0.5f; }   // BRIGHTNESS and CONTRAST
 
-void stageBackground(const uint8_t* luma, int vw, int vh, int px, float fade, const uint32_t pal[128], uint8_t* out, int SW, int SH) {
-  if (!luma || vw <= 0 || vh <= 0 || fade <= 0.001f) { std::memset(out, 25, (size_t)SW * SH); return; }
-  // the theme's shades, darkest first (each colour once): the background, panels, lines, cables, text
-  static const int CAND[] = {26, 25, 30, 27, 49, 3, 29, 31, 17, 7, 9, 28, 4};
-  int ramp[16]; float L[16]; int n = 0;
-  for (int c : CAND) { bool dup = false; for (int k = 0; k < n; k++) if ((pal[ramp[k]] & 0xffffff) == (pal[c] & 0xffffff)) dup = true; if (!dup) { ramp[n] = c; L[n] = lumOf(pal[c]); n++; } }
-  for (int i = 1; i < n; i++) for (int j = i; j > 0 && L[j] < L[j - 1]; j--) { std::swap(L[j], L[j - 1]); std::swap(ramp[j], ramp[j - 1]); }
-  if (n < 2) { std::memset(out, 25, (size_t)SW * SH); return; }
-  const float bgL = lumOf(pal[25]);
-  px = std::max(1, px); const int cw = (SW + px - 1) / px, ch = (SH + px - 1) / px;
+void stageBackground(const VideoFrame* f, int px, float fade, const StageLook& lk, uint32_t* pal, int slot, uint8_t* out, int SW, int SH) {
+  if (!f || f->w <= 0 || f->h <= 0 || f->y.empty() || fade <= 0.001f) { std::memset(out, 25, (size_t)SW * SH); return; }
+  uint32_t cols[64]; int nc = 0;   // the colours it draws in (into pal[slot ..])
+  int ramp[16]; float L[16]; int n = 0;   // THEME and TINT: shades, darkest first (cols[k])
+  if (lk.mode == 2) {   // OWN: 4 levels of each of red, green and blue
+    for (int r = 0; r < 4; r++) for (int g = 0; g < 4; g++) for (int b = 0; b < 4; b++) cols[nc++] = pack({r / 3.f, g / 3.f, b / 3.f});
+  } else {
+    if (lk.mode == 1) {   // TINT: from near black to near white, in the one colour
+      const RGB base = turn({1, 0.25f, 0.25f}, lk.hue, 1);   // (a red turned to HUE)
+      for (int k = 0; k < 9; k++) { const float t = k / 8.f; RGB c;
+        if (t < 0.5f) { const float a = 0.06f + t * 2 * 0.94f; c = {base.r * a, base.g * a, base.b * a}; } else { const float a = (t - 0.5f) * 2 * 0.85f; c = {base.r + (1 - base.r) * a, base.g + (1 - base.g) * a, base.b + (1 - base.b) * a}; }
+        c = turn(c, 0, lk.sat); cols[nc] = pack(c); ramp[n] = nc; L[n] = lumOf(cols[nc]); nc++; n++; }
+    } else {   // THEME: its shades (each colour once), turned by HUE and SATURATION
+      static const int CAND[] = {26, 25, 30, 27, 49, 3, 29, 31, 17, 7, 9, 28, 4};
+      for (int c : CAND) { bool dup = false; for (int k = 0; k < nc; k++) if ((cols[k] & 0xffffff) == (pack(turn(unpack(pal[c]), lk.hue, lk.sat)) & 0xffffff)) dup = true;
+        if (!dup) { cols[nc] = pack(turn(unpack(pal[c]), lk.hue, lk.sat)); ramp[n] = nc; L[n] = lumOf(cols[nc]); nc++; n++; } }
+    }
+    for (int i = 1; i < n; i++) for (int j = i; j > 0 && L[j] < L[j - 1]; j--) { std::swap(L[j], L[j - 1]); std::swap(ramp[j], ramp[j - 1]); }
+    if (n < 2) { std::memset(out, 25, (size_t)SW * SH); return; }
+  }
+  // where each colour goes: its own slot, or (on the module) the nearest of the theme's
+  uint8_t idx[64];
+  for (int k = 0; k < nc; k++) {
+    if (slot >= 0) { pal[slot + k] = cols[k]; idx[k] = (uint8_t)(slot + k); continue; }
+    const RGB c = unpack(cols[k]); float best = 1e9f; int bi = 25;
+    for (int i = 0; i <= 48; i++) { const RGB p = unpack(pal[i]); const float d = (p.r - c.r) * (p.r - c.r) * 3 + (p.g - c.g) * (p.g - c.g) * 4 + (p.b - c.b) * (p.b - c.b) * 2; if (d < best) { best = d; bi = i; } }
+    idx[k] = (uint8_t)bi; }
+  const float bgL = lumOf(pal[25]); const RGB bg = unpack(pal[25]);
+  px = std::max(1, px); const int cw = (SW + px - 1) / px, ch = (SH + px - 1) / px, vw = f->w, vh = f->h;
   const float s = std::max((float)cw / vw, (float)ch / vh);   // the clip covers the window (its edges cut off as needed)
-  const int k = std::max(1, std::min(4, (int)std::ceil(1 / s)));   // how many samples across each cell
+  const int ks = std::max(1, std::min(4, (int)std::ceil(1 / s)));   // how many samples across each cell
+  const bool colour = lk.mode == 2 && f->cw > 0 && (int)f->cb.size() == f->cw * f->ch;
   std::vector<uint8_t> cell((size_t)cw * ch);
   for (int j = 0; j < ch; j++) for (int i = 0; i < cw; i++) {
-    float acc = 0;
-    for (int b = 0; b < k; b++) for (int a = 0; a < k; a++) {
-      const float vx = ((i + (a + 0.5f) / k) - cw * 0.5f) / s + vw * 0.5f, vy = ((j + (b + 0.5f) / k) - ch * 0.5f) / s + vh * 0.5f;
-      const int xi = std::max(0, std::min(vw - 1, (int)vx)), yi = std::max(0, std::min(vh - 1, (int)vy)); acc += luma[(size_t)yi * vw + xi]; }
-    const float v = std::max(0.f, std::min(1.f, (acc / (k * k) - 16) / 219.f));   // (MPEG's black and white: 16 and 235)
-    const float target = bgL + (L[0] + (L[n - 1] - L[0]) * v - bgL) * fade;
-    int r = 0; while (r < n - 2 && target > L[r + 1]) r++;   // where it falls between two shades
-    const float span = L[r + 1] - L[r], f = span > 1e-6f ? std::max(0.f, std::min(1.f, (target - L[r]) / span)) : 0.f;
-    cell[(size_t)j * cw + i] = (uint8_t)ramp[f * 16 > B4[j & 3][i & 3] + 0.5f ? r + 1 : r]; }
+    float ay = 0, au = 0, av = 0;
+    for (int b = 0; b < ks; b++) for (int a = 0; a < ks; a++) {
+      const float vx = ((i + (a + 0.5f) / ks) - cw * 0.5f) / s + vw * 0.5f, vy = ((j + (b + 0.5f) / ks) - ch * 0.5f) / s + vh * 0.5f;
+      const int xi = std::max(0, std::min(vw - 1, (int)vx)), yi = std::max(0, std::min(vh - 1, (int)vy)); ay += f->y[(size_t)yi * vw + xi];
+      if (colour) { const size_t ci = (size_t)std::min(f->ch - 1, yi / 2) * f->cw + std::min(f->cw - 1, xi / 2); au += f->cb[ci]; av += f->cr[ci]; } }
+    const float t = (B4[j & 3][i & 3] + 0.5f) / 16;   // this cell's place in the dither pattern
+    const float y = std::max(0.f, std::min(1.f, (ay / (ks * ks) - 16) / 219.f));   // (MPEG's black and white: 16 and 235)
+    if (colour) {
+      const float u = (au / (ks * ks) - 128) / 224.f, v = (av / (ks * ks) - 128) / 224.f;
+      RGB c{y + 1.402f * v, y - 0.344f * u - 0.714f * v, y + 1.772f * u};
+      c = turn(c, lk.hue, lk.sat); c = {tone(c.r, lk), tone(c.g, lk), tone(c.b, lk)};
+      c = {bg.r + (c.r - bg.r) * fade, bg.g + (c.g - bg.g) * fade, bg.b + (c.b - bg.b) * fade};
+      auto lv = [&](float x) { return std::max(0, std::min(3, (int)std::floor(std::max(0.f, std::min(1.f, x)) * 3 + t))); };
+      cell[(size_t)j * cw + i] = idx[lv(c.r) * 16 + lv(c.g) * 4 + lv(c.b)];
+    } else {
+      const float v = std::max(0.f, std::min(1.f, tone(y, lk)));
+      const float target = bgL + (L[0] + (L[n - 1] - L[0]) * v - bgL) * fade;
+      int r = 0; while (r < n - 2 && target > L[r + 1]) r++;   // where it falls between two shades
+      const float span = L[r + 1] - L[r], fr = span > 1e-6f ? std::max(0.f, std::min(1.f, (target - L[r]) / span)) : 0.f;
+      cell[(size_t)j * cw + i] = idx[ramp[fr > t ? r + 1 : r]]; } }
   for (int y = 0; y < SH; y++) { const uint8_t* row = &cell[(size_t)(y / px) * cw]; uint8_t* o = out + (size_t)y * SW; for (int x = 0; x < SW; x++) o[x] = row[x / px]; }
 }
 

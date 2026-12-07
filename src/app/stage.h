@@ -10,27 +10,35 @@
 
 namespace tb {
 
-// one clip, playing round and round. Its frames' brightness: latest() copies the newest (seq goes up with each new one)
+// a frame: its brightness (w x h) and colour (cb, cr: cw x ch, half the size)
+struct VideoFrame { std::vector<uint8_t> y, cb, cr; int w = 0, h = 0, cw = 0, ch = 0; unsigned seq = 0; };
+
+// one clip, playing round and round. latest() copies the newest frame (seq goes up with each new one)
 struct VideoPlayer {
   explicit VideoPlayer(const std::string& path);
   ~VideoPlayer();
   std::atomic<float> speed{1};
-  bool latest(std::vector<uint8_t>& luma, int& w, int& h, unsigned& seq);   // false: no picture yet (or the file couldn't be read)
+  bool latest(VideoFrame& f);   // false: no picture yet (or the file couldn't be read)
   bool failed() const { return bad.load(); }
   const std::string path;
  private:
   void run();
   std::atomic<bool> stop{false}, bad{false};
-  std::mutex mx; std::vector<uint8_t> buf; int bw = 0, bh = 0; unsigned bseq = 0;
+  std::mutex mx; VideoFrame cur;
   std::thread th;
 };
 
 // the clips in a folder (.mpg, .mpeg, .m1v), in name order
 std::vector<std::string> listVideos(const std::string& dir);
 
-// the background, palette indices, SW x SH: the clip (luma, vw x vh; none: the plain background) covering it, in cells of
-// px x px, its brightness pulled towards the background's by fade (1: all of it, 0: none), dithered across the theme's shades
-void stageBackground(const uint8_t* luma, int vw, int vh, int px, float fade, const uint32_t pal[128], uint8_t* out, int SW, int SH);
+// how the video's coloured: COLOUR (0 the theme's shades, 1 shades of one HUE, 2 its own colours), HUE (turns, 0-1, round the
+// colour wheel), SATURATION (0 grey, 1 as it was, 2 twice), BRIGHTNESS (-1 to 1) and CONTRAST (0 flat, 1 as it was, 2 twice)
+struct StageLook { int mode = 0; float hue = 0, sat = 1, bright = 0, contrast = 1; };
+
+// the background, palette indices, SW x SH: the clip (none: the plain background) covering it, in cells of px x px, coloured as
+// look says, dithered. Its colours go in pal[slot .. slot + 63]; slot < 0: each is the nearest of the theme's own (pal[0 .. 48])
+// instead (for the small picture on the module). fade: 1 all of it, 0 none (the plain background)
+void stageBackground(const VideoFrame* f, int px, float fade, const StageLook& look, uint32_t* pal, int slot, uint8_t* out, int SW, int SH);
 // two backgrounds dissolved: at, 0 all of a, 1 all of b (a 4 x 4 pattern, pixel by pixel)
 void stageDissolve(const uint8_t* a, const uint8_t* b, float at, uint8_t* out, int SW, int SH);
 

@@ -805,19 +805,20 @@ int main(int argc, char** argv) {
     int nd = 0; SDL_DisplayID* ds = SDL_GetDisplays(&nd); const SDL_DisplayID mine = SDL_GetDisplayForWindow(win);
     if (ds) { for (int i = 0; i < nd; i++) if (ds[i] != mine) { SDL_Rect r; if (SDL_GetDisplayBounds(ds[i], &r)) { SDL_SetWindowPosition(stWin, r.x + 40, r.y + 40); SDL_SetWindowFullscreen(stWin, true); stFull = true; } break; } SDL_free(ds); } };
   // its videos: each clip plays on a thread of its own while a STAGE module (this session's, or the last one's while blending) wants it
-  struct VSlot { std::unique_ptr<VideoPlayer> vp; std::vector<uint8_t> luma; int w = 0, h = 0; unsigned seq = 0; bool used = false; };
+  struct VSlot { std::unique_ptr<VideoPlayer> vp; VideoFrame fr; bool used = false; };
   std::map<std::string, VSlot> vids; std::vector<std::string> clips; float clipsT = 0;
-  struct StageSrc { const uint8_t* luma = nullptr; int w = 0, h = 0, px = 3; float fade = 0; std::string name, note; };
+  struct StageSrc { const VideoFrame* fr = nullptr; int px = 3; float fade = 0; StageLook look; std::string name, note; };
   auto stageSrc = [&](UiMod* u) { StageSrc s; Module* m = u->m; const ModuleDef* d = m->def;
     auto E = [&](const char* k) { const int i = d->paramIndex(k); return i >= 0 ? m->eff[i].load(std::memory_order_relaxed) : 0.f; };
     s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.fade = clampf(E("fade"), 0, 1);
+    s.look.mode = std::max(0, std::min(2, (int)std::lround(E("colour")))); s.look.hue = E("hue"); s.look.sat = clampf(E("sat"), 0, 2); s.look.bright = clampf(E("bright"), -1, 1); s.look.contrast = clampf(E("contrast"), 0, 2);
     const int n = (int)clips.size(); if (!n) { s.note = "NO VIDEOS YET. VIDEO FOLDER OPENS THE FOLDER FOR .MPG CLIPS"; return s; }
     const int ci = d->paramIndex("clip"); const int c0 = (int)std::lround(m->p[ci].load()); if (c0 > n) m->p[ci].store((float)((c0 - 1) % n + 1));   // past the last: round to the first
     const int c = (((int)std::lround(E("clip")) - 1) % n + n) % n; const std::string path = videoDir + clips[(size_t)c];
-    VSlot& v = vids[path]; if (!v.vp) v.vp.reset(new VideoPlayer(path)); v.used = true; v.vp->speed.store(clampf(E("speed"), 0, 2)); v.vp->latest(v.luma, v.w, v.h, v.seq);
+    VSlot& v = vids[path]; if (!v.vp) v.vp.reset(new VideoPlayer(path)); v.used = true; v.vp->speed.store(clampf(E("speed"), 0, 2)); v.vp->latest(v.fr);
     s.name = clips[(size_t)c].substr(0, clips[(size_t)c].find_last_of('.')); for (auto& ch : s.name) ch = (char)std::toupper((unsigned char)ch);
     if (v.vp->failed()) { s.note = "COULD NOT PLAY " + s.name + ". IS IT AN MPEG-1 .MPG? (THE CONVERT SCRIPT MAKES THEM)"; return s; }
-    if (v.w > 0 && v.h > 0 && !v.luma.empty()) { s.luma = v.luma.data(); s.w = v.w; s.h = v.h; } return s; };
+    if (v.fr.w > 0 && v.fr.h > 0 && !v.fr.y.empty()) s.fr = &v.fr; return s; };
   auto findStage = [](const std::vector<std::unique_ptr<UiMod>>& ms) -> UiMod* { for (auto& up : ms) if (up->m->def->type == "stage") return up.get(); return nullptr; };
   letterReport = [&]() -> std::string { char sc[16]; std::snprintf(sc, 16, "%.1fX", scale);
     if (letters == 2) return "THE CLASSIC LETTERS";
@@ -1065,7 +1066,7 @@ int main(int argc, char** argv) {
     StageSrc srcNew, srcOld; UiMod* stNew = findStage(ui.mods); UiMod* stOld = curEng->blending() && blendStash.held ? findStage(blendStash.mods) : nullptr;
     if (stOld) srcOld = stageSrc(stOld); if (stNew) srcNew = stageSrc(stNew);   /* (a clip both use: this session's SPEED) */
     { std::set<int> live; for (UiMod* sm : {stNew}) if (sm) { live.insert(sm->m->id); Ui::StagePrev& sp = ui.stagePrev[sm->m->id]; sp.name = srcNew.name; sp.note = srcNew.note; sp.open = stWin != nullptr;
-        if (srcNew.luma) { sp.w = 64; sp.h = 36; sp.px.resize(64 * 36); stageBackground(srcNew.luma, srcNew.w, srcNew.h, 1, 1.f, canvas.pal, sp.px.data(), 64, 36); } else { sp.w = sp.h = 0; sp.px.clear(); } }
+        if (srcNew.fr) { sp.w = 64; sp.h = 36; sp.px.resize(64 * 36); stageBackground(srcNew.fr, 1, 1.f, srcNew.look, canvas.pal, -1, sp.px.data(), 64, 36); } else { sp.w = sp.h = 0; sp.px.clear(); } }
       for (auto it = ui.stagePrev.begin(); it != ui.stagePrev.end();) if (!live.count(it->first)) it = ui.stagePrev.erase(it); else ++it; }
     for (auto it = vids.begin(); it != vids.end();) if (!it->second.used) it = vids.erase(it); else ++it;
     canvas.beginFrame();
@@ -1084,9 +1085,9 @@ int main(int argc, char** argv) {
         if (stCv.W != SW || stCv.H != SH) stCv.resize(SW, SH);
         std::memcpy(stCv.pal, canvas.pal, sizeof stCv.pal); stCv.fine = canvas.fine; stCv.letterCase = canvas.letterCase;
         const size_t NN = (size_t)SW * SH; bgNew.resize(NN); bgOld.resize(NN); pasted.assign(NN, 0);
-        const bool vid = srcNew.luma || srcOld.luma;
-        stageBackground(srcNew.luma, srcNew.w, srcNew.h, srcNew.px, srcNew.fade, stCv.pal, bgNew.data(), SW, SH);
-        if (stOld && ui.blendAt >= 0) { stageBackground(srcOld.luma, srcOld.w, srcOld.h, srcOld.px, srcOld.fade, stCv.pal, bgOld.data(), SW, SH); stageDissolve(bgOld.data(), bgNew.data(), ui.blendAt, stCv.buf.data(), SW, SH); }
+        const bool vid = srcNew.fr || srcOld.fr;
+        stageBackground(srcNew.fr, srcNew.px, srcNew.fade, srcNew.look, stCv.pal, 128, bgNew.data(), SW, SH);   /* (its colours in 128 on; the last session's in 192 on) */
+        if (stOld && ui.blendAt >= 0) { stageBackground(srcOld.fr, srcOld.px, srcOld.fade, srcOld.look, stCv.pal, 192, bgOld.data(), SW, SH); stageDissolve(bgOld.data(), bgNew.data(), ui.blendAt, stCv.buf.data(), SW, SH); }
         else std::memcpy(stCv.buf.data(), bgNew.data(), NN);
         // the patch on top: every pixel that isn't the background, and the whole of each module (a display's dark parts too)
         const int ox = (SW - snapW) / 2, oy = (SH - snapH) / 2;

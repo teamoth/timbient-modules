@@ -49,6 +49,11 @@ struct Stage : Module {
 static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Trig}}, {},
   {ST("clip", "VIDEO", 1, 64, 1), stepper(ST("pix", "PIXEL SIZE", 1, 12, 3)), pct("fade", "FADE", 0.8f),
    fmt(pr("speed", "SPEED", 0, 2, 1), [](float v) { char b[16]; std::snprintf(b, 16, "X%.2f", v); return std::string(b); }),
-   ACT("open", "STAGE WINDOW"), ACT("next", "NEXT VIDEO"), ACT("folder", "VIDEO FOLDER")}, 46, 68, false, [] { return new Stage(); }});
+   ACT("open", "STAGE WINDOW"), ACT("next", "NEXT VIDEO"), ACT("folder", "VIDEO FOLDER"),
+   OP("colour", "COLOUR", {"THEME", "TINT", "OWN"}, 0),
+   fmt(pr("hue", "HUE", 0, 1, 0), [](float v) { char b[16]; std::snprintf(b, 16, "%.0f", v * 360); return std::string(b); }),
+   fmt(pr("sat", "SATURATION", 0, 2, 1), [](float v) { char b[16]; std::snprintf(b, 16, "%.0f%%", v * 100); return std::string(b); }),
+   fmt(pr("bright", "BRIGHTNESS", -1, 1, 0), [](float v) { char b[16]; std::snprintf(b, 16, "%+.0f", v * 100); return std::string(b); }),
+   fmt(pr("contrast", "CONTRAST", 0, 2, 1), [](float v) { char b[16]; std::snprintf(b, 16, "%.0f%%", v * 100); return std::string(b); })}, 46, 68, false, [] { return new Stage(); }});
 
 }  // namespace tb
