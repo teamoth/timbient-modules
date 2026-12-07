@@ -75,7 +75,9 @@ uint32_t Midi::clockFrom(const std::string& name) const { for (size_t k = 0; k <
 bool Midi::popUi(int& dev, MidiMsg& m) { for (int k = 0; k < inCount && k < Engine::MIDI_INS; k++) if (uiQ[k].pop(m)) { dev = k; return true; } return false; }
 
 // a device's output, from its input's name: the same name, or the same once "MIDIIN2" / "MIDIOUT2" (Windows) and the like are taken away
-static std::string plainName(const std::string& n) { std::string s; for (char ch : n) if (std::isalnum((unsigned char)ch)) s += (char)std::tolower((unsigned char)ch);
+// (on Windows each name ends in its port's number, " 0", " 3", and a device's input and output numbers differ: taken off first)
+static std::string noPortNum(const std::string& n) { size_t e = n.size(); while (e > 0 && std::isdigit((unsigned char)n[e - 1])) e--; return e < n.size() && e > 1 && n[e - 1] == ' ' ? n.substr(0, e - 1) : n; }
+static std::string plainName(const std::string& raw) { const std::string n = noPortNum(raw); std::string s; for (char ch : n) if (std::isalnum((unsigned char)ch)) s += (char)std::tolower((unsigned char)ch);
   for (const char* w : {"midiin", "midiout"}) { size_t p; while ((p = s.find(w)) != std::string::npos) { size_t e = p + std::strlen(w); while (e < s.size() && std::isdigit((unsigned char)s[e])) e++; s.erase(p, e - p); } }
   return s; }
 bool Midi::sendTo(const std::string& inName, const unsigned char* b, int n) {
@@ -83,6 +85,7 @@ bool Midi::sendTo(const std::string& inName, const unsigned char* b, int n) {
   if (slot < 0) {
     if (outCache.empty() || outCacheT < SDL_GetTicks() / 1000.f) { outCache = outputs(); outCacheT = SDL_GetTicks() / 1000.f + 3; }   // (looked up again every few seconds at most)
     std::string match; for (auto& o : outCache) if (o == inName) match = o;
+    if (match.empty()) for (auto& o : outCache) if (noPortNum(o) == noPortNum(inName)) { match = o; break; }
     if (match.empty()) { const std::string pi = plainName(inName); for (auto& o : outCache) { const std::string po = plainName(o); if (!pi.empty() && (po == pi || po.find(pi) != std::string::npos || pi.find(po) != std::string::npos)) { match = o; break; } } }
     if (match.empty()) return false; slot = openOutput(match); if (slot < 0) return false; outFor.push_back({inName, slot}); }
   for (int i = 0; i < n; i += 3) { MidiOutMsg m; m.slot = slot; m.n = std::min(3, n - i); for (int j = 0; j < m.n; j++) m.b[j] = b[i + j]; m.at = 0; uiOutQ.push(m); }
