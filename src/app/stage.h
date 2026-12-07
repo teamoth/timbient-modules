@@ -40,6 +40,7 @@ struct StageLook { int mode = 0; float hue = 0, sat = 1, bright = 0, contrast = 
 // instead (for the small picture on the module). fade: 1 all of it, 0 none (the plain background)
 void stageBackground(const VideoFrame* f, int px, float fade, const StageLook& look, uint32_t* pal, int slot, uint8_t* out, int SW, int SH);
 // two backgrounds dissolved: at, 0 all of a, 1 all of b (a 4 x 4 pattern, pixel by pixel)
+bool stagePick(int x, int y, float at);   // the dissolve's pattern: true where (x, y) has gone over to the new, at at (0-1)
 void stageDissolve(const uint8_t* a, const uint8_t* b, float at, uint8_t* out, int SW, int SH);
 
 }  // namespace tb

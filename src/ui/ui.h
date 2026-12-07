@@ -142,6 +142,8 @@ public:
 
   // each frame
   void draw(Canvas& c, float dt);
+  void drawStashed(Canvas& c, Stash& s, float dt);   // a stashed patch (the last session's, while blending) drawn on its own: just modules and cables, as onPatchDrawn sees them
+  bool patchOnly = false;                             // (draw stops there)
   // input, in canvas pixels
   void pointerDown(float x, float y);
   // a right click (or Ctrl-click): a module's own menu (DUPLICATE)

@@ -789,7 +789,7 @@ int main(int argc, char** argv) {
     if (!verts.empty() && !SDL_RenderGeometry(r, atl, verts.data(), (int)verts.size(), vidx.data(), (int)vidx.size()) && atl) { SDL_DestroyTexture(atl); atl = nullptr; if (mainWin) atlasErr = SDL_GetError(); } };   // it failed: dot by dot from now on
   // ---- the STAGE WINDOW: what the patch looked like before the top bar and menus went on (onPatchDrawn), over the STAGE module's video ----
   SDL_Window* stWin = nullptr; SDL_Renderer* stRen = nullptr; SDL_Texture *stTex = nullptr, *stAtlas = nullptr; int stTexW = 0, stTexH = 0; bool stFull = false;
-  Canvas stCv; std::vector<uint8_t> snapBuf, bgNew, bgOld, pasted; std::vector<uint32_t> snapStamp; std::vector<Canvas::TextRun> snapRuns; int snapW = 0, snapH = 0;
+  Canvas stCv, oldCv; std::vector<uint8_t> snapBuf, bgNew, bgOld, pasted; std::vector<uint32_t> snapStamp; std::vector<Canvas::TextRun> snapRuns; int snapW = 0, snapH = 0;
   ui.onPatchDrawn = [&](Canvas& c) { if (!stWin) return; snapBuf = c.buf; snapStamp = c.stamp; snapRuns = c.runs; snapW = c.W; snapH = c.H; };
   auto stageClose = [&] { if (stTex) SDL_DestroyTexture(stTex); if (stAtlas) SDL_DestroyTexture(stAtlas); if (stRen) SDL_DestroyRenderer(stRen); if (stWin) SDL_DestroyWindow(stWin);
     stTex = stAtlas = nullptr; stRen = nullptr; stWin = nullptr; stTexW = stTexH = 0; stFull = false; snapW = snapH = 0; };
@@ -1089,17 +1089,27 @@ int main(int argc, char** argv) {
         stageBackground(srcNew.fr, srcNew.px, srcNew.fade, srcNew.look, stCv.pal, 128, bgNew.data(), SW, SH);   /* (its colours in 128 on; the last session's in 192 on) */
         if (stOld && ui.blendAt >= 0) { stageBackground(srcOld.fr, srcOld.px, srcOld.fade, srcOld.look, stCv.pal, 192, bgOld.data(), SW, SH); stageDissolve(bgOld.data(), bgNew.data(), ui.blendAt, stCv.buf.data(), SW, SH); }
         else std::memcpy(stCv.buf.data(), bgNew.data(), NN);
-        // the patch on top: every pixel that isn't the background, and the whole of each module (a display's dark parts too)
+        // the patch on top: every pixel that isn't the background, and the whole of each module (a display's dark parts too).
+        // While blending: the last session's patch too, dissolving into this one's (its letters until halfway, then this one's)
         const int ox = (SW - snapW) / 2, oy = (SH - snapH) / 2;
-        std::vector<uint8_t> inMod((size_t)snapW * snapH, 0);
-        for (auto& up : ui.mods) { const Ui::Geom g = ui.geom(*up); const int x0 = std::max(0, up->x - ui.viewX), y0 = std::max(0, up->y - ui.viewY), x1 = std::min(snapW, up->x - ui.viewX + g.w), y1 = std::min(snapH, up->y - ui.viewY + g.h);
-          for (int y = y0; y < y1; y++) std::memset(&inMod[(size_t)y * snapW + x0], 1, (size_t)std::max(0, x1 - x0)); }
+        auto modMask = [&](const std::vector<std::unique_ptr<UiMod>>& ms, int vx, int vy) { std::vector<uint8_t> m((size_t)snapW * snapH, 0);
+          for (auto& up : ms) { const Ui::Geom g = ui.geom(*up); const int x0 = std::max(0, up->x - vx), y0 = std::max(0, up->y - vy), x1 = std::min(snapW, up->x - vx + g.w), y1 = std::min(snapH, up->y - vy + g.h);
+            for (int y = y0; y < y1; y++) std::memset(&m[(size_t)y * snapW + x0], 1, (size_t)std::max(0, x1 - x0)); } return m; };
+        const std::vector<uint8_t> inMod = modMask(ui.mods, ui.viewX, ui.viewY);
+        const bool two = blendStash.held && ui.blendAt >= 0 && !blendStash.mods.empty();
+        std::vector<uint8_t> inOld;
+        if (two) { if (oldCv.W != snapW || oldCv.H != snapH) oldCv.resize(snapW, snapH); std::memcpy(oldCv.pal, canvas.pal, sizeof oldCv.pal); oldCv.fine = canvas.fine; oldCv.letterCase = canvas.letterCase;
+          oldCv.beginFrame(); ui.drawStashed(oldCv, blendStash, dt); inOld = modMask(blendStash.mods, blendStash.viewX, blendStash.viewY); }
+        const bool textNew = !two || ui.blendAt >= 0.5f;
         std::fill(stCv.stamp.begin(), stCv.stamp.end(), 0u);
         for (int y = 0; y < snapH; y++) for (int x = 0; x < snapW; x++) { const size_t si = (size_t)y * snapW + x, di = (size_t)(y + oy) * SW + x + ox;
-          if (snapBuf[si] != 25 || inMod[si]) { stCv.buf[di] = snapBuf[si]; pasted[di] = 1; } stCv.stamp[di] = snapStamp.size() == snapBuf.size() ? snapStamp[si] : 0; }
-        if (vid) for (int y = 1; y < SH - 1; y++) for (int x = 1; x < SW - 1; x++) { const size_t i = (size_t)y * SW + x; if (pasted[i]) continue;   // a dark edge round the patch, so it stands clear of the picture
-          if (pasted[i - 1] || pasted[i + 1] || pasted[i - SW] || pasted[i + SW] || pasted[i - SW - 1] || pasted[i - SW + 1] || pasted[i + SW - 1] || pasted[i + SW + 1]) stCv.buf[i] = 26; }
-        stCv.runs = snapRuns; for (auto& r : stCv.runs) { r.x += ox; r.y += oy; }
+          const bool useNew = !two || stagePick(x + ox, y + oy, ui.blendAt);
+          const uint8_t px = useNew ? snapBuf[si] : oldCv.buf[si]; const bool mod = useNew ? inMod[si] : inOld[si];
+          if (px != 25 || mod) { stCv.buf[di] = px; pasted[di] = 1; }
+          stCv.stamp[di] = textNew ? (snapStamp.size() == snapBuf.size() ? snapStamp[si] : 0) : oldCv.stamp[si]; }
+        if (vid || two) for (int y = 1; y < SH - 1; y++) for (int x = 1; x < SW - 1; x++) { const size_t i = (size_t)y * SW + x; if (pasted[i]) continue;   // a dark edge round the patch, so it stands clear of the picture
+          if (pasted[i - 1] || pasted[i + 1] || pasted[i - SW] || pasted[i + SW] || pasted[i - SW - 1] || pasted[i - SW + 1] || pasted[i + SW - 1] || pasted[i + SW + 1]) stCv.buf[i] = vid ? 26 : stCv.buf[i]; }
+        stCv.runs = textNew ? snapRuns : oldCv.runs; for (auto& r : stCv.runs) { r.x += ox; r.y += oy; }
         stCv.toRGBA();
         if (!stTex || stTexW != SW || stTexH != SH) { if (stTex) SDL_DestroyTexture(stTex); stTex = SDL_CreateTexture(stRen, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, SW, SH); SDL_SetTextureScaleMode(stTex, SDL_SCALEMODE_PIXELART); stTexW = SW; stTexH = SH; }
         SDL_UpdateTexture(stTex, nullptr, stCv.rgba.data(), SW * 4);

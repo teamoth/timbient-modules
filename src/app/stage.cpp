@@ -145,6 +145,8 @@ void stageBackground(const VideoFrame* f, int px, float fade, const StageLook& l
   for (int y = 0; y < SH; y++) { const uint8_t* row = &cell[(size_t)(y / px) * cw]; uint8_t* o = out + (size_t)y * SW; for (int x = 0; x < SW; x++) o[x] = row[x / px]; }
 }
 
+bool stagePick(int x, int y, float at) { return B4[y & 3][x & 3] + 0.5f < std::max(0.f, std::min(1.f, at)) * 16; }
+
 void stageDissolve(const uint8_t* a, const uint8_t* b, float at, uint8_t* out, int SW, int SH) {
   const float t = std::max(0.f, std::min(1.f, at)) * 16;
   for (int y = 0; y < SH; y++) for (int x = 0; x < SW; x++) { const size_t i = (size_t)y * SW + x; out[i] = B4[y & 3][x & 3] + 0.5f < t ? b[i] : a[i]; }

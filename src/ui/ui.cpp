@@ -810,6 +810,15 @@ void Ui::centreView() {
   viewX = x1 - x0 <= vw ? (x0 + x1) / 2 - vw / 2 : x0 - 4;
   viewY = (y1 - y0 <= vh ? (y0 + y1) / 2 - vh / 2 : y0 - 4) - TOP;
 }
+void Ui::drawStashed(Canvas& c, Stash& s, float dt) {
+  if (!s.held) return;
+  std::swap(mods, s.mods); std::swap(cables, s.cables); std::swap(viewX, s.viewX); std::swap(viewY, s.viewY); Engine* e0 = eng; if (s.eng) eng = s.eng;
+  auto d0 = drag; drag = decltype(drag)(); auto p0 = picked; picked.clear(); const float sel0 = selT, b0 = blink; selT = 0; const bool cp = centrePending; centrePending = false;
+  patchOnly = true; draw(c, dt); patchOnly = false;
+  blink = b0; selT = sel0; centrePending = cp; picked = p0; drag = d0; eng = e0;
+  std::swap(mods, s.mods); std::swap(cables, s.cables); std::swap(viewX, s.viewX); std::swap(viewY, s.viewY);
+}
+
 void Ui::draw(Canvas& c, float dt) {
   touchOn = touchControls;
   lastW = c.W; lastH = c.H; if (centrePending) { centrePending = false; centreView(); }
@@ -868,6 +877,7 @@ void Ui::draw(Canvas& c, float dt) {
     for (auto& up : mods) { UiMod& u = *up; const auto& list = drag.rev ? u.m->def->outs : u.m->def->ins;
       for (size_t k = 0; k < list.size(); k++) if (list[k].type == drag.from.type && &u != drag.from.u) drawJack(c, (drag.rev ? outJackX(u, (int)k) : inJackX(u)) - viewX, u.y + (drag.rev ? outJackY(u, (int)k) : jackY((int)k)) - viewY, list[k].type, true, true); }
   }
+  if (patchOnly) return;
   if (onPatchDrawn) onPatchDrawn(c);
   // top bar, menus and panels: drawn in the MENUS colours (light text on black, or text to suit a pale shade)
   static uint8_t menuInk[128]; static bool mInit = false; if (!mInit) { for (int i = 0; i < 128; i++) menuInk[i] = (uint8_t)i; menuInk[4] = MENU_HI; menuInk[9] = MENU_TEXT; menuInk[18] = MENU_MID; menuInk[21] = MENU_LINE; mInit = true; }
