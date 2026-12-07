@@ -809,7 +809,7 @@ int main(int argc, char** argv) {
   std::map<std::string, VSlot> vids; std::vector<std::string> clips; float clipsT = 0;
   struct StageSrc { const VideoFrame* fr = nullptr; int px = 3; float fade = 0; StageLook look; std::string name, note; };
   auto stageSrc = [&](UiMod* u) { StageSrc s; Module* m = u->m; const ModuleDef* d = m->def;
-    auto E = [&](const char* k) { const int i = d->paramIndex(k); return i >= 0 ? m->eff[i].load(std::memory_order_relaxed) : 0.f; };
+    auto E = [&](const char* k) { const int i = d->paramIndex(k); return i < 0 ? 0.f : !d->params[(size_t)i].opts.empty() ? m->p[i].load(std::memory_order_relaxed) : m->eff[i].load(std::memory_order_relaxed); };   /* (a choice: as set; the rest as modulated) */
     s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.fade = clampf(E("fade"), 0, 1);
     s.look.mode = std::max(0, std::min(2, (int)std::lround(E("colour")))); s.look.hue = E("hue"); s.look.sat = clampf(E("sat"), 0, 2); s.look.bright = clampf(E("bright"), -1, 1); s.look.contrast = clampf(E("contrast"), 0, 2);
     const int n = (int)clips.size(); if (!n) { s.note = "NO VIDEOS YET. VIDEO FOLDER OPENS THE FOLDER FOR .MPG CLIPS"; return s; }

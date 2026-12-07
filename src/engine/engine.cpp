@@ -200,7 +200,7 @@ void Engine::block(float* L, float* R, int n) {
     // effective settings: base value plus any modulation cables
     for (size_t k = 0; k < d->params.size(); k++) {
       const ParamDef& q = d->params[k]; const float b = m->p[k].load(std::memory_order_relaxed);
-      if (!q.opts.empty() || q.act) { m->e[k] = b; continue; }
+      if (!q.opts.empty() || q.act) { m->e[k] = b; m->eff[k].store(b, std::memory_order_relaxed); continue; }   // (eff too: the screen reads choices from it, as STAGE's COLOUR)
       float nn = q.toNorm(b); bool modded = false;
       const bool semis = (q.key == "pitch" || q.key == "shift" || q.key == "trans") && !q.exp && q.max - q.min == 48;   // a pitch in semitones, +-24
       for (auto& c : cables) if (c.type == PType::Mod && c.to == m->id && c.toParam == (int)k) {
