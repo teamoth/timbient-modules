@@ -1068,6 +1068,7 @@ int main(int argc, char** argv) {
     // STAGE: the clips there are (looked at every few seconds), each STAGE module's video small on the module, the players no one wants any more stopped
     if ((clipsT -= dt) <= 0) { clipsT = 3; clips = listVideos(videoDir); }
     for (auto& kv : vids) kv.second.used = false;
+    ui.stageOpen = stWin != nullptr;
     StageSrc srcNew, srcOld; UiMod* stNew = findStage(ui.mods); UiMod* stOld = curEng->blending() && blendStash.held ? findStage(blendStash.mods) : nullptr;
     if (stOld) srcOld = stageSrc(stOld); if (stNew) srcNew = stageSrc(stNew);   /* (a clip both use: this session's SPEED) */
     { std::set<int> live; for (UiMod* sm : {stNew}) if (sm) { live.insert(sm->m->id); Ui::StagePrev& sp = ui.stagePrev[sm->m->id]; sp.name = srcNew.name; sp.note = srcNew.note; sp.open = stWin != nullptr;

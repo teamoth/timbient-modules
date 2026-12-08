@@ -758,6 +758,11 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
       if (lit) c.rect(x + 3, ry - 1, w - 6, 9, 14); else c.frame(x + 3, ry - 1, w - 6, 9, 14);
       c.rect(x + 6, ry + 2, 3, 3, lit ? 15 : 14); c.text(t.substr(0, (size_t)std::max(4, (w - 16) / 4)), x + 12, ry + 1, lit ? 15 : 14); continue; }
     if (q.key == "clear" && q.act && u.clearAsk > 0) { c.text("TAP AGAIN: CLEAR", x + 3, ry + 1, 14); continue; }   // asked once
+    if (q.act && d->type == "stage" && q.key == "open") {   // STAGE WINDOW: an on/off switch, lit while the window's open
+      const bool on = stageOpen; const int bw = 15, bx = x + w - bw - 2;
+      c.text(q.label, x + 3, ry + 1, on ? 9 : 18);
+      if (on) { c.rect(bx, ry, bw, 7, 24); c.text("ON", bx + (bw - Canvas::tw("ON") + 1) / 2, ry + 1, 15); } else { c.frame(bx, ry, bw, 7, 18); c.text("OFF", bx + (bw - Canvas::tw("OFF") + 1) / 2, ry + 1, 18); }
+      continue; }
     if (q.act) { const bool recOn = d->type == "out" && q.key == "rec" && u.m->disp[1].load() > 0.5f; c.text(recOn ? "STOP + SAVE" : q.label, x + 3, ry + 1, recOn ? 14 : 9); c.text(">", x + w - 6, ry + 1, 9); continue; }
     if (q.play) { const bool on = v > 0.5f; c.rect(x + 3, ry, w - 6, 7, on ? 17 : 21); const int ix = x + 6, iy = ry + 1;
       if (on) c.rect(ix, iy + 1, 3, 3, 15); else for (int k = 0; k < 3; k++) for (int jj = k; jj < 5 - k; jj++) c.px(ix + k, iy + jj, 9);
