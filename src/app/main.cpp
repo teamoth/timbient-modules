@@ -790,8 +790,8 @@ int main(int argc, char** argv) {
     if (!verts.empty() && !SDL_RenderGeometry(r, atl, verts.data(), (int)verts.size(), vidx.data(), (int)vidx.size()) && atl) { SDL_DestroyTexture(atl); atl = nullptr; if (mainWin) atlasErr = SDL_GetError(); } };   // it failed: dot by dot from now on
   // ---- the STAGE WINDOW: what the patch looked like before the top bar and menus went on (onPatchDrawn), over the STAGE module's video ----
   SDL_Window* stWin = nullptr; SDL_Renderer* stRen = nullptr; SDL_Texture *stTex = nullptr, *stAtlas = nullptr; int stTexW = 0, stTexH = 0; bool stFull = false;
-  Canvas stCv, oldCv, oldTxt; std::vector<uint8_t> snapBuf, bgNew, bgOld, pasted; std::vector<uint32_t> snapStamp; std::vector<Canvas::TextRun> snapRuns; int snapW = 0, snapH = 0;
-  ui.onPatchDrawn = [&](Canvas& c) { if (!stWin) return; snapBuf = c.buf; snapStamp = c.stamp; snapRuns = c.runs; snapW = c.W; snapH = c.H; };
+  Canvas stCv, oldCv, oldTxt; std::vector<uint8_t> snapBuf, bgNew, bgOld, pasted; std::vector<uint32_t> snapStamp; std::vector<Canvas::TextRun> snapRuns; int snapW = 0, snapH = 0; std::vector<Ui::Rect> snapPrev, oldPrev;
+  ui.onPatchDrawn = [&](Canvas& c) { if (!stWin) return; snapBuf = c.buf; snapStamp = c.stamp; snapRuns = c.runs; snapW = c.W; snapH = c.H; snapPrev = ui.stagePrevAt; };
   auto stageClose = [&] { if (stTex) SDL_DestroyTexture(stTex); if (stAtlas) SDL_DestroyTexture(stAtlas); if (stRen) SDL_DestroyRenderer(stRen); if (stWin) SDL_DestroyWindow(stWin);
     stTex = stAtlas = nullptr; stRen = nullptr; stWin = nullptr; stTexW = stTexH = 0; stFull = false; snapW = snapH = 0; };
   auto stageOpen = [&] {
@@ -1105,7 +1105,11 @@ int main(int argc, char** argv) {
         const bool two = blendStash.held && ui.blendAt >= 0 && !blendStash.mods.empty();
         std::vector<uint8_t> inOld;
         if (two) { if (oldCv.W != snapW || oldCv.H != snapH) oldCv.resize(snapW, snapH); std::memcpy(oldCv.pal, canvas.pal, sizeof oldCv.pal); oldCv.fine = canvas.fine; oldCv.letterCase = canvas.letterCase;
-          oldCv.beginFrame(); ui.drawStashed(oldCv, blendStash, dt); inOld = modMask(blendStash.mods, blendStash.viewX, blendStash.viewY); }
+          oldCv.beginFrame(); ui.drawStashed(oldCv, blendStash, dt); oldPrev = ui.stagePrevAt; inOld = modMask(blendStash.mods, blendStash.viewX, blendStash.viewY); }
+        // the STAGE modules' small pictures aren't shown on the stage (the video's all round them): the module's own panel there instead
+        auto hidePrev = [&](std::vector<uint8_t>& b, const std::vector<Ui::Rect>& rs) { for (const auto& r : rs) { if (r.x < 1 || r.y < 0 || r.x + r.w > snapW || r.y + r.h > snapH) continue;
+          const uint8_t panel = b[(size_t)r.y * snapW + r.x - 1]; for (int y = r.y; y < r.y + r.h; y++) std::memset(&b[(size_t)y * snapW + r.x], panel, (size_t)r.w); } };
+        hidePrev(snapBuf, snapPrev); if (two) hidePrev(oldCv.buf, oldPrev);
         // the letters dissolve too: each set shows only where its patch does (elsewhere marked as drawn over)
         if (two) { if (oldTxt.W != SW || oldTxt.H != SH) oldTxt.resize(SW, SH); std::memcpy(oldTxt.pal, stCv.pal, sizeof oldTxt.pal); oldTxt.letterCase = stCv.letterCase; oldTxt.fine = stCv.fine;
           std::fill(oldTxt.stamp.begin(), oldTxt.stamp.end(), 0u); oldTxt.runs = oldCv.runs; for (auto& r : oldTxt.runs) { r.x += ox; r.y += oy; } }

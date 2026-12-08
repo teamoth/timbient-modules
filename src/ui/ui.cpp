@@ -534,6 +534,7 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     auto it = stagePrev.find(m->id); const int ph = vh - 9;
     if (it != stagePrev.end() && it->second.w > 0 && it->second.h > 0 && ph > 4) { const StagePrev& sp = it->second;
       for (int j = 0; j < ph; j++) for (int i = 0; i < w - 2; i++) { const int sx = i * sp.w / (w - 2), sy = j * sp.h / ph; c.px(x + 1 + i, y + j, sp.px[(size_t)sy * sp.w + sx]); }
+      stagePrevAt.push_back({x + 1, y, w - 2, ph});
       std::string nm = sp.name; while (!nm.empty() && Canvas::tw(nm) > w - 2) nm.pop_back(); c.text(nm, x + 1, y + ph + 2, 9); }
     else { const std::string n = it != stagePrev.end() && !it->second.note.empty() ? it->second.note : std::string("NO VIDEO");
       std::string line, rest = n; int yy = y + 1; while (!rest.empty() && yy < y + vh - 6) { size_t cut = rest.size(); while (cut > 0 && Canvas::tw(rest.substr(0, cut)) > w - 2) { const size_t sp2 = rest.rfind(' ', cut - 1); cut = sp2 == std::string::npos || sp2 == 0 ? cut - 1 : sp2; }
@@ -825,6 +826,7 @@ void Ui::drawStashed(Canvas& c, Stash& s, float dt) {
 }
 
 void Ui::draw(Canvas& c, float dt) {
+  stagePrevAt.clear();
   touchOn = touchControls;
   lastW = c.W; lastH = c.H; if (centrePending) { centrePending = false; centreView(); }
   blink += dt;
