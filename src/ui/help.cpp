@@ -199,7 +199,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"stage.sat", "Saturation|From grey (all the way left) through as it was (the middle) to twice as vivid."},
   {"stage.bright", "Brightness|Lightens or darkens the video."},
   {"stage.contrast", "Contrast|From flat (all the way left) through as it was (the middle) to twice as strong: deep darks and bright lights."},
-  {"stage.dir", "Direction|Plays the clip forwards or backwards. Turn it, or plug an LFO or RANDOM into it, to swap back and forth."},
+  {"stage.dir", "Direction|Plays the clip FORWARDS, BACKWARDS, or BOUNCE: forwards, then back from the end, back and forth. Turn it, or plug an LFO or RANDOM into it, to swap between them."},
   {"stage.startat", "Start At|Where a clip starts when it comes on (and at each NEXT): from the START, or at a RANDOM place in it."},
   {"stage.nextdoes", "On Next|What NEXT does: NEW CLIP moves on to the next clip; SAME CLIP stays on this one (with START AT RANDOM, a jump to somewhere else in it)."},
   {"stage.flip", "Flip|RANDOM: each NEXT picks forwards or backwards by chance."},

@@ -46,7 +46,7 @@ struct Stage : Module {
   // NEXT: on to the next clip (or the same again), maybe the other way; the app sees disp[0] go up, and jumps to a random place if asked
   void next() {
     if (p[NEXTDOES].load() < 0.5f) { const float c = p[CLIP].load(); p[CLIP].store(c >= 64 ? 1.f : c + 1); }   // (the app wraps it to how many clips there are)
-    if (p[FLIP].load() > 0.5f) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; p[DIR].store((rng >> 8) & 1 ? 1.f : 0.f); }
+    if (p[FLIP].load() > 0.5f && p[DIR].load() < 1.5f) {   /* (not BOUNCE) */ rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; p[DIR].store((rng >> 8) & 1 ? 1.f : 0.f); }
     disp[0].store(disp[0].load() + 1); }
   void trig(int port, const Event&) override { if (port == 0) next(); }
   void action(const std::string& k) override { if (k == "next") next(); }
@@ -60,7 +60,7 @@ static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Tr
    fmt(pr("sat", "SATURATION", 0, 2, 1), [](float v) { char b[16]; std::snprintf(b, 16, "%.0f%%", v * 100); return std::string(b); }),
    fmt(pr("bright", "BRIGHTNESS", -1, 1, 0), [](float v) { char b[16]; std::snprintf(b, 16, "%+.0f", v * 100); return std::string(b); }),
    fmt(pr("contrast", "CONTRAST", 0, 2, 1), [](float v) { char b[16]; std::snprintf(b, 16, "%.0f%%", v * 100); return std::string(b); }),
-   fmt(pr("dir", "DIRECTION", 0, 1, 0), [](float v) { return std::string(v < 0.5f ? "FORWARDS" : "BACKWARDS"); }),
+   fmt(pr("dir", "DIRECTION", 0, 2, 0), [](float v) { return std::string(v < 0.5f ? "FORWARDS" : v < 1.5f ? "BACKWARDS" : "BOUNCE"); }),
    OP("startat", "START AT", {"START", "RANDOM"}, 0), OP("nextdoes", "ON NEXT", {"NEW CLIP", "SAME CLIP"}, 0), OP("flip", "FLIP", {"NEVER", "RANDOM"}, 0)}, 46, 68, false, [] { return new Stage(); }});
 
 }  // namespace tb

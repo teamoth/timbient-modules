@@ -818,7 +818,7 @@ int main(int argc, char** argv) {
     const int ci = d->paramIndex("clip"); const int c0 = (int)std::lround(m->p[ci].load()); if (c0 > n) m->p[ci].store((float)((c0 - 1) % n + 1));   // past the last: round to the first
     const int c = (((int)std::lround(E("clip")) - 1) % n + n) % n; const std::string path = videoDir + clips[(size_t)c];
     const bool rnd = E("startat") > 0.5f;
-    VSlot& v = vids[path]; if (!v.vp) v.vp.reset(new VideoPlayer(path, rnd ? rand01() : -1.f)); v.used = true; v.vp->speed.store(clampf(E("speed"), 0, 2)); v.vp->dir.store(E("dir") >= 0.5f ? -1 : 1);
+    VSlot& v = vids[path]; if (!v.vp) v.vp.reset(new VideoPlayer(path, rnd ? rand01() : -1.f)); v.used = true; v.vp->speed.store(clampf(E("speed"), 0, 2)); { const float dv = E("dir"); v.vp->dir.store(dv >= 0.5f && dv < 1.5f ? -1 : 1); v.vp->bounce.store(dv >= 1.5f); }
     { const float nx = m->disp[0].load(); auto it = nextSeen.find(m); if (it == nextSeen.end()) nextSeen[m] = nx; else if (it->second != nx) { it->second = nx; if (rnd) v.vp->jump(rand01()); } }   // a NEXT: somewhere new in it, if asked
     v.vp->latest(v.fr);
     s.name = clips[(size_t)c].substr(0, clips[(size_t)c].find_last_of('.')); for (auto& ch : s.name) ch = (char)std::toupper((unsigned char)ch);

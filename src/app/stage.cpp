@@ -53,7 +53,7 @@ void VideoPlayer::run() {
   plm_set_audio_enabled(plm, 0); plm_set_loop(plm, 0);
   double fps = plm_get_framerate(plm); if (!(fps > 1 && fps < 241)) fps = 25;
   const double per = 1.0 / fps, dur = plm_get_duration(plm); double owed = per;   // (owed: how much of the clip's time is due: the first frame at once)
-  using clk = std::chrono::steady_clock; auto last = clk::now(); int misses = 0, dirNow = 1;
+  using clk = std::chrono::steady_clock; auto last = clk::now(); int misses = 0, dirNow = 1, asked = 1; bool turned = false;   // (turned: BOUNCE has turned it round)
   double pos = 0; std::vector<VideoFrame> back; VideoFrame show; bool have = false;
   auto refill = [&] {   // the stretch just before pos
     back.clear(); if (!(dur > per)) return;
@@ -65,12 +65,14 @@ void VideoPlayer::run() {
     if (owed > 0.5) owed = per;   // far behind (a slow moment, or a big jump in SPEED): just the next frame, not a rush to catch up
     const float j = jumpTo.exchange(-1);
     if (j >= 0 && dur > per) { back.clear(); plm_frame_t* g = plm_seek_frame(plm, std::min(0.999, (double)j) * dur, 0); if (g) { copyFrame(g, show); pos = g->time; have = true; owed = 0; } }
-    const int d = dir.load() < 0 && dur > per ? -1 : 1;   // (a clip whose length is unknown only goes forwards)
+    const int a = dir.load() < 0 ? -1 : 1; if (a != asked || !bounce.load()) turned = false; asked = a;
+    const int d = (turned ? -a : a) < 0 && dur > per ? -1 : 1;   // (a clip whose length is unknown only goes forwards)
     if (d != dirNow) { dirNow = d; back.clear(); if (d > 0 && dur > per) { plm_frame_t* g = plm_seek_frame(plm, pos, 1); if (g) { copyFrame(g, show); have = true; } } }
     bool fresh = have; have = false;
     while (owed >= per && !stop) { owed -= per;
-      if (dirNow > 0) { plm_frame_t* g = plm_decode_video(plm); if (g) { copyFrame(g, show); pos = g->time; fresh = true; misses = 0; } else { plm_rewind(plm); pos = 0; if (++misses > 4) break; } }
-      else { if (back.empty()) refill(); if (back.empty()) { if (++misses > 4) break; continue; } show = std::move(back.back()); back.pop_back(); pos = show.t; fresh = true; misses = 0; } }
+      if (dirNow > 0) { plm_frame_t* g = plm_decode_video(plm); if (g) { copyFrame(g, show); pos = g->time; fresh = true; misses = 0; } else if (bounce.load() && dur > per) { turned = !turned; pos = dur; break; } else { plm_rewind(plm); pos = 0; if (++misses > 4) break; } }
+      else { if (bounce.load() && back.empty() && pos <= per * 0.75) { turned = !turned; pos = 0; break; }   // at the start: BOUNCE turns it round
+        if (back.empty()) refill(); if (back.empty()) { if (++misses > 4) break; continue; } show = std::move(back.back()); back.pop_back(); pos = show.t; fresh = true; misses = 0; } }
     if (fresh) { std::lock_guard<std::mutex> l(mx); const unsigned sq = cur.seq + 1; cur = show; cur.seq = sq; }
     else if (misses > 4) { bad = true; break; }
     const double wait = speed.load() > 0.001f ? std::min(0.02, (per - owed) / std::max(0.05f, speed.load())) : 0.02;

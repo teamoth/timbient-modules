@@ -17,6 +17,7 @@ struct VideoFrame { std::vector<uint8_t> y, cb, cr; int w = 0, h = 0, cw = 0, ch
 struct VideoPlayer {
   explicit VideoPlayer(const std::string& path, float startAt = -1);   // startAt: where to begin (0-1 of the way through), or the start
   std::atomic<int> dir{1};        // 1 forwards, -1 backwards
+  std::atomic<bool> bounce{false};  // at either end, turn round (rather than going round to the other end)
   void jump(float at) { jumpTo.store(at); }   // to 0-1 of the way through
   ~VideoPlayer();
   std::atomic<float> speed{1};
