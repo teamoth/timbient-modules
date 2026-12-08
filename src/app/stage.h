@@ -11,11 +11,13 @@
 namespace tb {
 
 // a frame: its brightness (w x h) and colour (cb, cr: cw x ch, half the size)
-struct VideoFrame { std::vector<uint8_t> y, cb, cr; int w = 0, h = 0, cw = 0, ch = 0; unsigned seq = 0; };
+struct VideoFrame { std::vector<uint8_t> y, cb, cr; int w = 0, h = 0, cw = 0, ch = 0; unsigned seq = 0; double t = 0; };
 
 // one clip, playing round and round. latest() copies the newest frame (seq goes up with each new one)
 struct VideoPlayer {
-  explicit VideoPlayer(const std::string& path);
+  explicit VideoPlayer(const std::string& path, float startAt = -1);   // startAt: where to begin (0-1 of the way through), or the start
+  std::atomic<int> dir{1};        // 1 forwards, -1 backwards
+  void jump(float at) { jumpTo.store(at); }   // to 0-1 of the way through
   ~VideoPlayer();
   std::atomic<float> speed{1};
   bool latest(VideoFrame& f);   // false: no picture yet (or the file couldn't be read)
@@ -23,7 +25,7 @@ struct VideoPlayer {
   const std::string path;
  private:
   void run();
-  std::atomic<bool> stop{false}, bad{false};
+  std::atomic<bool> stop{false}, bad{false}; std::atomic<float> jumpTo{-1};
   std::mutex mx; VideoFrame cur;
   std::thread th;
 };

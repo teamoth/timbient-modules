@@ -316,7 +316,12 @@ int main(int argc, char** argv) {
     std::printf("attack: least is 0 (%s); first samples at 0 %.3f of %.3f, at 0.5ms %.3f of %.3f%s\n", range ? "shown 0MS" : "NOT", f0, p0, f5, p5, ok ? "" : "  WRONG"); ui.clearPatch(); }
   // STAGE: a trigger into NEXT, or NEXT VIDEO, moves on a clip (round from 64 to 1)
   { Module* st = eng.create("stage", 995); st->prepare(); const int ci = st->def->paramIndex("clip"); Event ev; st->trig(0, ev); const float a = st->p[ci].load(); st->action("next"); const float b = st->p[ci].load();
-    st->p[ci].store(64); st->trig(0, ev); const float c = st->p[ci].load(); delete st; const bool ok = a == 2 && b == 3 && c == 1; if (!ok) fails++;
+    st->p[ci].store(64); st->trig(0, ev); const float c = st->p[ci].load();
+    { const int nd = st->def->paramIndex("nextdoes"), fl = st->def->paramIndex("flip"), di = st->def->paramIndex("dir"); st->p[nd].store(1); st->p[fl].store(1); st->p[ci].store(5);
+      int back = 0; const float n0 = st->disp[0].load(); for (int k = 0; k < 40; k++) { st->trig(0, ev); if (st->p[di].load() > 0.5f) back++; }
+      const bool ok2 = st->p[ci].load() == 5 && back > 8 && back < 32 && st->disp[0].load() - n0 == 40; if (!ok2) fails++;
+      std::printf("stage: SAME CLIP stays on %.0f; NEXT FLIPS AT RANDOM: %d of 40 backwards; NEXTs counted %.0f%s\n", st->p[ci].load(), back, st->disp[0].load() - n0, ok2 ? "" : "  WRONG"); }
+    delete st; const bool ok = a == 2 && b == 3 && c == 1; if (!ok) fails++;
     std::printf("stage: NEXT 1 -> %.0f, NEXT VIDEO -> %.0f, past 64 -> %.0f%s\n", a, b, c, ok ? "" : "  WRONG"); }
   // PITCH TO NOTES: a sung-like line (A3, then E4, a gap, A3 again) comes out as those notes; snapped to the key; FOLLOW KEY on LISTEN
   { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };

@@ -29,7 +29,7 @@ static FILE* openRead(const std::string& p) {   // (on Windows, a name with acce
 #endif
 }
 
-VideoPlayer::VideoPlayer(const std::string& p) : path(p) { th = std::thread([this] { run(); }); }
+VideoPlayer::VideoPlayer(const std::string& p, float startAt) : path(p) { jumpTo.store(startAt); th = std::thread([this] { run(); }); }
 VideoPlayer::~VideoPlayer() { stop = true; if (th.joinable()) th.join(); }
 
 bool VideoPlayer::latest(VideoFrame& f) {
@@ -37,23 +37,41 @@ bool VideoPlayer::latest(VideoFrame& f) {
   if (f.seq != cur.seq) f = cur; return true;
 }
 
+static void copyFrame(plm_frame_t* fr, VideoFrame& o) {
+  const int w = (int)fr->width, h = (int)fr->height, st = (int)fr->y.width, cw = (w + 1) / 2, ch = (h + 1) / 2, cst = (int)fr->cb.width;
+  o.y.resize((size_t)w * h); o.cb.resize((size_t)cw * ch); o.cr.resize((size_t)cw * ch);
+  for (int y = 0; y < h; y++) std::memcpy(&o.y[(size_t)y * w], fr->y.data + (size_t)y * st, (size_t)w);
+  for (int y = 0; y < ch; y++) { std::memcpy(&o.cb[(size_t)y * cw], fr->cb.data + (size_t)y * cst, (size_t)cw); std::memcpy(&o.cr[(size_t)y * cw], fr->cr.data + (size_t)y * cst, (size_t)cw); }
+  o.w = w; o.h = h; o.cw = cw; o.ch = ch; o.t = fr->time;
+}
+
+// Forwards: frame after frame, round to the start at the end. Backwards: MPEG-1 can only be decoded forwards, so a stretch at a
+// time (from the whole picture before it, a few frames back) is decoded and kept, then shown from its end; then the stretch before.
 void VideoPlayer::run() {
   FILE* f = openRead(path); plm_t* plm = f ? plm_create_with_file(f, 1) : nullptr;
   if (!plm || !plm_has_headers(plm) || plm_get_num_video_streams(plm) < 1) { if (plm) plm_destroy(plm); else if (f) std::fclose(f); bad = true; return; }
-  plm_set_audio_enabled(plm, 0); plm_set_loop(plm, 1);
+  plm_set_audio_enabled(plm, 0); plm_set_loop(plm, 0);
   double fps = plm_get_framerate(plm); if (!(fps > 1 && fps < 241)) fps = 25;
-  const double per = 1.0 / fps; double owed = per;   // (owed: how much of the clip's time is due: the first frame at once)
-  using clk = std::chrono::steady_clock; auto last = clk::now(); int misses = 0;
+  const double per = 1.0 / fps, dur = plm_get_duration(plm); double owed = per;   // (owed: how much of the clip's time is due: the first frame at once)
+  using clk = std::chrono::steady_clock; auto last = clk::now(); int misses = 0, dirNow = 1;
+  double pos = 0; std::vector<VideoFrame> back; VideoFrame show; bool have = false;
+  auto refill = [&] {   // the stretch just before pos
+    back.clear(); if (!(dur > per)) return;
+    double target = pos - per * 0.5; if (target <= 0) target = dur;   // past the start: round to the end
+    plm_frame_t* g = plm_seek_frame(plm, std::max(0.0, target - per * 0.5), 0); int guard = 0;
+    while (g && g->time < target - per * 0.25 && guard++ < 400) { back.emplace_back(); copyFrame(g, back.back()); g = plm_decode_video(plm); } };
   while (!stop) {
     const auto now = clk::now(); owed += std::chrono::duration<double>(now - last).count() * std::max(0.f, speed.load()); last = now;
     if (owed > 0.5) owed = per;   // far behind (a slow moment, or a big jump in SPEED): just the next frame, not a rush to catch up
-    plm_frame_t* fr = nullptr;
-    while (owed >= per && !stop) { owed -= per; plm_frame_t* g = plm_decode_video(plm); if (g) fr = g; else { plm_rewind(plm); if (++misses > 4) break; } }
-    if (fr) { misses = 0; const int w = (int)fr->width, h = (int)fr->height, st = (int)fr->y.width, cw = (w + 1) / 2, ch = (h + 1) / 2, cst = (int)fr->cb.width;
-      std::lock_guard<std::mutex> l(mx); cur.y.resize((size_t)w * h); cur.cb.resize((size_t)cw * ch); cur.cr.resize((size_t)cw * ch);
-      for (int y = 0; y < h; y++) std::memcpy(&cur.y[(size_t)y * w], fr->y.data + (size_t)y * st, (size_t)w);
-      for (int y = 0; y < ch; y++) { std::memcpy(&cur.cb[(size_t)y * cw], fr->cb.data + (size_t)y * cst, (size_t)cw); std::memcpy(&cur.cr[(size_t)y * cw], fr->cr.data + (size_t)y * cst, (size_t)cw); }
-      cur.w = w; cur.h = h; cur.cw = cw; cur.ch = ch; cur.seq++; }
+    const float j = jumpTo.exchange(-1);
+    if (j >= 0 && dur > per) { back.clear(); plm_frame_t* g = plm_seek_frame(plm, std::min(0.999, (double)j) * dur, 0); if (g) { copyFrame(g, show); pos = g->time; have = true; owed = 0; } }
+    const int d = dir.load() < 0 && dur > per ? -1 : 1;   // (a clip whose length is unknown only goes forwards)
+    if (d != dirNow) { dirNow = d; back.clear(); if (d > 0 && dur > per) { plm_frame_t* g = plm_seek_frame(plm, pos, 1); if (g) { copyFrame(g, show); have = true; } } }
+    bool fresh = have; have = false;
+    while (owed >= per && !stop) { owed -= per;
+      if (dirNow > 0) { plm_frame_t* g = plm_decode_video(plm); if (g) { copyFrame(g, show); pos = g->time; fresh = true; misses = 0; } else { plm_rewind(plm); pos = 0; if (++misses > 4) break; } }
+      else { if (back.empty()) refill(); if (back.empty()) { if (++misses > 4) break; continue; } show = std::move(back.back()); back.pop_back(); pos = show.t; fresh = true; misses = 0; } }
+    if (fresh) { std::lock_guard<std::mutex> l(mx); const unsigned sq = cur.seq + 1; cur = show; cur.seq = sq; }
     else if (misses > 4) { bad = true; break; }
     const double wait = speed.load() > 0.001f ? std::min(0.02, (per - owed) / std::max(0.05f, speed.load())) : 0.02;
     std::this_thread::sleep_for(std::chrono::duration<double>(std::max(0.002, wait)));
