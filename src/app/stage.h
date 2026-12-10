@@ -67,7 +67,7 @@ struct StageRecorder {
   static std::string findFfmpeg();   // where FFmpeg is (empty: not found)
   bool start(const std::string& ffmpeg, const std::string& path, int w, int h);
   void frame(const uint8_t* rgb24, int pitch, int sw, int sh, float dt);   // the newest picture (any size: fitted), dt since the last
-  void stop();
+  bool stop();   // true: a video came of it (its .log, of what FFmpeg said, is removed); false: none (the .log says why)
   bool on() const { return running; }
   ~StageRecorder() { stop(); }
   std::string path; int w = 0, h = 0;

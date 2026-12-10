@@ -428,7 +428,8 @@ int main(int argc, char** argv) {
     if (ty == "stage" && k == "open") { stageWant = !stageWant; ui.status(stageWant ? "STAGE WINDOW OPEN: DRAG IT ONTO THE PROJECTOR'S SCREEN, DOUBLE-CLICK IT FOR FULL SCREEN" : "STAGE WINDOW CLOSED", 5); return true; }
     if (ty == "stage" && k == "rec") {   // RECORD STAGE: starts with the next stage window frame (opening the window if need be)
       if (stageRec.on() || recWant) { recWant = false; return true; }
-      ffmpegAt = StageRecorder::findFfmpeg(); if (ffmpegAt.empty()) { ui.status("RECORDING NEEDS FFMPEG: INSTALL IT AS FOR CONVERTING CLIPS", 6); return true; }
+      ffmpegAt = StageRecorder::findFfmpeg(); if (ffmpegAt.empty()) { ui.status("RECORDING NEEDS FFMPEG, AND THE APP CAN'T FIND IT: INSTALL IT AS FOR CONVERTING CLIPS", 8); return true; }
+      ui.status("STARTING TO RECORD THE STAGE WINDOW...", 3);
       recWant = true; stageWant = true; return true; }
     if (ty == "stage" && k == "folder") { SDL_CreateDirectory(videoDir.c_str()); SDL_OpenURL(fileUrl(videoDir).c_str()); ui.status("OPENING THE VIDEO FOLDER: CLIPS GO IN HERE AS .MPG FILES", 4); return true; }
     return false;
@@ -814,7 +815,7 @@ int main(int argc, char** argv) {
   std::map<std::string, VSlot> vids; std::vector<std::string> clips; float clipsT = 0; std::map<const Module*, float> nextSeen;   // (each STAGE's count of NEXTs, as last seen)
   auto rand01 = [] { static uint32_t r = (uint32_t)SDL_GetTicksNS() | 1u; r ^= r << 13; r ^= r >> 17; r ^= r << 5; return (r >> 8) / 16777216.f; };
   struct StageSrc { const VideoFrame* fr = nullptr; int px = 3; float fade = 0; StageLook look; StageFx fx; bool folded = false; std::string name, note; };
-  struct StageRun { float wander = 0, turn = 0; unsigned seed = 1, lastSeq = 0; const VideoFrame* lastFr = nullptr; std::vector<float> small; };   // each STAGE's own goings-on: where DRIFT and SPIN have got to, and what BRIGHT and MOVEMENT last saw
+  struct StageRun { int id = -1; float wander = 0, turn = 0; unsigned seed = 1, lastSeq = 0; const VideoFrame* lastFr = nullptr; std::vector<float> small; };   // each STAGE's own goings-on: where DRIFT and SPIN have got to, and what BRIGHT and MOVEMENT last saw
   std::map<const Module*, StageRun> stageRuns; StageTrail trNew, trOld, trPrev;
   std::map<const Module*, PixelSource> pixSrc;   // SOURCE PIXELS: each STAGE's own made-up picture
   struct CamState { SDL_Camera* c = nullptr; VideoFrame fr; bool wanted = false, inited = false; float idle = 0, retry = 0; std::string note; } cam;   // SOURCE CAMERA: opened while a STAGE wants it
@@ -822,10 +823,12 @@ int main(int argc, char** argv) {
     auto E = [&](const char* k) { const int i = d->paramIndex(k); return i < 0 ? 0.f : !d->params[(size_t)i].opts.empty() ? m->p[i].load(std::memory_order_relaxed) : m->eff[i].load(std::memory_order_relaxed); };   /* (a choice: as set; the rest as modulated) */
     s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.fade = clampf(E("fade"), 0, 1); s.folded = E("stfold") > 0.5f;
     s.look.mode = std::max(0, std::min(2, (int)std::lround(E("colour")))); s.look.hue = E("hue"); s.look.sat = clampf(E("sat"), 0, 2); s.look.bright = clampf(E("bright"), -1, 1); s.look.contrast = clampf(E("contrast"), 0, 2);
-    { StageRun& R = stageRuns[m]; StageFx& fx = s.fx; fx.dt = fdt; fx.seed = ++R.seed;
+    { StageRun& R0 = stageRuns[m]; if (R0.id != m->id) { R0 = StageRun(); R0.id = m->id; } StageRun& R = R0; StageFx& fx = s.fx; fx.dt = fdt; fx.seed = ++R.seed;   /* (a new STAGE: from the start) */
       fx.dither = std::max(0, std::min(3, (int)std::lround(E("dither"))));
       fx.zoom = clampf(E("zoom"), 1, 4); fx.trails = clampf(E("trails"), 0, 1); fx.mix = clampf(E("mix"), 0, 1);
-      R.turn += E("spin") * fdt * 0.05f; R.turn -= std::floor(R.turn); fx.spin = R.turn;   // SPIN: at most a turn every 20 seconds
+      { const float sp = E("spin"); if (std::fabs(sp) >= 0.05f) { R.turn += sp * fdt * 0.05f; R.turn -= std::floor(R.turn); }   // SPIN: at most a turn every 20 seconds
+        else { const float off = R.turn > 0.5f ? R.turn - 1 : R.turn; R.turn = off * std::exp(-fdt * 1.5f); if (R.turn < 0) R.turn += 1; if (std::fabs(off) < 1e-4f) R.turn = 0; } }   // stopped (the middle of the slider): back upright, gently
+      fx.spin = R.turn;
       const float dr = clampf(E("drift"), 0, 1); R.wander += fdt * (0.05f + 0.25f * dr); fx.dx = dr * 0.45f * (std::sin(R.wander * 0.71f) + 0.5f * std::sin(R.wander * 1.93f + 1.3f)); fx.dy = dr * 0.3f * (std::sin(R.wander * 0.53f + 2.1f) + 0.5f * std::sin(R.wander * 1.37f)); }
     const int source = std::max(0, std::min(2, (int)std::lround(E("source"))));
     if (source > 0) {   // CAMERA or PIXELS: no clips
@@ -875,8 +878,8 @@ int main(int argc, char** argv) {
   while (running) {
     const Uint64 tl = SDL_GetTicksNS(); const float ldt = std::min(0.25f, (tl - lastLoop) / 1e9f); lastLoop = tl; busyT -= ldt;
     if (stageWant && !stWin) stageOpen(); else if (!stageWant && stWin) stageClose();
-    if (stageRec.on() && (!recWant || !stWin)) { stageRec.stop(); recWant = false; std::string nm = stageRec.path.substr(stageRec.path.find_last_of("/\\") + 1); for (auto& ch : nm) ch = (char)std::toupper((unsigned char)ch);
-      ui.status("SAVED " + nm + " IN VIDEOS / TIMBIENT MODULES / RECORDINGS", 6); }
+    if (stageRec.on() && (!recWant || !stWin)) { const bool made = stageRec.stop(); recWant = false; std::string nm = stageRec.path.substr(stageRec.path.find_last_of("/\\") + 1); for (auto& ch : nm) ch = (char)std::toupper((unsigned char)ch);
+      ui.status(made ? "SAVED " + nm + " IN VIDEOS / TIMBIENT MODULES / RECORDINGS" : "THE RECORDING DIDN'T WORK: FFMPEG'S NOTE ON WHY IS IN VIDEOS / TIMBIENT MODULES / RECORDINGS", 8); }
     ui.stageRec = stageRec.on() || recWant;
     int pw = 0, ph = 0; SDL_GetCurrentRenderOutputSize(ren, &pw, &ph);
     float dens = SDL_GetWindowPixelDensity(win); if (dens <= 0) dens = 1;
@@ -1188,7 +1191,7 @@ int main(int argc, char** argv) {
         // RECORD STAGE: start (at the window's size, at most 1280 across), then each frame as shown
         if (recWant && !stageRec.on()) { const float rs = std::min(1.f, 1280.f / spw); const std::string rd = videoDir + "Recordings/"; SDL_CreateDirectory(rd.c_str());
           SDL_Time tn = 0; SDL_DateTime dtm{}; SDL_GetCurrentTime(&tn); SDL_TimeToDateTime(tn, &dtm, true); char nm[64]; std::snprintf(nm, sizeof nm, "stage %04d-%02d-%02d %02d.%02d.%02d.mp4", dtm.year, dtm.month, dtm.day, dtm.hour, dtm.minute, dtm.second);
-          if (stageRec.start(ffmpegAt, rd + nm, (int)(spw * rs), (int)(sph * rs))) ui.status("RECORDING THE STAGE WINDOW", 3); else { ui.status("COULD NOT START RECORDING", 4); recWant = false; } }
+          if (stageRec.start(ffmpegAt, rd + nm, (int)(spw * rs), (int)(sph * rs))) ui.status("RECORDING THE STAGE WINDOW: PRESS RECORD STAGE AGAIN TO STOP", 4); else { ui.status("COULD NOT START FFMPEG TO RECORD", 6); recWant = false; } }
         if (stageRec.on()) { if (SDL_Surface* sf = SDL_RenderReadPixels(stRen, nullptr)) { if (SDL_Surface* c = SDL_ConvertSurface(sf, SDL_PIXELFORMAT_RGB24)) { stageRec.frame((const uint8_t*)c->pixels, c->pitch, c->w, c->h, dt); SDL_DestroySurface(c); } SDL_DestroySurface(sf); } }
         SDL_RenderPresent(stRen); } }
   }

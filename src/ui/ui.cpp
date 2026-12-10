@@ -173,7 +173,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "div", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
-    {"stage", {"open", "rec", "stfold", "|", "source", "clip", "next", "nextdoes", "startat", "|", "clipb", "mix", "|", "pix", "fade", "speed", "dir", "ends", "|", "spin", "zoom", "drift", "trails", "dither", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "|", "folder"}},
+    {"stage", {"open", "rec", "stfold", "|", "source", "clip", "clipb", "mix", "|", "next", "nextdoes", "startat", "|", "pix", "fade", "speed", "dir", "ends", "|", "spin", "zoom", "drift", "trails", "dither", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "|", "folder"}},
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
   };
   auto sp = SPEC.find(d->type);
@@ -781,6 +781,9 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
     bool modded = false; for (auto& cb : cables) if (cb.type == PType::Mod && cb.to == u.m->id && cb.toParam == (int)j) modded = true;
     if (modulatable(q)) drawJack(c, sockX(u) - viewX, ry + 3, PType::Mod, modded, false);   // its mod socket: filled when something moves it
     const int kIn = u.m->keyIn.load(), sIn = u.m->scaleIn.load(); const bool fromJ = kIn >= 0 && ((int)j == d->keyIdx || (int)j == d->scaleIdx);   // a KEY JOURNEY patched in: its key, in green
+    if (d->type == "stage" && (q.key == "clip" || q.key == "clipb") && !stageClipNames.empty()) {   // VIDEO and VIDEO B: the clip's name, like a choice (a tap lists them; a drag or a cable still moves it)
+      std::string s = valueText(u, (int)j, modded ? u.m->eff[j].load(std::memory_order_relaxed) : v, root); const size_t fit = (size_t)std::max(4, (w - Canvas::tw(lab.substr(0, 11)) - 10 - (jacksIn ? 7 : 0)) / 4); if (s.size() > fit) s = s.substr(0, fit);
+      c.text(s, x + w - 3 - Canvas::tw(s), ry + 1, active ? 4 : idle ? 21 : 9); c.px(x + w - 3 - Canvas::tw(s) - 3, ry + 3, idle ? 21 : 18); continue; }
     if (!q.opts.empty()) { std::string s = (fromJ ? ((int)j == d->keyIdx ? std::string(KEY_NAMES[kIn % 12]) : std::string(scales()[std::max(0, std::min((int)scales().size() - 1, sIn))].name)) : fmtParam(q, v, root)).substr(0, (size_t)std::max(6, (w - Canvas::tw(lab.substr(0, 11)) - 10 - (jacksIn ? 7 : 0)) / 4)); /* as much of the choice as fits beside its name */ c.text(s, x + w - 3 - Canvas::tw(s), ry + 1, active ? 4 : idle ? 21 : fromJ ? 11 : 9); c.px(x + w - 3 - Canvas::tw(s) - 3, ry + 3, idle ? 21 : 18); continue; }
     const bool stepping = drag.kind == D_STEP && drag.m == &u && drag.k == (int)j;
     const int mx = x + minusX(u, (int)j); c.text("-", mx, ry + 1, stepping && drag.dir < 0 ? 4 : idle ? 21 : 9); c.text("+", x + w - 6, ry + 1, stepping && drag.dir > 0 ? 4 : idle ? 21 : 9);   // nudge it a little at a time

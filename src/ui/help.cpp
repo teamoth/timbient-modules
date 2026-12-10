@@ -205,7 +205,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"stage.nextdoes", "On Next|What NEXT does: NEW CLIP moves on to the next clip, in name order; SAME CLIP stays on this one (with START AT RANDOM, a jump to somewhere else in it); RANDOM picks any other clip by chance."},
   {"stage.ends", "At The End|LOOP: goes round to the other end and carries on. BOUNCE: turns round and plays back the other way, back and forth, like a sample's BOUNCE."},
   {"stage.stfold", "Modules|How the modules look in the stage window: OPEN, as on your screen; FOLDED, every one folded shut, just its name and sockets, so more of the video shows. Your own screen stays as it is. To leave some modules out of the stage window altogether, right-click them: HIDE ON STAGE."},
-  {"stage.spin", "Spin|Turns the picture round, slowly, one way or the other."},
+  {"stage.spin", "Spin|Turns the picture round, slowly, one way or the other. In the middle (STILL) it stops and settles back upright."},
   {"stage.zoom", "Zoom|Goes in closer, up to four times."},
   {"stage.drift", "Drift|Wanders slowly about the picture: more, further and faster. Best with ZOOM in a little."},
   {"stage.trails", "Trails|Each frame lingers and fades slowly into the next: smeared, dreamy movement."},

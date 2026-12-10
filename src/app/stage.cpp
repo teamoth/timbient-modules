@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <condition_variable>
+#include <csignal>
 #define PL_MPEG_IMPLEMENTATION
 #include "../../third_party/pl_mpeg/pl_mpeg.h"
 #include "stage.h"
@@ -260,12 +261,15 @@ bool StageRecorder::start(const std::string& ff, const std::string& out, int W, 
   const std::string cmd = "\"" + ff + "\"" + args + "\"" + out + "\"";
 #ifdef _WIN32
   SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE}; HANDLE rd = nullptr, wr = nullptr; if (!CreatePipe(&rd, &wr, &sa, 1 << 22)) return false; SetHandleInformation(wr, HANDLE_FLAG_INHERIT, 0);
-  STARTUPINFOW si{}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdInput = rd; si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE); si.hStdError = GetStdHandle(STD_ERROR_HANDLE); PROCESS_INFORMATION pi{};
+  HANDLE log = INVALID_HANDLE_VALUE; { const std::string lp = out + ".log"; const int ln = MultiByteToWideChar(CP_UTF8, 0, lp.c_str(), -1, nullptr, 0); std::wstring lw(ln > 0 ? ln : 1, L'\0'); if (ln > 0) MultiByteToWideChar(CP_UTF8, 0, lp.c_str(), -1, &lw[0], ln);
+    log = CreateFileW(lw.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr); }   // (what FFmpeg says, beside the video, in case it goes wrong)
+  STARTUPINFOW si{}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdInput = rd; si.hStdOutput = log != INVALID_HANDLE_VALUE ? log : nullptr; si.hStdError = si.hStdOutput; PROCESS_INFORMATION pi{};
   const int n = MultiByteToWideChar(CP_UTF8, 0, cmd.c_str(), -1, nullptr, 0); std::wstring wc(n > 0 ? n : 1, L'\0'); if (n > 0) MultiByteToWideChar(CP_UTF8, 0, cmd.c_str(), -1, &wc[0], n);
-  const BOOL ok = CreateProcessW(nullptr, &wc[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi); CloseHandle(rd);   // (no console window)
+  const BOOL ok = CreateProcessW(nullptr, &wc[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi); CloseHandle(rd); if (log != INVALID_HANDLE_VALUE) CloseHandle(log);   // (no console window)
   if (!ok) { CloseHandle(wr); return false; } CloseHandle(pi.hThread); proc = new WinProc{pi.hProcess, wr};
 #else
-  FILE* f = popen(cmd.c_str(), "w"); if (!f) return false; proc = f;
+  static bool quiet = false; if (!quiet) { std::signal(SIGPIPE, SIG_IGN); quiet = true; }   // (if FFmpeg stops, writing to it mustn't stop the app)
+  FILE* f = popen((cmd + " 2>\"" + out + ".log\"").c_str(), "w"); if (!f) return false; proc = f;
 #endif
   running = true; quit = false; owed = 0; sent = 0; q.clear(); th = std::thread([this] { writer(); }); return true;
 }
@@ -290,14 +294,16 @@ void StageRecorder::frame(const uint8_t* px, int pitch, int sw, int sh, float dt
   std::lock_guard<std::mutex> l(mx); for (int k = 0; k < copies; k++) { if (q.size() > 45) q.erase(q.begin()); q.push_back(f); sent++; } cv.notify_one();   // (falling behind: the oldest go)
 }
 
-void StageRecorder::stop() {
-  if (!running) return; { std::lock_guard<std::mutex> l(mx); quit = true; } cv.notify_one(); if (th.joinable()) th.join(); running = false;
+bool StageRecorder::stop() {
+  if (!running) return false; { std::lock_guard<std::mutex> l(mx); quit = true; } cv.notify_one(); if (th.joinable()) th.join(); running = false;
 #ifdef _WIN32
   WinProc* wp = (WinProc*)proc; CloseHandle(wp->write); WaitForSingleObject(wp->process, 15000); CloseHandle(wp->process); delete wp;
 #else
   pclose((FILE*)proc);
 #endif
   proc = nullptr;
+  SDL_PathInfo pi; const bool made = SDL_GetPathInfo(path.c_str(), &pi) && pi.size > 2048 && sent > 0;
+  if (made) SDL_RemovePath((path + ".log").c_str()); return made;
 }
 
 }  // namespace tb
