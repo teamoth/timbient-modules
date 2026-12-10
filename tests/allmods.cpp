@@ -334,8 +334,6 @@ int main(int argc, char** argv) {
       const float n0 = st->disp[0].load(); for (int k = 0; k < 40; k++) st->trig(0, ev);
       const bool ok2 = st->p[ci].load() == 5 && st->disp[0].load() - n0 == 40 && st->def->paramIndex("ends") >= 0; if (!ok2) fails++;
       std::printf("stage: SAME CLIP stays on %.0f; NEXTs counted %.0f%s\n", st->p[ci].load(), st->disp[0].load() - n0, ok2 ? "" : "  WRONG"); }
-    { const float f0 = st->disp[1].load(), g0 = st->disp[2].load(); st->trig(1, ev); st->trig(2, ev); st->trig(2, ev); const bool ok3 = st->disp[1].load() - f0 == 1 && st->disp[2].load() - g0 == 2; if (!ok3) fails++;
-      std::printf("stage: FLASH and GLITCH triggers counted %.0f, %.0f%s\n", st->disp[1].load() - f0, st->disp[2].load() - g0, ok3 ? "" : "  WRONG"); }
     delete st; const bool ok = a == 2 && b == 3 && c == 1; if (!ok) fails++;
     std::printf("stage: NEXT 1 -> %.0f, NEXT VIDEO -> %.0f, past 64 -> %.0f%s\n", a, b, c, ok ? "" : "  WRONG"); }
   // PITCH TO NOTES: a sung-like line (A3, then E4, a gap, A3 again) comes out as those notes; snapped to the key; FOLLOW KEY on LISTEN

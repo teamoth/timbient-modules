@@ -814,7 +814,7 @@ int main(int argc, char** argv) {
   std::map<std::string, VSlot> vids; std::vector<std::string> clips; float clipsT = 0; std::map<const Module*, float> nextSeen;   // (each STAGE's count of NEXTs, as last seen)
   auto rand01 = [] { static uint32_t r = (uint32_t)SDL_GetTicksNS() | 1u; r ^= r << 13; r ^= r >> 17; r ^= r << 5; return (r >> 8) / 16777216.f; };
   struct StageSrc { const VideoFrame* fr = nullptr; int px = 3; float fade = 0; StageLook look; StageFx fx; bool folded = false; std::string name, note; };
-  struct StageRun { float flash = 0, glitchT = 0, wander = 0, turn = 0, seenF = -1, seenG = -1; unsigned seed = 1, lastSeq = 0; const VideoFrame* lastFr = nullptr; std::vector<float> small; };   // each STAGE's own goings-on: FLASH and GLITCH fading, where DRIFT and SPIN have got to
+  struct StageRun { float wander = 0, turn = 0; unsigned seed = 1, lastSeq = 0; const VideoFrame* lastFr = nullptr; std::vector<float> small; };   // each STAGE's own goings-on: where DRIFT and SPIN have got to, and what BRIGHT and MOVEMENT last saw
   std::map<const Module*, StageRun> stageRuns; StageTrail trNew, trOld, trPrev;
   std::map<const Module*, PixelSource> pixSrc;   // SOURCE PIXELS: each STAGE's own made-up picture
   struct CamState { SDL_Camera* c = nullptr; VideoFrame fr; bool wanted = false, inited = false; float idle = 0, retry = 0; std::string note; } cam;   // SOURCE CAMERA: opened while a STAGE wants it
@@ -823,13 +823,10 @@ int main(int argc, char** argv) {
     s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.fade = clampf(E("fade"), 0, 1); s.folded = E("stfold") > 0.5f;
     s.look.mode = std::max(0, std::min(2, (int)std::lround(E("colour")))); s.look.hue = E("hue"); s.look.sat = clampf(E("sat"), 0, 2); s.look.bright = clampf(E("bright"), -1, 1); s.look.contrast = clampf(E("contrast"), 0, 2);
     { StageRun& R = stageRuns[m]; StageFx& fx = s.fx; fx.dt = fdt; fx.seed = ++R.seed;
-      fx.mirror = std::max(0, std::min(4, (int)std::lround(E("mirror")))); fx.segments = std::max(3, std::min(12, (int)std::lround(E("segments")))); fx.dither = std::max(0, std::min(3, (int)std::lround(E("dither"))));
-      fx.zoom = clampf(E("zoom"), 1, 4); fx.trails = clampf(E("trails"), 0, 1); fx.flashStyle = E("flashst") > 0.5f; fx.mix = clampf(E("mix"), 0, 1);
+      fx.dither = std::max(0, std::min(3, (int)std::lround(E("dither"))));
+      fx.zoom = clampf(E("zoom"), 1, 4); fx.trails = clampf(E("trails"), 0, 1); fx.mix = clampf(E("mix"), 0, 1);
       R.turn += E("spin") * fdt * 0.05f; R.turn -= std::floor(R.turn); fx.spin = R.turn;   // SPIN: at most a turn every 20 seconds
-      const float dr = clampf(E("drift"), 0, 1); R.wander += fdt * (0.05f + 0.25f * dr); fx.dx = dr * 0.45f * (std::sin(R.wander * 0.71f) + 0.5f * std::sin(R.wander * 1.93f + 1.3f)); fx.dy = dr * 0.3f * (std::sin(R.wander * 0.53f + 2.1f) + 0.5f * std::sin(R.wander * 1.37f));
-      const float nf = m->disp[1].load(), ng = m->disp[2].load();
-      if (R.seenF >= 0 && nf != R.seenF) R.flash = clampf(E("flash"), 0, 1); if (R.seenG >= 0 && ng != R.seenG) R.glitchT = 0.35f; R.seenF = nf; R.seenG = ng;
-      fx.flash = R.flash; R.flash *= std::exp(-fdt * 6); fx.glitch = R.glitchT > 0 ? clampf(E("glitch"), 0, 1) * std::min(1.f, R.glitchT / 0.2f) : 0.f; R.glitchT = std::max(0.f, R.glitchT - fdt); }
+      const float dr = clampf(E("drift"), 0, 1); R.wander += fdt * (0.05f + 0.25f * dr); fx.dx = dr * 0.45f * (std::sin(R.wander * 0.71f) + 0.5f * std::sin(R.wander * 1.93f + 1.3f)); fx.dy = dr * 0.3f * (std::sin(R.wander * 0.53f + 2.1f) + 0.5f * std::sin(R.wander * 1.37f)); }
     const int source = std::max(0, std::min(2, (int)std::lround(E("source"))));
     if (source > 0) {   // CAMERA or PIXELS: no clips
       bool nx = false; { const float c = m->disp[0].load(); auto it = nextSeen.find(m); if (it == nextSeen.end()) nextSeen[m] = c; else if (it->second != c) { it->second = c; nx = true; } }
@@ -842,8 +839,7 @@ int main(int argc, char** argv) {
       const int cur = ((int)std::lround(m->p[ci].load()) - 1 + n) % n; int r = (int)(rand01() * (n - 1)); if (r >= n - 1) r = n - 2; if (r >= cur) r++; m->p[ci].store((float)(r + 1)); }
     const int c = (((int)std::lround(E("clip")) - 1) % n + n) % n; const std::string path = videoDir + clips[(size_t)c];
     const bool rnd = E("startat") > 0.5f;
-    const bool held = stageRuns[m].glitchT > 0.05f;   // (a GLITCH stops the clip for a moment)
-    VSlot& v = vids[path]; if (!v.vp) v.vp.reset(new VideoPlayer(path, rnd ? rand01() : -1.f)); v.used = true; v.vp->speed.store(held ? 0.f : clampf(E("speed"), 0, 2)); v.vp->dir.store(E("dir") >= 0.5f ? -1 : 1); v.vp->bounce.store(E("ends") > 0.5f);
+    VSlot& v = vids[path]; if (!v.vp) v.vp.reset(new VideoPlayer(path, rnd ? rand01() : -1.f)); v.used = true; v.vp->speed.store(clampf(E("speed"), 0, 2)); v.vp->dir.store(E("dir") >= 0.5f ? -1 : 1); v.vp->bounce.store(E("ends") > 0.5f);
     if (gotNext && rnd) v.vp->jump(rand01());   // a NEXT: somewhere new in it, if asked
     v.vp->latest(v.fr);
     s.name = clips[(size_t)c].substr(0, clips[(size_t)c].find_last_of('.')); for (auto& ch : s.name) ch = (char)std::toupper((unsigned char)ch);
@@ -851,8 +847,9 @@ int main(int argc, char** argv) {
     if (v.fr.w > 0 && v.fr.h > 0 && !v.fr.y.empty()) s.fr = &v.fr;
     const int cb = (int)std::lround(E("clipb"));   // VIDEO B: a second clip, mixed in by MIX
     if (cb >= 1 && s.fx.mix > 0.001f) { const std::string pb = videoDir + clips[(size_t)((cb - 1) % n)]; VSlot& w = vids[pb]; if (!w.vp) w.vp.reset(new VideoPlayer(pb, rnd ? rand01() : -1.f)); w.used = true;
-      if (pb != path) { w.vp->speed.store(held ? 0.f : clampf(E("speed"), 0, 2)); w.vp->dir.store(E("dir") >= 0.5f ? -1 : 1); w.vp->bounce.store(E("ends") > 0.5f); }
-      w.vp->latest(w.fr); if (!w.vp->failed() && w.fr.w > 0 && !w.fr.y.empty()) s.fx.b = &w.fr; }
+      if (pb != path) { w.vp->speed.store(clampf(E("speed"), 0, 2)); w.vp->dir.store(E("dir") >= 0.5f ? -1 : 1); w.vp->bounce.store(E("ends") > 0.5f); }
+      w.vp->latest(w.fr); if (!w.vp->failed() && w.fr.w > 0 && !w.fr.y.empty()) s.fx.b = &w.fr;
+      std::string nb = clips[(size_t)((cb - 1) % n)]; nb = nb.substr(0, nb.find_last_of('.')); for (auto& ch : nb) ch = (char)std::toupper((unsigned char)ch); s.name += " + " + nb; }   // (both names under the picture)
     return s; };
   // BRIGHT and MOVEMENT: how light the picture is, and how much it changed since the last frame (on a 40 x 24 grid), for STAGE's outputs
   auto measure = [&](Module* m, const VideoFrame* f) { StageRun& R = stageRuns[m]; if (!f || f->w <= 0 || f->y.empty()) { m->disp[10].store(0); m->disp[11].store(0); R.small.clear(); return; }
@@ -1107,7 +1104,8 @@ int main(int argc, char** argv) {
     canvas.fine = letters < 2 && scale >= 1.95f; canvas.letterCase = letters;   // below 2x: the classic ones (they'd be too small to read)
     ui.shiftHeld = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0 || ui.stickyShift > 0;   // (the top bar's SHIFT counts as held)
     // STAGE: the clips there are (looked at every few seconds), each STAGE module's video small on the module, the players no one wants any more stopped
-    if ((clipsT -= dt) <= 0) { clipsT = 3; clips = listVideos(videoDir); }
+    if ((clipsT -= dt) <= 0) { clipsT = 3; clips = listVideos(videoDir); ui.stageClipNames.clear();
+      for (auto& c : clips) { std::string n = c.substr(0, c.find_last_of('.')); for (auto& ch : n) ch = (char)std::toupper((unsigned char)ch); ui.stageClipNames.push_back(n); } }
     // SOURCE CAMERA: open the first camera while a STAGE wants it (the system may ask first), its newest picture each frame; shut it a few seconds after
     if (cam.wanted) { cam.idle = 0;
       if (!cam.c && (cam.retry -= dt) <= 0) { cam.retry = 3; cam.note.clear(); if (!cam.inited) cam.inited = SDL_InitSubSystem(SDL_INIT_CAMERA);

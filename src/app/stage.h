@@ -45,11 +45,10 @@ std::vector<std::string> listVideos(const std::string& dir);
 // colour wheel), SATURATION (0 grey, 1 as it was, 2 twice), BRIGHTNESS (-1 to 1) and CONTRAST (0 flat, 1 as it was, 2 twice)
 struct StageLook { int mode = 0; float hue = 0, sat = 1, bright = 0, contrast = 1; };
 
-// what's done to the picture: MIRROR (0 off, 1 sides, 2 up and down, 3 four ways, 4 kaleidoscope of SEGMENTS), turned by
-// SPIN (turns); ZOOM (1 as it is, up to 4) about the middle, moved by (dx, dy) (screen heights); TRAILS (0-1: how long each
-// frame lingers); DITHER (0 grid, 1 noise, 2 lines, 3 flat); FLASH (0-1, now: 0 bright, 1 inverted); GLITCH (0-1, now: rows
-// shifted); MIX (0-1) towards a second clip b; seed: this frame's dice; dt: how long since the last frame
-struct StageFx { int mirror = 0, segments = 6, dither = 0, flashStyle = 0; float spin = 0, zoom = 1, dx = 0, dy = 0, trails = 0, flash = 0, glitch = 0, mix = 0, dt = 1 / 30.f;
+// what's done to the picture: turned by SPIN (turns); ZOOM (1 as it is, up to 4) about the middle, moved by (dx, dy) (screen
+// heights); TRAILS (0-1: how long each frame lingers); DITHER (0 grid, 1 noise, 2 lines, 3 flat); MIX (0-1) towards a second
+// clip b; seed: this frame's dice; dt: how long since the last frame
+struct StageFx { int dither = 0; float spin = 0, zoom = 1, dx = 0, dy = 0, trails = 0, mix = 0, dt = 1 / 30.f;
   unsigned seed = 1; const VideoFrame* b = nullptr; };
 struct StageTrail { std::vector<float> v; int cw = 0, ch = 0, mode = -1; };   // TRAILS' memory of the last frames (one for each picture made)
 

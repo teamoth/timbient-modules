@@ -173,7 +173,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "div", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
-    {"stage", {"open", "rec", "stfold", "|", "source", "clip", "next", "nextdoes", "startat", "|", "clipb", "mix", "|", "pix", "fade", "speed", "dir", "ends", "|", "mirror", "segments", "spin", "zoom", "drift", "trails", "dither", "|", "flash", "flashst", "glitch", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "|", "folder"}},
+    {"stage", {"open", "rec", "stfold", "|", "source", "clip", "next", "nextdoes", "startat", "|", "clipb", "mix", "|", "pix", "fade", "speed", "dir", "ends", "|", "spin", "zoom", "drift", "trails", "dither", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "|", "folder"}},
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
   };
   auto sp = SPEC.find(d->type);
@@ -205,7 +205,6 @@ static bool hiddenRow(const UiMod& u, int j, const std::vector<UiCable>* cables 
   const ModuleDef* d = u.m->def; const ParamDef& q = d->params[j]; const auto P = [&](const char* k) { const int i = d->paramIndex(k); return i >= 0 ? u.m->p[i].load() : 0.f; };
   if (q.only == "file" && P("src") < 0.5f) return true;                 // STRETCH: only for a loaded file
   if (q.only == "chords" && (P("mode") < 0.5f || P("mode") > 1.5f)) return true;   // PITCH TO NOTES: VOICES is for CHORDS
-  if (q.only == "kaleido" && P("mirror") < 3.5f) return true;   // STAGE: SEGMENTS is for KALEIDO
   if (q.only == "wander" && P("path") < 4.5f) return true;              // KEY JOURNEY: HOME PULL is for WANDER
   if (q.only == "held" && P("src") < 0.5f) return true;                 // GRAIN LOOPER LIVE: nothing held to edit
   if (q.only == "overdub" && P("recmode") < 0.5f) return true;          // SAMPLER: KEEP is for OVERDUB
@@ -696,6 +695,7 @@ void Ui::trackerWatch(UiMod& u) {   // notes typed in through ENTER arrive from 
 // a time as the screen shows it: 0:02.40, or 12.4S
 static std::string timeText(double t) { char b[24]; if (t >= 60) std::snprintf(b, 24, "%d:%05.2f", (int)(t / 60), t - 60 * (int)(t / 60)); else std::snprintf(b, 24, t < 10 ? "%.2fS" : "%.1fS", t); return b; }
 // a setting's value for the status line. SAMPLE's START and LENGTH: as times in the loaded sound
+static const std::vector<std::string>* gClipNames = nullptr;   // (the Ui's stageClipNames, for valueText)
 static std::string valueText(const UiMod& u, int j, float v, int root) {
   const ParamDef& q = u.m->def->params[j];
   if (u.m->def->type == "sample" && (q.key == "start" || q.key == "len")) { const double dur = u.snd[std::max(0, std::min(UiMod::SLOTS - 1, u.shown))].secs;
@@ -705,6 +705,8 @@ static std::string valueText(const UiMod& u, int j, float v, int root) {
       return timeText(std::max(0.05, v * (dur - st * dur))); } }
   if (j == u.m->def->keyIdx && u.m->keyIn.load() >= 0) return std::string(KEY_NAMES[u.m->keyIn.load() % 12]) + " (JOURNEY)";   // a patched KEY socket: the key it's being sent
   if (j == u.m->def->scaleIdx && u.m->scaleIn.load() >= 0 && u.m->scaleIn.load() < (int)scales().size()) return std::string(scales()[u.m->scaleIn.load()].name);
+  if (u.m->def->type == "stage" && (q.key == "clip" || q.key == "clipb") && gClipNames && !gClipNames->empty()) {   // VIDEO and VIDEO B: the clip's name
+    const int c = (int)std::lround(v); if (c < 1) return "OFF"; std::string n = (*gClipNames)[(size_t)((c - 1) % (int)gClipNames->size())]; if (n.size() > 11) n = n.substr(0, 10) + "."; return n; }   /* (cut short to fit) */
   if (u.m->def->type == "nloop" && (q.key == "lenb" || q.key == "start")) { const float bs = u.m->disp[7].load(); if (bs > 0) return fmtParam(q, v, root) + " (" + timeText(v * bs) + ")"; }   // beats, and how long that is now
   return fmtParam(q, v, root);
 }
@@ -845,7 +847,7 @@ void Ui::drawStashed(Canvas& c, Stash& s, float dt, bool folded) {
 }
 
 void Ui::draw(Canvas& c, float dt) {
-  stagePrevAt.clear();
+  stagePrevAt.clear(); gClipNames = &stageClipNames;
   touchOn = touchControls;
   lastW = c.W; lastH = c.H; if (centrePending) { centrePending = false; centreView(); }
   blink += dt;
@@ -1666,6 +1668,12 @@ void Ui::pointerUp(float sx, float sy) {
     const int x0 = std::min(d.vx0, wx), x1 = std::max(d.vx0, wx), y0 = std::min(d.vy0, wy), y1 = std::max(d.vy0, wy); int n = 0;
     for (auto& up : mods) { const Geom g = geom(*up); if (up->x < x1 && up->x + g.w > x0 && up->y < y1 && up->y + g.h > y0 && !isPicked(up->m->id)) { picked.push_back(up->m->id); n++; } }
     status(picked.empty() ? std::string("NOTHING SELECTED (THE BOX TOUCHED NO MODULES)") : std::to_string(picked.size()) + " SELECTED: DRAG A TITLE TO MOVE THEM, RIGHT-CLICK FOR MORE", 3); (void)n; return; }
+  if (d.kind == D_PARAM && !d.moved && !d.held && d.m && d.m->m->def->type == "stage" && !stageClipNames.empty() && (d.m->m->def->params[d.k].key == "clip" || d.m->m->def->params[d.k].key == "clipb")) {
+    // VIDEO and VIDEO B: a tap offers the clips by name
+    const bool b = d.m->m->def->params[d.k].key == "clipb"; Dropdown q; if (b) q.items.push_back("OFF"); for (auto& n : stageClipNames) q.items.push_back(n);
+    q.x = (int)sx + 2; q.y = (int)sy + 2; const int id = d.m->m->id, k = d.k;
+    q.pick = [this, id, k, b](int i) { UiMod* t = byId(id); if (!t || i < 0) return; const float v = (float)(b ? i : i + 1); t->m->p[k].store(v); changed(); };
+    openDropdown(q); return; }
   if (d.kind == D_PARAM && !d.moved && !d.held && d.m) { tapRow(d.m, d.k); }   // a tap that didn't drag: three or more in rhythm set a speed row
   if (d.kind == D_NLOOP) { changed(); return; }
   if (d.kind == D_BROWSE) { if (!d.moved) browserPick(d.k); return; }

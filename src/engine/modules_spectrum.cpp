@@ -46,8 +46,7 @@ struct Stage : Module {
   void next() {
     if (p[NEXTDOES].load() < 0.5f) { const float c = p[CLIP].load(); p[CLIP].store(c >= 64 ? 1.f : c + 1); }   // (the app wraps it to how many clips there are; and picks one for RANDOM CLIP)
     disp[0].store(disp[0].load() + 1); }
-  // FLASH and GLITCH: counted too (disp[1], disp[2]); the app does them
-  void trig(int port, const Event&) override { if (port == 0) next(); else if (port == 1 || port == 2) disp[port].store(disp[port].load() + 1); }
+  void trig(int port, const Event&) override { if (port == 0) next(); }
   void action(const std::string& k) override { if (k == "next") next(); }
   // BRIGHT and MOVEMENT: how light the picture is and how much it's moving, as modulation (the app measures them: disp[10], disp[11])
   float br = 0, mv = 0;
@@ -55,7 +54,7 @@ struct Stage : Module {
     br += (clampf(disp[10].load(std::memory_order_relaxed), 0, 1) - br) * k; mv += (clampf(disp[11].load(std::memory_order_relaxed), 0, 1) - mv) * k;
     modOut[0] = br * 2 - 1; modOut[1] = mv * 2 - 1; }
 };
-static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Trig}, {"FLASH", PType::Trig}, {"GLITCH", PType::Trig}}, {{"BRIGHT", PType::Mod}, {"MOVEMENT", PType::Mod}},
+static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Trig}}, {{"BRIGHT", PType::Mod}, {"MOVEMENT", PType::Mod}},
   {ST("clip", "VIDEO", 1, 64, 1), stepper(ST("pix", "PIXEL SIZE", 1, 12, 3)), pct("fade", "FADE", 0.8f),
    fmt(pr("speed", "SPEED", 0, 2, 1), [](float v) { char b[16]; std::snprintf(b, 16, "X%.2f", v); return std::string(b); }),
    ACT("open", "STAGE WINDOW"), ACT("next", "NEXT VIDEO"), ACT("folder", "VIDEO FOLDER"),
@@ -66,11 +65,9 @@ static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Tr
    fmt(pr("contrast", "CONTRAST", 0, 2, 1), [](float v) { char b[16]; std::snprintf(b, 16, "%.0f%%", v * 100); return std::string(b); }),
    fmt(pr("dir", "DIRECTION", 0, 1, 0), [](float v) { return std::string(v < 0.5f ? "FORWARDS" : "BACKWARDS"); }),
    OP("startat", "START AT", {"START", "RANDOM"}, 0), OP("nextdoes", "ON NEXT", {"NEW CLIP", "SAME CLIP", "RANDOM"}, 0), OP("ends", "AT THE END", {"LOOP", "BOUNCE"}, 0), OP("stfold", "MODULES", {"OPEN", "FOLDED"}, 0),
-   OP("mirror", "MIRROR", {"OFF", "SIDES", "UP+DOWN", "FOUR WAY", "KALEIDO"}, 0), only(stepper(noMod(ST("segments", "SEGMENTS", 3, 12, 6))), "kaleido"),
    fmt(pr("spin", "SPIN", -1, 1, 0), [](float v) { char b[16]; std::snprintf(b, 16, "%+.0f", v * 100); return std::string(b); }),
    fmt(pr("zoom", "ZOOM", 1, 4, 1), [](float v) { char b[16]; std::snprintf(b, 16, "X%.1f", v); return std::string(b); }),
    pct("drift", "DRIFT", 0), pct("trails", "TRAILS", 0), OP("dither", "DITHER", {"GRID", "NOISE", "LINES", "FLAT"}, 0),
-   pct("flash", "FLASH", 0.8f), OP("flashst", "FLASH TYPE", {"BRIGHT", "INVERT"}, 0), pct("glitch", "GLITCH", 0.6f),
-   fmt(ST("clipb", "VIDEO B", 0, 64, 0), [](float v) { char b[16]; if (v < 0.5f) return std::string("OFF"); std::snprintf(b, 16, "%.0f", v); return std::string(b); }), pct("mix", "MIX", 0.5f), OP("source", "SOURCE", {"CLIPS", "CAMERA", "PIXELS"}, 0), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0), ACT("rec", "RECORD STAGE")}, 46, 68, false, [] { return new Stage(); }});
+      fmt(ST("clipb", "VIDEO B", 0, 64, 0), [](float v) { char b[16]; if (v < 0.5f) return std::string("OFF"); std::snprintf(b, 16, "%.0f", v); return std::string(b); }), pct("mix", "MIX", 0.5f), OP("source", "SOURCE", {"CLIPS", "CAMERA", "PIXELS"}, 0), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0), ACT("rec", "RECORD STAGE")}, 46, 68, false, [] { return new Stage(); }});
 
 }  // namespace tb

@@ -181,14 +181,11 @@ void stageBackground(const VideoFrame* f, int px, float fade, const StageLook& l
   if (trail && (trail->cw != cw || trail->ch != ch || trail->mode != planes)) { trail->cw = 0; }
   const float keep = trails ? std::pow(std::min(0.985f, fx.trails * 0.985f), std::max(0.f, fx.dt) * 30) : 0.f;   // how much of the last frames stays
   if (trails && trail->cw == 0) { trail->v.assign((size_t)cw * ch * planes, -1.f); trail->cw = cw; trail->ch = ch; trail->mode = planes; }
-  // where on screen each sample is (in screen heights, the middle 0), through MIRROR, SPIN, ZOOM and the drift, to a place in the clip
-  const float A = (float)cw / ch, zoom = std::max(1.f, fx.zoom), seg = 6.2831853f / std::max(2, fx.segments), turnA = fx.spin * 6.2831853f;
+  // where on screen each sample is (in screen heights, the middle 0), through SPIN, ZOOM and the drift, to a place in the clip
+  const float A = (float)cw / ch, zoom = std::max(1.f, fx.zoom), turnA = fx.spin * 6.2831853f;
   const float csA = std::cos(turnA), snA = std::sin(turnA);
   auto where = [&](float X, float Y, float& u, float& v, const VideoFrame* fr) {
     float x = X * A, y = Y;
-    if (fx.mirror == 1 || fx.mirror == 3) x = -std::fabs(x);
-    if (fx.mirror == 2 || fx.mirror == 3) y = -std::fabs(y);
-    if (fx.mirror == 4) { const float r = std::sqrt(x * x + y * y); float t = std::atan2(y, x); t = std::fmod(t, seg); if (t < 0) t += seg; if (t > seg * 0.5f) t = seg - t; x = r * std::cos(t); y = r * std::sin(t); }
     if (std::fabs(turnA) > 1e-5f) { const float x2 = x * csA - y * snA, y2 = x * snA + y * csA; x = x2; y = y2; }
     x = x / zoom + fx.dx; y = y / zoom + fx.dy;
     const float FA = (float)fr->w / fr->h, k = std::max(1.f, A / FA);   // the clip covers the screen
@@ -215,7 +212,6 @@ void stageBackground(const VideoFrame* f, int px, float fade, const StageLook& l
       RGB c{y + 1.402f * v, y - 0.344f * u - 0.714f * v, y + 1.772f * u}; c = turn(c, lk.hue, lk.sat); val[0] = tone(c.r, lk); val[1] = tone(c.g, lk); val[2] = tone(c.b, lk); }
     else val[0] = tone(y, lk);
     for (int q = 0; q < planes; q++) { float& w = val[q]; w = std::max(0.f, std::min(1.f, w));
-      if (fx.flash > 0.001f) w = fx.flashStyle ? w + (1 - 2 * w) * fx.flash : w + (1 - w) * fx.flash;   // FLASH: brighter, or turned inside out
       if (trails) { float& m = trail->v[((size_t)j * cw + i) * planes + q]; m = m < 0 ? w : m * keep + w * (1 - keep); w = m; } }
     if (colour) {
       RGB c{val[0], val[1], val[2]}; c = {bg.r + (c.r - bg.r) * fade, bg.g + (c.g - bg.g) * fade, bg.b + (c.b - bg.b) * fade};
@@ -226,12 +222,6 @@ void stageBackground(const VideoFrame* f, int px, float fade, const StageLook& l
       int r = 0; while (r < n - 2 && target > L[r + 1]) r++;   // where it falls between two shades
       const float span = L[r + 1] - L[r], fr = span > 1e-6f ? std::max(0.f, std::min(1.f, (target - L[r]) / span)) : 0.f;
       cell[(size_t)j * cw + i] = idx[ramp[fr > t ? r + 1 : r]]; } }
-  // GLITCH: bands of rows slid sideways
-  if (fx.glitch > 0.001f) { std::vector<uint8_t> row((size_t)cw); unsigned h = fx.seed * 2654435761u + 7;
-    for (int j = 0; j < ch;) { h = hash3(h, j, 99); const int bh = 1 + (int)(h % 6); h = hash3(h, 5, j);
-      if ((h & 0xffff) / 65536.f < fx.glitch * 0.7f) { h = hash3(h, 11, j); const int sh = (int)(((h & 0xffff) / 65536.f * 2 - 1) * fx.glitch * cw * 0.35f);
-        for (int jj = j; jj < std::min(ch, j + bh); jj++) { uint8_t* rp = &cell[(size_t)jj * cw]; for (int i = 0; i < cw; i++) row[(size_t)i] = rp[((i - sh) % cw + cw) % cw]; std::memcpy(rp, row.data(), (size_t)cw); } }
-      j += bh; } }
   for (int y = 0; y < SH; y++) { const uint8_t* rowp = &cell[(size_t)(y / px) * cw]; uint8_t* o = out + (size_t)y * SW; for (int x = 0; x < SW; x++) o[x] = rowp[x / px]; }
 }
 
