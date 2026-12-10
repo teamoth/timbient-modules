@@ -173,7 +173,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "div", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
-    {"stage", {"open", "stfold", "|", "clip", "next", "nextdoes", "startat", "|", "pix", "fade", "speed", "dir", "ends", "|", "colour", "hue", "sat", "bright", "contrast", "|", "folder"}},
+    {"stage", {"open", "stfold", "|", "clip", "next", "nextdoes", "startat", "|", "clipb", "mix", "|", "pix", "fade", "speed", "dir", "ends", "|", "mirror", "segments", "spin", "zoom", "drift", "trails", "dither", "|", "flash", "flashst", "glitch", "|", "colour", "hue", "sat", "bright", "contrast", "|", "folder"}},
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
   };
   auto sp = SPEC.find(d->type);
@@ -205,6 +205,7 @@ static bool hiddenRow(const UiMod& u, int j, const std::vector<UiCable>* cables 
   const ModuleDef* d = u.m->def; const ParamDef& q = d->params[j]; const auto P = [&](const char* k) { const int i = d->paramIndex(k); return i >= 0 ? u.m->p[i].load() : 0.f; };
   if (q.only == "file" && P("src") < 0.5f) return true;                 // STRETCH: only for a loaded file
   if (q.only == "chords" && (P("mode") < 0.5f || P("mode") > 1.5f)) return true;   // PITCH TO NOTES: VOICES is for CHORDS
+  if (q.only == "kaleido" && P("mirror") < 3.5f) return true;   // STAGE: SEGMENTS is for KALEIDO
   if (q.only == "wander" && P("path") < 4.5f) return true;              // KEY JOURNEY: HOME PULL is for WANDER
   if (q.only == "held" && P("src") < 0.5f) return true;                 // GRAIN LOOPER LIVE: nothing held to edit
   if (q.only == "overdub" && P("recmode") < 0.5f) return true;          // SAMPLER: KEEP is for OVERDUB
