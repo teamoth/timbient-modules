@@ -790,7 +790,7 @@ int main(int argc, char** argv) {
     if (!verts.empty() && !SDL_RenderGeometry(r, atl, verts.data(), (int)verts.size(), vidx.data(), (int)vidx.size()) && atl) { SDL_DestroyTexture(atl); atl = nullptr; if (mainWin) atlasErr = SDL_GetError(); } };   // it failed: dot by dot from now on
   // ---- the STAGE WINDOW: what the patch looked like before the top bar and menus went on (onPatchDrawn), over the STAGE module's video ----
   SDL_Window* stWin = nullptr; SDL_Renderer* stRen = nullptr; SDL_Texture *stTex = nullptr, *stAtlas = nullptr; int stTexW = 0, stTexH = 0; bool stFull = false;
-  Canvas stCv, oldCv, oldTxt; std::vector<uint8_t> snapBuf, bgNew, bgOld, pasted; std::vector<uint32_t> snapStamp; std::vector<Canvas::TextRun> snapRuns; int snapW = 0, snapH = 0; std::vector<Ui::Rect> snapPrev, oldPrev;
+  Canvas stCv, oldCv, oldTxt, foldCv; std::vector<uint8_t> snapBuf, bgNew, bgOld, pasted; std::vector<uint32_t> snapStamp; std::vector<Canvas::TextRun> snapRuns; int snapW = 0, snapH = 0; std::vector<Ui::Rect> snapPrev, oldPrev;
   ui.onPatchDrawn = [&](Canvas& c) { if (!stWin) return; snapBuf = c.buf; snapStamp = c.stamp; snapRuns = c.runs; snapW = c.W; snapH = c.H; snapPrev = ui.stagePrevAt; };
   auto stageClose = [&] { if (stTex) SDL_DestroyTexture(stTex); if (stAtlas) SDL_DestroyTexture(stAtlas); if (stRen) SDL_DestroyRenderer(stRen); if (stWin) SDL_DestroyWindow(stWin);
     stTex = stAtlas = nullptr; stRen = nullptr; stWin = nullptr; stTexW = stTexH = 0; stFull = false; snapW = snapH = 0; };
@@ -809,10 +809,10 @@ int main(int argc, char** argv) {
   struct VSlot { std::unique_ptr<VideoPlayer> vp; VideoFrame fr; bool used = false; };
   std::map<std::string, VSlot> vids; std::vector<std::string> clips; float clipsT = 0; std::map<const Module*, float> nextSeen;   // (each STAGE's count of NEXTs, as last seen)
   auto rand01 = [] { static uint32_t r = (uint32_t)SDL_GetTicksNS() | 1u; r ^= r << 13; r ^= r >> 17; r ^= r << 5; return (r >> 8) / 16777216.f; };
-  struct StageSrc { const VideoFrame* fr = nullptr; int px = 3; float fade = 0; StageLook look; std::string name, note; };
+  struct StageSrc { const VideoFrame* fr = nullptr; int px = 3; float fade = 0; StageLook look; bool folded = false; std::string name, note; };
   auto stageSrc = [&](UiMod* u) { StageSrc s; Module* m = u->m; const ModuleDef* d = m->def;
     auto E = [&](const char* k) { const int i = d->paramIndex(k); return i < 0 ? 0.f : !d->params[(size_t)i].opts.empty() ? m->p[i].load(std::memory_order_relaxed) : m->eff[i].load(std::memory_order_relaxed); };   /* (a choice: as set; the rest as modulated) */
-    s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.fade = clampf(E("fade"), 0, 1);
+    s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.fade = clampf(E("fade"), 0, 1); s.folded = E("stfold") > 0.5f;
     s.look.mode = std::max(0, std::min(2, (int)std::lround(E("colour")))); s.look.hue = E("hue"); s.look.sat = clampf(E("sat"), 0, 2); s.look.bright = clampf(E("bright"), -1, 1); s.look.contrast = clampf(E("contrast"), 0, 2);
     const int n = (int)clips.size(); if (!n) { s.note = "NO VIDEOS YET. VIDEO FOLDER OPENS THE FOLDER FOR .MPG CLIPS"; return s; }
     const int ci = d->paramIndex("clip"); const int c0 = (int)std::lround(m->p[ci].load()); if (c0 > n) m->p[ci].store((float)((c0 - 1) % n + 1));   // past the last: round to the first
@@ -1101,17 +1101,23 @@ int main(int argc, char** argv) {
         // the patch on top: every pixel that isn't the background, and the whole of each module (a display's dark parts too).
         // While blending: the last session's patch too, dissolving into this one's (its letters until halfway, then this one's)
         const int ox = (SW - snapW) / 2, oy = (SH - snapH) / 2;
+        // MODULES FOLDED: the stage window's patch drawn again with every module folded shut (your screen stays as it is)
+        const bool folded = srcNew.folded;
+        if (folded) { if (foldCv.W != snapW || foldCv.H != snapH) foldCv.resize(snapW, snapH); std::memcpy(foldCv.pal, canvas.pal, sizeof foldCv.pal); foldCv.fine = canvas.fine; foldCv.letterCase = canvas.letterCase;
+          foldCv.beginFrame(); ui.drawPatch(foldCv, true); snapBuf = foldCv.buf; snapStamp = foldCv.stamp; snapRuns = foldCv.runs; snapPrev = ui.stagePrevAt; }
         auto modMask = [&](const std::vector<std::unique_ptr<UiMod>>& ms, int vx, int vy) { std::vector<uint8_t> m((size_t)snapW * snapH, 0);
+          std::vector<char> f0; for (auto& up : ms) { f0.push_back(up->fold); if (folded) up->fold = true; }
           for (auto& up : ms) { const Ui::Geom g = ui.geom(*up); const int x0 = std::max(0, up->x - vx), y0 = std::max(0, up->y - vy), x1 = std::min(snapW, up->x - vx + g.w), y1 = std::min(snapH, up->y - vy + g.h);
-            for (int y = y0; y < y1; y++) std::memset(&m[(size_t)y * snapW + x0], 1, (size_t)std::max(0, x1 - x0)); } return m; };
+            for (int y = y0; y < y1; y++) std::memset(&m[(size_t)y * snapW + x0], 1, (size_t)std::max(0, x1 - x0)); } { size_t fi = 0; for (auto& up : ms) up->fold = f0[fi++] != 0; } return m; };
         const std::vector<uint8_t> inMod = modMask(ui.mods, ui.viewX, ui.viewY);
         const bool two = blendStash.held && ui.blendAt >= 0 && !blendStash.mods.empty();
         std::vector<uint8_t> inOld;
         if (two) { if (oldCv.W != snapW || oldCv.H != snapH) oldCv.resize(snapW, snapH); std::memcpy(oldCv.pal, canvas.pal, sizeof oldCv.pal); oldCv.fine = canvas.fine; oldCv.letterCase = canvas.letterCase;
-          oldCv.beginFrame(); ui.drawStashed(oldCv, blendStash, dt); oldPrev = ui.stagePrevAt; inOld = modMask(blendStash.mods, blendStash.viewX, blendStash.viewY); }
+          oldCv.beginFrame(); ui.drawStashed(oldCv, blendStash, dt, folded); oldPrev = ui.stagePrevAt; inOld = modMask(blendStash.mods, blendStash.viewX, blendStash.viewY); }
         // the STAGE modules' small pictures aren't shown on the stage (the video's all round them): the module's own panel there instead
-        auto hidePrev = [&](std::vector<uint8_t>& b, const std::vector<Ui::Rect>& rs) { for (const auto& r : rs) { if (r.x < 1 || r.y < 0 || r.x + r.w > snapW || r.y + r.h > snapH) continue;
-          const uint8_t panel = b[(size_t)r.y * snapW + r.x - 1]; for (int y = r.y; y < r.y + r.h; y++) std::memset(&b[(size_t)y * snapW + r.x], panel, (size_t)r.w); } };
+        auto hidePrev = [&](std::vector<uint8_t>& b, const std::vector<Ui::Rect>& rs) { for (const auto& r : rs) { if (r.x < 1 || r.x >= snapW || r.y + r.h <= 0 || r.y >= snapH) continue;   // (cut to the screen's edges)
+          const int y0 = std::max(0, r.y), y1 = std::min(snapH, r.y + r.h), wv = std::min(r.w, snapW - r.x); const uint8_t panel = b[(size_t)y0 * snapW + r.x - 1];
+          for (int y = y0; y < y1; y++) std::memset(&b[(size_t)y * snapW + r.x], panel, (size_t)wv); } };
         hidePrev(snapBuf, snapPrev); if (two) hidePrev(oldCv.buf, oldPrev);
         // the letters dissolve too: each set shows only where its patch does (elsewhere marked as drawn over)
         if (two) { if (oldTxt.W != SW || oldTxt.H != SH) oldTxt.resize(SW, SH); std::memcpy(oldTxt.pal, stCv.pal, sizeof oldTxt.pal); oldTxt.letterCase = stCv.letterCase; oldTxt.fine = stCv.fine;

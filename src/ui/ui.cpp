@@ -173,7 +173,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "div", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
-    {"stage", {"open", "|", "clip", "next", "nextdoes", "startat", "|", "pix", "fade", "speed", "dir", "ends", "|", "colour", "hue", "sat", "bright", "contrast", "|", "folder"}},
+    {"stage", {"open", "stfold", "|", "clip", "next", "nextdoes", "startat", "|", "pix", "fade", "speed", "dir", "ends", "|", "colour", "hue", "sat", "bright", "contrast", "|", "folder"}},
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
   };
   auto sp = SPEC.find(d->type);
@@ -816,11 +816,21 @@ void Ui::centreView() {
   viewX = x1 - x0 <= vw ? (x0 + x1) / 2 - vw / 2 : x0 - 4;
   viewY = (y1 - y0 <= vh ? (y0 + y1) / 2 - vh / 2 : y0 - 4) - TOP;
 }
-void Ui::drawStashed(Canvas& c, Stash& s, float dt) {
+void Ui::drawPatch(Canvas& c, bool folded) {
+  std::vector<char> f0; for (auto& u : mods) { f0.push_back(u->fold); if (folded) u->fold = true; }
+  auto d0 = drag; drag = decltype(drag)(); auto p0 = picked; picked.clear(); const float sel0 = selT, b0 = blink; selT = 0; const bool cp = centrePending; centrePending = false;
+  patchOnly = true; draw(c, 0); patchOnly = false;
+  blink = b0; selT = sel0; centrePending = cp; picked = p0; drag = d0;
+  size_t i = 0; for (auto& u : mods) u->fold = f0[i++] != 0;
+}
+
+void Ui::drawStashed(Canvas& c, Stash& s, float dt, bool folded) {
   if (!s.held) return;
   std::swap(mods, s.mods); std::swap(cables, s.cables); std::swap(viewX, s.viewX); std::swap(viewY, s.viewY); Engine* e0 = eng; if (s.eng) eng = s.eng;
   auto d0 = drag; drag = decltype(drag)(); auto p0 = picked; picked.clear(); const float sel0 = selT, b0 = blink; selT = 0; const bool cp = centrePending; centrePending = false;
+  std::vector<char> f0; for (auto& u : mods) { f0.push_back(u->fold); if (folded) u->fold = true; }
   patchOnly = true; draw(c, dt); patchOnly = false;
+  { size_t i = 0; for (auto& u : mods) u->fold = f0[i++] != 0; }
   blink = b0; selT = sel0; centrePending = cp; picked = p0; drag = d0; eng = e0;
   std::swap(mods, s.mods); std::swap(cables, s.cables); std::swap(viewX, s.viewX); std::swap(viewY, s.viewY);
 }
