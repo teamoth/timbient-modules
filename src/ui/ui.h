@@ -120,7 +120,7 @@ public:
   void removeGently(UiMod* u);   // the × button: bridges an effect's chain, lets its sound ring out
   bool connect(UiMod* a, int outPort, UiMod* b, int inPort);
   bool connect(UiMod* a, const std::string& outPort, UiMod* b, const std::string& inPort);
-  bool modulate(UiMod* src, UiMod* dst, int paramIndex);
+  bool modulate(UiMod* src, UiMod* dst, int paramIndex, int port = -1);   // port: which of src's outputs (none: its MOD, or CC)
   void unplug(const UiCable& c);
   void set(UiMod* m, const std::string& k, float v);
   void clearPatch();

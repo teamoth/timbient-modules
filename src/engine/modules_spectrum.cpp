@@ -49,8 +49,13 @@ struct Stage : Module {
   // FLASH and GLITCH: counted too (disp[1], disp[2]); the app does them
   void trig(int port, const Event&) override { if (port == 0) next(); else if (port == 1 || port == 2) disp[port].store(disp[port].load() + 1); }
   void action(const std::string& k) override { if (k == "next") next(); }
+  // BRIGHT and MOVEMENT: how light the picture is and how much it's moving, as modulation (the app measures them: disp[10], disp[11])
+  float br = 0, mv = 0;
+  void render(int a, int b) override { modPorts = true; const float k = 1 - std::exp(-(b - a) / sr / 0.08f);
+    br += (clampf(disp[10].load(std::memory_order_relaxed), 0, 1) - br) * k; mv += (clampf(disp[11].load(std::memory_order_relaxed), 0, 1) - mv) * k;
+    modOut[0] = br * 2 - 1; modOut[1] = mv * 2 - 1; }
 };
-static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Trig}, {"FLASH", PType::Trig}, {"GLITCH", PType::Trig}}, {},
+static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Trig}, {"FLASH", PType::Trig}, {"GLITCH", PType::Trig}}, {{"BRIGHT", PType::Mod}, {"MOVEMENT", PType::Mod}},
   {ST("clip", "VIDEO", 1, 64, 1), stepper(ST("pix", "PIXEL SIZE", 1, 12, 3)), pct("fade", "FADE", 0.8f),
    fmt(pr("speed", "SPEED", 0, 2, 1), [](float v) { char b[16]; std::snprintf(b, 16, "X%.2f", v); return std::string(b); }),
    ACT("open", "STAGE WINDOW"), ACT("next", "NEXT VIDEO"), ACT("folder", "VIDEO FOLDER"),
@@ -66,6 +71,6 @@ static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Tr
    fmt(pr("zoom", "ZOOM", 1, 4, 1), [](float v) { char b[16]; std::snprintf(b, 16, "X%.1f", v); return std::string(b); }),
    pct("drift", "DRIFT", 0), pct("trails", "TRAILS", 0), OP("dither", "DITHER", {"GRID", "NOISE", "LINES", "FLAT"}, 0),
    pct("flash", "FLASH", 0.8f), OP("flashst", "FLASH TYPE", {"BRIGHT", "INVERT"}, 0), pct("glitch", "GLITCH", 0.6f),
-   fmt(ST("clipb", "VIDEO B", 0, 64, 0), [](float v) { char b[16]; if (v < 0.5f) return std::string("OFF"); std::snprintf(b, 16, "%.0f", v); return std::string(b); }), pct("mix", "MIX", 0.5f), OP("source", "SOURCE", {"CLIPS", "CAMERA", "PIXELS"}, 0)}, 46, 68, false, [] { return new Stage(); }});
+   fmt(ST("clipb", "VIDEO B", 0, 64, 0), [](float v) { char b[16]; if (v < 0.5f) return std::string("OFF"); std::snprintf(b, 16, "%.0f", v); return std::string(b); }), pct("mix", "MIX", 0.5f), OP("source", "SOURCE", {"CLIPS", "CAMERA", "PIXELS"}, 0), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0)}, 46, 68, false, [] { return new Stage(); }});
 
 }  // namespace tb

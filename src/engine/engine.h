@@ -89,6 +89,7 @@ public:
   std::vector<std::array<std::array<float, BLOCK>, 2>> in, out;
   EventQueue events;               // triggers waiting for this module
   float modv = 0;                  // this module's MOD output (-1..1)
+  float modOut[8] = {}; bool modPorts = false;   // or, for a module with more than one (STAGE): each output's own, by port
   std::atomic<bool> mute{false}, solo{false};
   std::atomic<float> flash{0};     // lights the header when it fires (shown on screen)
   std::atomic<unsigned> fires[8] = {};

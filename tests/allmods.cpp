@@ -314,6 +314,13 @@ int main(int argc, char** argv) {
     float f0, p0, f5, p5; onset(ATK_MIN, f0, p0); onset(0.0005f, f5, p5);
     const bool ok = range && p0 > 0.02f && f0 > f5 * 1.3f; if (!ok) fails++;
     std::printf("attack: least is 0 (%s); first samples at 0 %.3f of %.3f, at 0.5ms %.3f of %.3f%s\n", range ? "shown 0MS" : "NOT", f0, p0, f5, p5, ok ? "" : "  WRONG"); ui.clearPatch(); }
+  // STAGE: BRIGHT and MOVEMENT go out as modulation, each from its own socket: MOVEMENT plugged into a REVERB's MIX moves it, BRIGHT's level doesn't
+  { ui.clearPatch(); UiMod* st = ui.add("stage", 0, 20); UiMod* rv = ui.add("reverb", 100, 20); const int mk = rv->m->def->paramIndex("mix"); ui.set(rv, "mix", 0.5f);
+    const bool made = ui.modulate(st, rv, mk, st->m->def->outIndex("MOVEMENT"));
+    st->m->disp[10].store(1); st->m->disp[11].store(0); run(eng, 0.5f); const float still = rv->m->eff[mk].load();
+    st->m->disp[11].store(1); run(eng, 0.5f); const float moving = rv->m->eff[mk].load();
+    const bool ok = made && std::fabs(still - 0.5f) < 0.3f && moving > still + 0.1f; if (!ok) fails++;
+    std::printf("stage: MOVEMENT into a REVERB's MIX: plugged %d, still %.2f, moving %.2f%s\n", made, still, moving, ok ? "" : "  WRONG"); ui.clearPatch(); }
   // STAGE: a trigger into NEXT, or NEXT VIDEO, moves on a clip (round from 64 to 1)
   { Module* st = eng.create("stage", 995); st->prepare(); const int ci = st->def->paramIndex("clip"); Event ev; st->trig(0, ev); const float a = st->p[ci].load(); st->action("next"); const float b = st->p[ci].load();
     st->p[ci].store(64); st->trig(0, ev); const float c = st->p[ci].load();

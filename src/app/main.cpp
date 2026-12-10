@@ -810,11 +810,11 @@ int main(int argc, char** argv) {
   std::map<std::string, VSlot> vids; std::vector<std::string> clips; float clipsT = 0; std::map<const Module*, float> nextSeen;   // (each STAGE's count of NEXTs, as last seen)
   auto rand01 = [] { static uint32_t r = (uint32_t)SDL_GetTicksNS() | 1u; r ^= r << 13; r ^= r >> 17; r ^= r << 5; return (r >> 8) / 16777216.f; };
   struct StageSrc { const VideoFrame* fr = nullptr; int px = 3; float fade = 0; StageLook look; StageFx fx; bool folded = false; std::string name, note; };
-  struct StageRun { float flash = 0, glitchT = 0, wander = 0, turn = 0, seenF = -1, seenG = -1; unsigned seed = 1; };   // each STAGE's own goings-on: FLASH and GLITCH fading, where DRIFT and SPIN have got to
+  struct StageRun { float flash = 0, glitchT = 0, wander = 0, turn = 0, seenF = -1, seenG = -1; unsigned seed = 1, lastSeq = 0; const VideoFrame* lastFr = nullptr; std::vector<float> small; };   // each STAGE's own goings-on: FLASH and GLITCH fading, where DRIFT and SPIN have got to
   std::map<const Module*, StageRun> stageRuns; StageTrail trNew, trOld, trPrev;
   std::map<const Module*, PixelSource> pixSrc;   // SOURCE PIXELS: each STAGE's own made-up picture
   struct CamState { SDL_Camera* c = nullptr; VideoFrame fr; bool wanted = false, inited = false; float idle = 0, retry = 0; std::string note; } cam;   // SOURCE CAMERA: opened while a STAGE wants it
-  auto stageSrc = [&](UiMod* u, float fdt) { StageSrc s; Module* m = u->m; const ModuleDef* d = m->def;
+  auto stageSrc0 = [&](UiMod* u, float fdt) { StageSrc s; Module* m = u->m; const ModuleDef* d = m->def;
     auto E = [&](const char* k) { const int i = d->paramIndex(k); return i < 0 ? 0.f : !d->params[(size_t)i].opts.empty() ? m->p[i].load(std::memory_order_relaxed) : m->eff[i].load(std::memory_order_relaxed); };   /* (a choice: as set; the rest as modulated) */
     s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.fade = clampf(E("fade"), 0, 1); s.folded = E("stfold") > 0.5f;
     s.look.mode = std::max(0, std::min(2, (int)std::lround(E("colour")))); s.look.hue = E("hue"); s.look.sat = clampf(E("sat"), 0, 2); s.look.bright = clampf(E("bright"), -1, 1); s.look.contrast = clampf(E("contrast"), 0, 2);
@@ -850,6 +850,14 @@ int main(int argc, char** argv) {
       if (pb != path) { w.vp->speed.store(held ? 0.f : clampf(E("speed"), 0, 2)); w.vp->dir.store(E("dir") >= 0.5f ? -1 : 1); w.vp->bounce.store(E("ends") > 0.5f); }
       w.vp->latest(w.fr); if (!w.vp->failed() && w.fr.w > 0 && !w.fr.y.empty()) s.fx.b = &w.fr; }
     return s; };
+  // BRIGHT and MOVEMENT: how light the picture is, and how much it changed since the last frame (on a 40 x 24 grid), for STAGE's outputs
+  auto measure = [&](Module* m, const VideoFrame* f) { StageRun& R = stageRuns[m]; if (!f || f->w <= 0 || f->y.empty()) { m->disp[10].store(0); m->disp[11].store(0); R.small.clear(); return; }
+    if (f == R.lastFr && f->seq == R.lastSeq) return; R.lastFr = f; R.lastSeq = f->seq;
+    const int GW = 40, GH = 24; std::vector<float> g((size_t)GW * GH); double tot = 0;
+    for (int j = 0; j < GH; j++) for (int i = 0; i < GW; i++) { const float v = (f->y[(size_t)((j * 2 + 1) * f->h / (GH * 2)) * f->w + (size_t)((i * 2 + 1) * f->w / (GW * 2))] - 16) / 219.f; g[(size_t)j * GW + i] = v; tot += v; }
+    double mv = 0; if (R.small.size() == g.size()) for (size_t k = 0; k < g.size(); k++) mv += std::fabs(g[k] - R.small[k]);
+    m->disp[10].store(clampf((float)(tot / g.size()), 0, 1)); m->disp[11].store(R.small.size() == g.size() ? clampf((float)(mv / g.size()) * 6, 0, 1) : 0.f); R.small.swap(g); };
+  auto stageSrc = [&](UiMod* u, float fdt) { StageSrc s = stageSrc0(u, fdt); measure(u->m, s.fr); return s; };
   auto findStage = [](const std::vector<std::unique_ptr<UiMod>>& ms) -> UiMod* { for (auto& up : ms) if (up->m->def->type == "stage") return up.get(); return nullptr; };
   letterReport = [&]() -> std::string { char sc[16]; std::snprintf(sc, 16, "%.1fX", scale);
     if (letters == 2) return "THE CLASSIC LETTERS";

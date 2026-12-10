@@ -100,9 +100,9 @@ bool Ui::connect(UiMod* a, int fp, UiMod* b, int tp) {
   cables.push_back({c.from, fp, c.to, tp, -1, c.type}); return true;
 }
 bool Ui::connect(UiMod* a, const std::string& op, UiMod* b, const std::string& ip) { return a && b && connect(a, a->m->def->outIndex(op), b, b->m->def->inIndex(ip)); }
-bool Ui::modulate(UiMod* s, UiMod* d, int pk) {
-  const int op = s->m->def->outIndex("MOD") >= 0 ? s->m->def->outIndex("MOD") : s->m->def->outIndex("CC"); if (pk < 0 || op < 0 || s == d || !modulatable(d->m->def->params[pk])) return false;
-  for (auto& c : cables) if (c.type == PType::Mod && c.from == s->m->id && c.to == d->m->id && c.toParam == pk) return false;
+bool Ui::modulate(UiMod* s, UiMod* d, int pk, int port) {
+  const int op = port >= 0 && port < (int)s->m->def->outs.size() && s->m->def->outs[(size_t)port].type == PType::Mod ? port : s->m->def->outIndex("MOD") >= 0 ? s->m->def->outIndex("MOD") : s->m->def->outIndex("CC"); if (pk < 0 || op < 0 || s == d || !modulatable(d->m->def->params[pk])) return false;
+  for (auto& c : cables) if (c.type == PType::Mod && c.from == s->m->id && c.fromPort == op && c.to == d->m->id && c.toParam == pk) return false;
   Cable c; c.from = s->m->id; c.fromPort = op; c.to = d->m->id; c.toParam = pk; c.type = PType::Mod; eng->connect(c);
   cables.push_back({c.from, op, c.to, -1, pk, PType::Mod}); return true;
 }
@@ -173,7 +173,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "div", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
-    {"stage", {"open", "stfold", "|", "source", "clip", "next", "nextdoes", "startat", "|", "clipb", "mix", "|", "pix", "fade", "speed", "dir", "ends", "|", "mirror", "segments", "spin", "zoom", "drift", "trails", "dither", "|", "flash", "flashst", "glitch", "|", "colour", "hue", "sat", "bright", "contrast", "|", "folder"}},
+    {"stage", {"open", "stfold", "|", "source", "clip", "next", "nextdoes", "startat", "|", "clipb", "mix", "|", "pix", "fade", "speed", "dir", "ends", "|", "mirror", "segments", "spin", "zoom", "drift", "trails", "dither", "|", "flash", "flashst", "glitch", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "|", "folder"}},
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
   };
   auto sp = SPEC.find(d->type);
@@ -1688,14 +1688,14 @@ void Ui::pointerUp(float sx, float sy) {
     int lx, ly; UiMod* u = hit(wx, wy, lx, ly); int pj = u ? paramAt(u, ly) : -1;
     { const JackHit sk = jackAt(wx, wy, 4); if (sk.u && sk.param >= 0) { u = sk.u; pj = sk.param; } }   // dropped on a socket
     if (u && pj >= 0 && !modulatable(u->m->def->params[pj])) { status(u->m->def->params[pj].label + (u->m->def->params[pj].noMod ? " IS A SETTING: IT CAN'T BE MODULATED" : " IS A CHOICE, NOT A LEVEL: IT CAN'T BE MODULATED")); return; }
-    if (u && pj >= 0 && u != d.from.u) { if (modulate(d.from.u, u, pj)) { status(d.from.u->m->def->name + " NOW MOVES " + u->m->def->name + " " + u->m->def->params[pj].label); made = true; } }
+    if (u && pj >= 0 && u != d.from.u) { if (modulate(d.from.u, u, pj, d.from.out ? d.from.port : -1)) { status(d.from.u->m->def->name + " NOW MOVES " + u->m->def->name + " " + u->m->def->params[pj].label); made = true; } }
     else status("DROP A MOD CABLE ON A SETTING");
     return;
   }
   JackHit j = jackAt(wx, wy); if (!j.u) j = jackAt(wx, wy, 6);   // a little forgiving: near enough to a jack counts
   if (!j.u) return;
   if (j.type != d.from.type) { status(std::string("THAT ") + (j.out ? "OUTPUT" : "INPUT") + " TAKES A DIFFERENT KIND OF CABLE"); return; }
-  if (d.rev && d.from.param >= 0) { if (j.out && j.u != d.from.u && modulate(j.u, d.from.u, d.from.param)) { status(j.u->m->def->name + " NOW MOVES " + d.from.u->m->def->name + " " + d.from.u->m->def->params[d.from.param].label); made = true; } return; }
+  if (d.rev && d.from.param >= 0) { if (j.out && j.u != d.from.u && modulate(j.u, d.from.u, d.from.param, j.port)) { status(j.u->m->def->name + " NOW MOVES " + d.from.u->m->def->name + " " + d.from.u->m->def->params[d.from.param].label); made = true; } return; }
   if (!d.rev && j.param >= 0) return;
   bool ok = false;
   if (!d.rev && !j.out) ok = connect(d.from.u, d.from.port, j.u, j.port);
