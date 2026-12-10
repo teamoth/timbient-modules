@@ -134,6 +134,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"ch", "Channel|Which MIDI channel it uses."},
   {"ceil", "Ceiling|The loudest it lets the sound get."},
   // SAMPLER
+  {"breaks.keep", "Keep Pitch|ON: each slice plays at its own speed and pitch, as you heard it in the browser; only when the slices start follows the tempo (slower: small gaps between hits; faster: they overlap). OFF: the whole loop speeds up or slows down to fit the tempo, and its pitch goes with it, like an old sampler."},
   {"breaks.beats", "Beats|How many beats the break is (4 for a bar). It sets how fast it plays: its length is stretched or squeezed to fill that many beats at the tempo."},
   {"breaks.slices", "Slices|How many equal slices it's cut into. 16 in a bar of 4 is a slice for every 16th note."},
   {"breaks.chop", "Chop|How likely each slice is to be swapped for another one from anywhere in the break."},

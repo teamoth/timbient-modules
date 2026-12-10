@@ -190,6 +190,7 @@ std::string loadPatch(Ui& ui, const Json& data0) {
     if (ty == "ping") { const double r = p->num("ratio", 3.5), dc = p->num("decay", 0.35), ix = p->num("index", 0.5); m.set("type", Json::string("fm2"));
       p->set("ratio", Json::number(std::round(r * 2) / 2)); p->set("index", Json::number(std::min(10.0, (0.2 + ix * 4) / r * 3))); p->set("idec", Json::number(dc * 0.4)); p->set("isus", Json::number(0)); p->set("hold", Json::number(0.02)); p->set("rel", Json::number(dc * 1.5)); }
     if (ty == "drone") { m.set("type", Json::string("pad")); }
+    if (ty == "breaks" && !p->get("keep")) p->set("keep", Json::number(0));   // BREAKS from before KEEP PITCH: as they were (sped up or slowed to fit)
     if (ty == "hall" || (ty == "reverb" && !p->get("type"))) {
       const bool hall = ty == "hall"; Json np = Json::object(); oldVerb[(int)m.num("id")] = hall ? 1 : 2;
       const double damp = p->num("damp", hall ? 0.35 : 0.4), a = hall ? 1 - 0.85 * damp : 1 - (0.05 + damp * 0.6);   // the old darkening, as the frequency it worked out at

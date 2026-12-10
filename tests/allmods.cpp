@@ -327,6 +327,11 @@ int main(int argc, char** argv) {
     const size_t nm = ui.mods.size(), nc = ui.cables.size(); Canvas cv; cv.resize(320, 200); cv.beginFrame(); ui.drawPatch(cv, true); bool folds = false; for (auto& um : ui.mods) if (um->fold) folds = true;
     const bool ok = hid == 1 && ui.mods.size() == nm && ui.cables.size() == nc && nc == 1 && !folds && ui.anyStageHidden(); if (!ok) fails++;
     std::printf("hide on stage: saved and loaded %d; after a stage drawing %zu modules, %zu cables, none left folded%s\n", hid, ui.mods.size(), ui.cables.size(), ok ? "" : "  WRONG"); ui.clearPatch(); }
+  // BREAKS: KEEP PITCH on for a new one, off for one from a session saved before it
+  { ui.clearPatch(); UiMod* bk = ui.add("breaks", 0, 20); const int ki = bk->m->def->paramIndex("keep"); const float fresh = bk->m->p[ki].load();
+    Json j = serializePatch(ui); Json* mods = j.getm("mods"); for (auto& m : mods->a) if (m.str("type") == "breaks") { Json np = Json::object(); m.set("p", np); }
+    const std::string S = j.dump(); Json jj; Json::parse(S, jj); ui.clearPatch(); loadPatch(ui, jj); float old = -1; for (auto& um : ui.mods) if (um->m->def->type == "breaks") old = um->m->p[ki].load();
+    const bool ok = fresh == 1 && old == 0; if (!ok) fails++; std::printf("breaks: KEEP PITCH %.0f when new, %.0f from an older session%s\n", fresh, old, ok ? "" : "  WRONG"); ui.clearPatch(); }
   // STAGE: a trigger into NEXT, or NEXT VIDEO, moves on a clip (round from 64 to 1)
   { Module* st = eng.create("stage", 995); st->prepare(); const int ci = st->def->paramIndex("clip"); Event ev; st->trig(0, ev); const float a = st->p[ci].load(); st->action("next"); const float b = st->p[ci].load();
     st->p[ci].store(64); st->trig(0, ev); const float c = st->p[ci].load();

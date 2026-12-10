@@ -364,12 +364,13 @@ static Reg rStretch(new ModuleDef{"stretch", "STRETCH", Cat::Proc, {{"IN", PType
 // (REVERSE); PITCH plays each slice higher or lower (it ends early, or is cut short) and GATE how much of each slice sounds.
 struct Breaks : Module {
   enum { LOAD, SYNC, BPM, BEATS, SLICES, CHOP, STUT, REV, PITCHK, GATE, EDIT, EXPORT };
+  int iKeep = -1;
   struct Vo { bool on = false; double p = 0, inc = 0; float g = 0, gk = 0; bool out = false; double left = 0; };
   AudioBuf* buf = nullptr; Vo v[2]; int cur = 0, pos = -1, slice = 0; double next = -1, stepT = 0.1, subNext = -1, subPer = 0; int subLeft = 0; double subStart = 0, subInc = 0;
   double ckLast = -1; float ckP = 0; int iLevel = -1;
   ~Breaks() override { delete buf; }
   AudioBuf* swapBuf(AudioBuf* b, int) override { AudioBuf* old = buf; buf = b; for (auto& x : v) x.on = false; return old; }
-  void prepare() override { iLevel = pi("level"); }
+  void prepare() override { iLevel = pi("level"); iKeep = pi("keep"); }
   int slices() const { return std::max(1, std::min(64, (int)std::lround(e[SLICES]))); }
   double loopSecs() const { const bool clk = clockedIn.load(); if (clk && ckP > 0) return ckP * slices();
     return e[BEATS] * 60.0 / (e[SYNC] > 0.5f ? eng->tempo.bpm.load(std::memory_order_relaxed) : e[BPM]); }
@@ -382,11 +383,14 @@ struct Breaks : Module {
     const int N = slices(); pos = (pos + 1) % N; slice = pos;
     if (rng.uni() < e[CHOP]) slice = (int)(rng.next() % (unsigned)N);
     const bool rev = rng.uni() < e[REV]; const double L = (double)buf->d.size() / N, ls = loopSecs(); stepT = ls / N;
-    const double inc = (double)buf->d.size() / buf->sr / ls * buf->sr / sr * std::exp2(e[PITCHK] / 12.0) * (rev ? -1 : 1);
+    // KEEP PITCH: each slice at its own speed (only when they start follows the tempo); otherwise the loop sped up or slowed to fit, pitch and all
+    const bool keep = iKeep >= 0 && e[iKeep] > 0.5f;
+    const double inc = (keep ? (double)buf->sr / sr : (double)buf->d.size() / buf->sr / ls * buf->sr / sr) * std::exp2(e[PITCHK] / 12.0) * (rev ? -1 : 1);
+    const double natural = keep ? L / std::fabs(inc) / sr : 1e9;   // (KEEP PITCH: a slice ends where it ends, not running on into the next)
     const double from = rev ? (slice + 1) * L - 1 : slice * L;
     subLeft = 0;
-    if (rng.uni() < e[STUT]) { const int r = rng.uni() < 0.5f ? 2 : 4; subLeft = r - 1; subPer = stepT / r; subNext = 0; subStart = from; subInc = inc; startVoice(from, inc, subPer * e[GATE]); subNext = subPer; }
-    else startVoice(from, inc, stepT * e[GATE]);
+    if (rng.uni() < e[STUT]) { const int r = rng.uni() < 0.5f ? 2 : 4; subLeft = r - 1; subPer = stepT / r; subNext = 0; subStart = from; subInc = inc; startVoice(from, inc, std::min(natural, subPer * e[GATE])); subNext = subPer; }
+    else startVoice(from, inc, std::min(natural, stepT * e[GATE]));
     disp[2].store((float)slice); disp[3].store(disp[3].load() + 1);
   }
   void blockStart(int) override { clockedIn.store(patched(0)); }
@@ -401,7 +405,7 @@ struct Breaks : Module {
     const float lev = iLevel >= 0 ? e[iLevel] : 1;
     for (int i = a; i < b; i++) {
       if (!clk && !mute.load(std::memory_order_relaxed)) { const double now = t + i / sr, per = loopSecs() / slices(); if (next < 0 || now - next > 1) next = now; if (now >= next) { eng->pos = i; step(); next += per; subNext = subLeft > 0 ? subPer : -1; } }
-      if (subLeft > 0 && subNext >= 0) { subNext -= 1.0 / sr; if (subNext <= 0) { startVoice(subStart, subInc, subPer * e[GATE]); subLeft--; subNext = subLeft > 0 ? subPer : -1; } }   // STUTTER: its start again
+      if (subLeft > 0 && subNext >= 0) { subNext -= 1.0 / sr; if (subNext <= 0) { startVoice(subStart, subInc, std::min(iKeep >= 0 && e[iKeep] > 0.5f ? (double)buf->d.size() / slices() / std::fabs(subInc) / sr : 1e9, subPer * e[GATE])); subLeft--; subNext = subLeft > 0 ? subPer : -1; } }   // STUTTER: its start again
       float l = 0, r = 0;
       if (buf && buf->d.size() > 2) { const auto& D = buf->d; const auto& R = buf->R(); const double end = (double)D.size() - 1;
         for (auto& x : v) { if (!x.on) continue;
@@ -418,7 +422,7 @@ struct Breaks : Module {
 static Reg rBreaks(new ModuleDef{"breaks", "BREAKS", Cat::Voice, {{"CLOCK", PType::Trig}, {"RESET", PType::Trig}}, {{"OUT", PType::Audio}},
   {ACT("load", "LOAD FILE"), only(tog(OP("sync", "TEMPO", {"OWN", "SHARED"}, 1)), "free"), only(fmt([] { auto q = ST("bpm", "BPM", 20, 240, 90); q.step = 0.1f; return q; }(), [](float v) { return bpmText(v); }), "own"),
    stepper(noMod(ST("beats", "BEATS", 1, 64, 4))), stepper(noMod(ST("slices", "SLICES", 2, 64, 16))), pct("chop", "CHOP", 0), pct("stut", "STUTTER", 0), pct("rev", "REVERSE", 0),
-   ST("pitch", "PITCH", -24, 24, 0), pct("gate", "GATE", 1), ACT("edit", "EDIT SOUND"), ACT("export", "EXPORT WAV"), LEVEL()}, 12, 68, false, [] { return new Breaks(); }});
+   ST("pitch", "PITCH", -24, 24, 0), pct("gate", "GATE", 1), ACT("edit", "EDIT SOUND"), ACT("export", "EXPORT WAV"), LEVEL(), tog(OP("keep", "KEEP PITCH", {"OFF", "ON"}, 1))}, 12, 68, false, [] { return new Breaks(); }});
 
 // ---------------- LISTEN: hears which key and scale a sound is in ----------------
 // Every 1/10 s or so it takes the last 8192 samples, measures how strongly each of the 12 note names sounds
