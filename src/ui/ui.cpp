@@ -817,21 +817,29 @@ void Ui::centreView() {
   viewX = x1 - x0 <= vw ? (x0 + x1) / 2 - vw / 2 : x0 - 4;
   viewY = (y1 - y0 <= vh ? (y0 + y1) / 2 - vh / 2 : y0 - 4) - TOP;
 }
-void Ui::drawPatch(Canvas& c, bool folded) {
+void Ui::drawStageOnly(Canvas& c, float dt, bool folded) {
+  std::vector<UiMod*> all; for (auto& u : mods) all.push_back(u.release()); mods.clear();
+  std::vector<UiMod*> out; for (UiMod* u : all) { if (u->stageHide) out.push_back(u); else mods.emplace_back(u); }
+  std::vector<UiCable> cb0; std::vector<size_t> keep;   // (the cables to them left out too; the rest put back afterwards, moving as they were)
+  if (!out.empty()) { std::set<int> gone; for (UiMod* u : out) gone.insert(u->m->id); cb0.swap(cables); for (size_t k = 0; k < cb0.size(); k++) if (!gone.count(cb0[k].from) && !gone.count(cb0[k].to)) { cables.push_back(cb0[k]); keep.push_back(k); } }
   std::vector<char> f0; for (auto& u : mods) { f0.push_back(u->fold); if (folded) u->fold = true; }
+  patchOnly = true; draw(c, dt); patchOnly = false;
+  { size_t i = 0; for (auto& u : mods) u->fold = f0[i++] != 0; }
+  for (auto& u : mods) u.release(); mods.clear(); for (UiMod* u : all) mods.emplace_back(u);   // (back as they were, in order)
+  if (!out.empty()) { for (size_t k = 0; k < keep.size(); k++) cb0[keep[k]] = cables[k]; cables.swap(cb0); }
+}
+
+void Ui::drawPatch(Canvas& c, bool folded) {
   auto d0 = drag; drag = decltype(drag)(); auto p0 = picked; picked.clear(); const float sel0 = selT, b0 = blink; selT = 0; const bool cp = centrePending; centrePending = false;
-  patchOnly = true; draw(c, 0); patchOnly = false;
+  drawStageOnly(c, 0, folded);
   blink = b0; selT = sel0; centrePending = cp; picked = p0; drag = d0;
-  size_t i = 0; for (auto& u : mods) u->fold = f0[i++] != 0;
 }
 
 void Ui::drawStashed(Canvas& c, Stash& s, float dt, bool folded) {
   if (!s.held) return;
   std::swap(mods, s.mods); std::swap(cables, s.cables); std::swap(viewX, s.viewX); std::swap(viewY, s.viewY); Engine* e0 = eng; if (s.eng) eng = s.eng;
   auto d0 = drag; drag = decltype(drag)(); auto p0 = picked; picked.clear(); const float sel0 = selT, b0 = blink; selT = 0; const bool cp = centrePending; centrePending = false;
-  std::vector<char> f0; for (auto& u : mods) { f0.push_back(u->fold); if (folded) u->fold = true; }
-  patchOnly = true; draw(c, dt); patchOnly = false;
-  { size_t i = 0; for (auto& u : mods) u->fold = f0[i++] != 0; }
+  drawStageOnly(c, dt, folded);
   blink = b0; selT = sel0; centrePending = cp; picked = p0; drag = d0; eng = e0;
   std::swap(mods, s.mods); std::swap(cables, s.cables); std::swap(viewX, s.viewX); std::swap(viewY, s.viewY);
 }
@@ -1361,11 +1369,14 @@ void Ui::contextAt(float sx, float sy) {
     it.push_back({"DUPLICATE THE " + n + " SELECTED", [this] { if (onDuplicateMany) onDuplicateMany(picked); }});
     it.push_back({"COPY THE " + n + " SELECTED", [this] { if (onCopy) onCopy(picked); }});
     it.push_back({"SAVE THE " + n + " SELECTED AS A GROUP...", [this] { if (onSaveGroup) onSaveGroup(picked); }});
+    { bool allHid = true; for (int pid : picked) if (UiMod* m = byId(pid)) if (!m->stageHide) allHid = false;
+      it.push_back({(allHid ? "SHOW THE " : "HIDE THE ") + n + " SELECTED ON STAGE", [this, allHid] { for (int pid : picked) if (UiMod* m = byId(pid)) m->stageHide = !allHid; status(allHid ? "SHOWN IN THE STAGE WINDOW" : "HIDDEN IN THE STAGE WINDOW (STILL HERE)", 3); }}); }
     it.push_back({"DELETE THE " + n + " SELECTED...", [this] { deletePicked(); }}); }
   else if (!d->fixed) {
     it.push_back({"DUPLICATE", [this, id] { if (UiMod* m = byId(id)) if (onDuplicate) onDuplicate(m); }});
     it.push_back({"COPY", [this, id] { if (onCopy) onCopy({id}); }});
-    it.push_back({"SAVE AS A GROUP...", [this, id] { if (onSaveGroup) onSaveGroup({id}); }}); }
+    it.push_back({"SAVE AS A GROUP...", [this, id] { if (onSaveGroup) onSaveGroup({id}); }});
+    it.push_back({u->stageHide ? "SHOW ON STAGE" : "HIDE ON STAGE", [this, id] { if (UiMod* m = byId(id)) { m->stageHide = !m->stageHide; status(m->stageHide ? m->m->def->name + " HIDDEN IN THE STAGE WINDOW (STILL HERE)" : m->m->def->name + " SHOWN IN THE STAGE WINDOW", 3); } }}); }
   if (it.empty()) return;
   Dropdown q; for (auto& e : it) q.items.push_back(e.first); q.x = (int)sx + 2; q.y = (int)sy + 2;
   q.pick = [it](int i) { if (i >= 0 && i < (int)it.size()) it[i].second(); }; openDropdown(q);

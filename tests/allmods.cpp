@@ -321,6 +321,12 @@ int main(int argc, char** argv) {
     st->m->disp[11].store(1); run(eng, 0.5f); const float moving = rv->m->eff[mk].load();
     const bool ok = made && std::fabs(still - 0.5f) < 0.3f && moving > still + 0.1f; if (!ok) fails++;
     std::printf("stage: MOVEMENT into a REVERB's MIX: plugged %d, still %.2f, moving %.2f%s\n", made, still, moving, ok ? "" : "  WRONG"); ui.clearPatch(); }
+  // HIDE ON STAGE: kept with the session; the stage-only drawing leaves it out and puts everything back as it was
+  { ui.clearPatch(); UiMod* a1 = ui.add("lfo", 0, 20); UiMod* b1 = ui.add("reverb", 100, 20); ui.modulate(a1, b1, b1->m->def->paramIndex("mix")); a1->stageHide = true;
+    const std::string S = serializePatch(ui).dump(); Json j; Json::parse(S, j); ui.clearPatch(); loadPatch(ui, j); int hid = 0; for (auto& um : ui.mods) if (um->stageHide) hid++;
+    const size_t nm = ui.mods.size(), nc = ui.cables.size(); Canvas cv; cv.resize(320, 200); cv.beginFrame(); ui.drawPatch(cv, true); bool folds = false; for (auto& um : ui.mods) if (um->fold) folds = true;
+    const bool ok = hid == 1 && ui.mods.size() == nm && ui.cables.size() == nc && nc == 1 && !folds && ui.anyStageHidden(); if (!ok) fails++;
+    std::printf("hide on stage: saved and loaded %d; after a stage drawing %zu modules, %zu cables, none left folded%s\n", hid, ui.mods.size(), ui.cables.size(), ok ? "" : "  WRONG"); ui.clearPatch(); }
   // STAGE: a trigger into NEXT, or NEXT VIDEO, moves on a clip (round from 64 to 1)
   { Module* st = eng.create("stage", 995); st->prepare(); const int ci = st->def->paramIndex("clip"); Event ev; st->trig(0, ev); const float a = st->p[ci].load(); st->action("next"); const float b = st->p[ci].load();
     st->p[ci].store(64); st->trig(0, ev); const float c = st->p[ci].load();

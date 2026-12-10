@@ -21,7 +21,7 @@ struct UiMod {
   int valK = -1; float valT = 0;   // valK, valT: the row - or + last moved, and how much longer its value shows   // clearAsk: CLEAR was tapped once (a second tap within this long clears)   // its Ui's cables (a row can wait on one)
   int lastTake = 0, fbSent = -1; float recGiveT = 0;   // SAMPLER: the last take copied out; the feedback warning sent; when it was last given somewhere to record
   float holdL = 0, holdR = 0, holdLT = 0, holdRT = 0;   // OUTPUT's meters: the loudest moment, held
-  Module* m = nullptr; int x = 0, y = 0; bool fold = false;
+  Module* m = nullptr; int x = 0, y = 0; bool fold = false, stageHide = false;   // stageHide: left out of the stage window
   float hist[48] = {0}; int hi = 0; float ht = 0;   // recent values, for drawing the LFO's line
   int sixPlayed = 0; float sixHold = 0; int sixDown[64] = {0}, sixLast[64] = {0}; bool sixKnown[64] = {false}; float sixAcc[64] = {0}; double sixDownAt[64] = {0};   /* sixDownAt: when a knob was pushed (held a while: its accent) */   // sixLast, sixAcc: a knob sending positions, where it was and how far it has gone since the last step
      // SIXTEEN: the last step it played; how long FOLLOW waits after a page was chosen; knobs held down (2: turned while held)
@@ -145,7 +145,9 @@ public:
   // each frame
   void draw(Canvas& c, float dt);
   void drawStashed(Canvas& c, Stash& s, float dt, bool folded = false);
-  void drawPatch(Canvas& c, bool folded);   // this patch drawn again on its own (just modules and cables; folded: every module folded shut), moving nothing on   // a stashed patch (the last session's, while blending) drawn on its own: just modules and cables, as onPatchDrawn sees them
+  void drawPatch(Canvas& c, bool folded);
+  bool anyStageHidden() const { for (auto& u : mods) if (u->stageHide) return true; return false; }
+  void drawStageOnly(Canvas& c, float dt, bool folded);   // (both: the modules hidden on stage, and their cables, left out)   // this patch drawn again on its own (just modules and cables; folded: every module folded shut), moving nothing on   // a stashed patch (the last session's, while blending) drawn on its own: just modules and cables, as onPatchDrawn sees them
   bool patchOnly = false;                             // (draw stops there)
   // input, in canvas pixels
   void pointerDown(float x, float y);

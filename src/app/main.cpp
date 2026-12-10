@@ -1145,11 +1145,11 @@ int main(int argc, char** argv) {
         const int ox = (SW - snapW) / 2, oy = (SH - snapH) / 2;
         // MODULES FOLDED: the stage window's patch drawn again with every module folded shut (your screen stays as it is)
         const bool folded = srcNew.folded;
-        if (folded) { if (foldCv.W != snapW || foldCv.H != snapH) foldCv.resize(snapW, snapH); std::memcpy(foldCv.pal, canvas.pal, sizeof foldCv.pal); foldCv.fine = canvas.fine; foldCv.letterCase = canvas.letterCase;
-          foldCv.beginFrame(); ui.drawPatch(foldCv, true); snapBuf = foldCv.buf; snapStamp = foldCv.stamp; snapRuns = foldCv.runs; snapPrev = ui.stagePrevAt; }
+        if (folded || ui.anyStageHidden()) {   /* (also: some modules hidden on stage) */ if (foldCv.W != snapW || foldCv.H != snapH) foldCv.resize(snapW, snapH); std::memcpy(foldCv.pal, canvas.pal, sizeof foldCv.pal); foldCv.fine = canvas.fine; foldCv.letterCase = canvas.letterCase;
+          foldCv.beginFrame(); ui.drawPatch(foldCv, folded); snapBuf = foldCv.buf; snapStamp = foldCv.stamp; snapRuns = foldCv.runs; snapPrev = ui.stagePrevAt; }
         auto modMask = [&](const std::vector<std::unique_ptr<UiMod>>& ms, int vx, int vy) { std::vector<uint8_t> m((size_t)snapW * snapH, 0);
           std::vector<char> f0; for (auto& up : ms) { f0.push_back(up->fold); if (folded) up->fold = true; }
-          for (auto& up : ms) { const Ui::Geom g = ui.geom(*up); const int x0 = std::max(0, up->x - vx), y0 = std::max(0, up->y - vy), x1 = std::min(snapW, up->x - vx + g.w), y1 = std::min(snapH, up->y - vy + g.h);
+          for (auto& up : ms) { if (up->stageHide) continue; const Ui::Geom g = ui.geom(*up); const int x0 = std::max(0, up->x - vx), y0 = std::max(0, up->y - vy), x1 = std::min(snapW, up->x - vx + g.w), y1 = std::min(snapH, up->y - vy + g.h);
             for (int y = y0; y < y1; y++) std::memset(&m[(size_t)y * snapW + x0], 1, (size_t)std::max(0, x1 - x0)); } { size_t fi = 0; for (auto& up : ms) up->fold = f0[fi++] != 0; } return m; };
         const std::vector<uint8_t> inMod = modMask(ui.mods, ui.viewX, ui.viewY);
         const bool two = blendStash.held && ui.blendAt >= 0 && !blendStash.mods.empty();
