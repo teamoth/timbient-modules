@@ -91,6 +91,35 @@ std::vector<std::string> listVideos(const std::string& dir) {
   return v;
 }
 
+void PixelSource::step(float dt, int bursts) {
+  const int W = 160, H = 90; fr.w = W; fr.h = H; fr.cw = W / 2; fr.ch = H / 2; fr.y.resize((size_t)W * H); fr.cb.resize((size_t)fr.cw * fr.ch); fr.cr.resize((size_t)fr.cw * fr.ch);
+  t += dt; auto rnd = [&] { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (rng & 0xffffff) / 16777216.f; };
+  for (int b = 0; b < bursts; b++) { const int k = 8 + (int)(rnd() * 10); const float hx = rnd(), hue = rnd(); for (int s = 0; s < k; s++) sparks.push_back({std::fmod(hx + (rnd() - 0.5f) * 0.5f + 1, 1.f), -rnd() * 0.2f, 0.15f + rnd() * 0.35f, hue + (rnd() - 0.5f) * 0.1f}); }
+  // the field: slow waves crossing, dark
+  std::vector<float> L((size_t)W * H);
+  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { const float fx = x / (float)W, fy = y / (float)H;
+    float v = 0.5f + 0.25f * std::sin(fx * 7.1f + t * 0.23f + std::sin(fy * 3.3f + t * 0.11f) * 2) + 0.25f * std::sin(fy * 9.3f - t * 0.17f + std::cos(fx * 2.7f - t * 0.07f) * 2);
+    L[(size_t)y * W + x] = v * 0.45f; }
+  // the sparks: a bright head and a fading tail
+  for (auto& s : sparks) { s.y += s.v * dt; const int sx = (int)(s.x * W);
+    for (int k = 0; k < 12; k++) { const int yy = (int)(s.y * H) - k; if (yy < 0 || yy >= H || sx < 0 || sx >= W) continue; float& p = L[(size_t)yy * W + sx]; p = std::max(p, 1.f - k / 12.f); } }
+  sparks.erase(std::remove_if(sparks.begin(), sparks.end(), [](const Spark& s) { return s.y > 1.2f; }), sparks.end());
+  for (size_t i = 0; i < L.size(); i++) fr.y[i] = (uint8_t)(16 + std::max(0.f, std::min(1.f, L[i])) * 219);
+  // its colours: a hue that wanders slowly across it
+  for (int y = 0; y < fr.ch; y++) for (int x = 0; x < fr.cw; x++) { const float a = 6.2831853f * (t * 0.02f + x / (float)fr.cw * 0.4f + y / (float)fr.ch * 0.2f);
+    fr.cb[(size_t)y * fr.cw + x] = (uint8_t)(128 + 60 * std::cos(a)); fr.cr[(size_t)y * fr.cw + x] = (uint8_t)(128 + 60 * std::sin(a)); }
+  fr.seq++;
+}
+
+void frameFromRGBA(const uint8_t* px, int w, int h, int pitch, VideoFrame& f) {
+  const int st = std::max(1, (w + 319) / 320); const int W = w / st, H = h / st; if (W < 2 || H < 2) return;
+  f.w = W; f.h = H; f.cw = (W + 1) / 2; f.ch = (H + 1) / 2; f.y.resize((size_t)W * H); f.cb.assign((size_t)f.cw * f.ch, 128); f.cr.assign((size_t)f.cw * f.ch, 128);
+  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { const uint8_t* p = px + (size_t)(y * st) * pitch + (size_t)(x * st) * 4; const float r = p[0], g = p[1], b = p[2];
+    f.y[(size_t)y * W + x] = (uint8_t)(16 + (0.299f * r + 0.587f * g + 0.114f * b) * 219 / 255);
+    if (!(x & 1) && !(y & 1)) { const size_t ci = (size_t)(y / 2) * f.cw + x / 2; f.cb[ci] = (uint8_t)std::max(0.f, std::min(255.f, 128 + (-0.169f * r - 0.331f * g + 0.5f * b) * 224 / 255)); f.cr[ci] = (uint8_t)std::max(0.f, std::min(255.f, 128 + (0.5f * r - 0.419f * g - 0.081f * b) * 224 / 255)); } }
+  f.seq++;
+}
+
 static const int B4[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
 struct RGB { float r, g, b; };
 static RGB unpack(uint32_t c) { return {(c & 255) / 255.f, ((c >> 8) & 255) / 255.f, ((c >> 16) & 255) / 255.f}; }

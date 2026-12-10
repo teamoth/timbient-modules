@@ -216,6 +216,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"stage.glitch", "Glitch|How strongly a trigger into GLITCH breaks the picture: rows slide sideways and the clip stops for a moment."},
   {"stage.clipb", "Video B|A second clip, mixed with the first by MIX (OFF: none)."},
   {"stage.mix", "Mix|From all VIDEO (left) to all VIDEO B (right). An LFO here crossfades them back and forth."},
+  {"stage.source", "Source|Where the picture comes from: CLIPS, your videos; CAMERA, a webcam or other camera (the first one found; the system may ask first); PIXELS, a picture made up as it goes: a slow drifting field, with a burst of falling sparks for each NEXT."},
   {"pitchnotes.voices", "Voices|In CHORDS, how many notes it sends at most (1 to 4); fainter ones are left out."},
   {"pitchnotes.sens", "Sensitivity|How quiet a sound it still hears. Lower it if breaths and room noise set off notes; raise it for a quiet instrument."},
   {"pitchnotes.snap", "Snap|IN KEY: each note moves to the nearest note of the session's key and scale. OFF: the nearest semitone."},

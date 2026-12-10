@@ -31,6 +31,12 @@ struct VideoPlayer {
   std::thread th;
 };
 
+// SOURCE PIXELS: a picture made up as it goes (no clip): a slow drifting field, and sparks falling, a burst for each NEXT
+struct PixelSource { VideoFrame fr; void step(float dt, int bursts); private: struct Spark { float x, y, v, hue; }; std::vector<Spark> sparks; float t = 0; unsigned rng = 12345; };
+
+// a camera's picture (any size, RGBA) made into a frame, at most 320 across
+void frameFromRGBA(const uint8_t* rgba, int w, int h, int pitch, VideoFrame& f);
+
 // the clips in a folder (.mpg, .mpeg, .m1v), in name order
 std::vector<std::string> listVideos(const std::string& dir);
 

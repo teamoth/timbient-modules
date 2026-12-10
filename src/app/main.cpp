@@ -812,6 +812,8 @@ int main(int argc, char** argv) {
   struct StageSrc { const VideoFrame* fr = nullptr; int px = 3; float fade = 0; StageLook look; StageFx fx; bool folded = false; std::string name, note; };
   struct StageRun { float flash = 0, glitchT = 0, wander = 0, turn = 0, seenF = -1, seenG = -1; unsigned seed = 1; };   // each STAGE's own goings-on: FLASH and GLITCH fading, where DRIFT and SPIN have got to
   std::map<const Module*, StageRun> stageRuns; StageTrail trNew, trOld, trPrev;
+  std::map<const Module*, PixelSource> pixSrc;   // SOURCE PIXELS: each STAGE's own made-up picture
+  struct CamState { SDL_Camera* c = nullptr; VideoFrame fr; bool wanted = false, inited = false; float idle = 0, retry = 0; std::string note; } cam;   // SOURCE CAMERA: opened while a STAGE wants it
   auto stageSrc = [&](UiMod* u, float fdt) { StageSrc s; Module* m = u->m; const ModuleDef* d = m->def;
     auto E = [&](const char* k) { const int i = d->paramIndex(k); return i < 0 ? 0.f : !d->params[(size_t)i].opts.empty() ? m->p[i].load(std::memory_order_relaxed) : m->eff[i].load(std::memory_order_relaxed); };   /* (a choice: as set; the rest as modulated) */
     s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.fade = clampf(E("fade"), 0, 1); s.folded = E("stfold") > 0.5f;
@@ -824,6 +826,11 @@ int main(int argc, char** argv) {
       const float nf = m->disp[1].load(), ng = m->disp[2].load();
       if (R.seenF >= 0 && nf != R.seenF) R.flash = clampf(E("flash"), 0, 1); if (R.seenG >= 0 && ng != R.seenG) R.glitchT = 0.35f; R.seenF = nf; R.seenG = ng;
       fx.flash = R.flash; R.flash *= std::exp(-fdt * 6); fx.glitch = R.glitchT > 0 ? clampf(E("glitch"), 0, 1) * std::min(1.f, R.glitchT / 0.2f) : 0.f; R.glitchT = std::max(0.f, R.glitchT - fdt); }
+    const int source = std::max(0, std::min(2, (int)std::lround(E("source"))));
+    if (source > 0) {   // CAMERA or PIXELS: no clips
+      bool nx = false; { const float c = m->disp[0].load(); auto it = nextSeen.find(m); if (it == nextSeen.end()) nextSeen[m] = c; else if (it->second != c) { it->second = c; nx = true; } }
+      if (source == 2) { PixelSource& P = pixSrc[m]; P.step(fdt, nx ? 1 : 0); s.fr = &P.fr; s.name = "PIXELS"; return s; }
+      cam.wanted = true; s.name = "CAMERA"; if (!cam.note.empty()) s.note = cam.note; else if (cam.fr.w > 0) s.fr = &cam.fr; else s.note = "WAITING FOR THE CAMERA"; return s; }
     const int n = (int)clips.size(); if (!n) { s.note = "NO VIDEOS YET. VIDEO FOLDER OPENS THE FOLDER FOR .MPG CLIPS"; return s; }
     const int ci = d->paramIndex("clip"); const int c0 = (int)std::lround(m->p[ci].load()); if (c0 > n) m->p[ci].store((float)((c0 - 1) % n + 1));   // past the last: round to the first
     bool gotNext = false; { const float nx = m->disp[0].load(); auto it = nextSeen.find(m); if (it == nextSeen.end()) nextSeen[m] = nx; else if (it->second != nx) { it->second = nx; gotNext = true; } }
@@ -1086,6 +1093,17 @@ int main(int argc, char** argv) {
     ui.shiftHeld = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0 || ui.stickyShift > 0;   // (the top bar's SHIFT counts as held)
     // STAGE: the clips there are (looked at every few seconds), each STAGE module's video small on the module, the players no one wants any more stopped
     if ((clipsT -= dt) <= 0) { clipsT = 3; clips = listVideos(videoDir); }
+    // SOURCE CAMERA: open the first camera while a STAGE wants it (the system may ask first), its newest picture each frame; shut it a few seconds after
+    if (cam.wanted) { cam.idle = 0;
+      if (!cam.c && (cam.retry -= dt) <= 0) { cam.retry = 3; cam.note.clear(); if (!cam.inited) cam.inited = SDL_InitSubSystem(SDL_INIT_CAMERA);
+        int nc = 0; SDL_CameraID* ids = cam.inited ? SDL_GetCameras(&nc) : nullptr; if (ids && nc > 0) cam.c = SDL_OpenCamera(ids[0], nullptr); if (ids) SDL_free(ids);
+        if (!cam.c) cam.note = "NO CAMERA FOUND"; }
+      if (cam.c) { const SDL_CameraPermissionState ps = SDL_GetCameraPermissionState(cam.c);
+        if (ps == SDL_CAMERA_PERMISSION_STATE_DENIED) cam.note = "THE CAMERA ISN'T ALLOWED: SEE YOUR SYSTEM'S PRIVACY SETTINGS"; else cam.note.clear();
+        if (ps == SDL_CAMERA_PERMISSION_STATE_APPROVED) { Uint64 ts = 0; SDL_Surface* f = SDL_AcquireCameraFrame(cam.c, &ts);
+          if (f) { SDL_Surface* cv = SDL_ConvertSurface(f, SDL_PIXELFORMAT_RGBA32); if (cv) { frameFromRGBA((const uint8_t*)cv->pixels, cv->w, cv->h, cv->pitch, cam.fr); SDL_DestroySurface(cv); } SDL_ReleaseCameraFrame(cam.c, f); } } } }
+    else if (cam.c && (cam.idle += dt) > 3) { SDL_CloseCamera(cam.c); cam.c = nullptr; cam.fr = VideoFrame(); }
+    cam.wanted = false;
     for (auto& kv : vids) kv.second.used = false;
     ui.stageOpen = stWin != nullptr;
     StageSrc srcNew, srcOld; UiMod* stNew = findStage(ui.mods); UiMod* stOld = curEng->blending() && blendStash.held ? findStage(blendStash.mods) : nullptr;
@@ -1162,7 +1180,7 @@ int main(int argc, char** argv) {
   if (bl.th.joinable()) bl.th.join();
   capture.stop(); sound.stop(); if (gCtxOk) ma_context_uninit(&gCtx);
   { std::lock_guard<std::mutex> l(job.mx); job.stop = true; job.cv.notify_one(); } if (infoThread.joinable()) infoThread.join();
-  stageClose(); vids.clear();
+  stageClose(); vids.clear(); if (cam.c) SDL_CloseCamera(cam.c);
   SDL_DestroyTexture(tex); SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); SDL_Quit();
   return 0;
 }

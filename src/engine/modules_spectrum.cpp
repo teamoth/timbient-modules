@@ -66,6 +66,6 @@ static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Tr
    fmt(pr("zoom", "ZOOM", 1, 4, 1), [](float v) { char b[16]; std::snprintf(b, 16, "X%.1f", v); return std::string(b); }),
    pct("drift", "DRIFT", 0), pct("trails", "TRAILS", 0), OP("dither", "DITHER", {"GRID", "NOISE", "LINES", "FLAT"}, 0),
    pct("flash", "FLASH", 0.8f), OP("flashst", "FLASH TYPE", {"BRIGHT", "INVERT"}, 0), pct("glitch", "GLITCH", 0.6f),
-   fmt(ST("clipb", "VIDEO B", 0, 64, 0), [](float v) { char b[16]; if (v < 0.5f) return std::string("OFF"); std::snprintf(b, 16, "%.0f", v); return std::string(b); }), pct("mix", "MIX", 0.5f)}, 46, 68, false, [] { return new Stage(); }});
+   fmt(ST("clipb", "VIDEO B", 0, 64, 0), [](float v) { char b[16]; if (v < 0.5f) return std::string("OFF"); std::snprintf(b, 16, "%.0f", v); return std::string(b); }), pct("mix", "MIX", 0.5f), OP("source", "SOURCE", {"CLIPS", "CAMERA", "PIXELS"}, 0)}, 46, 68, false, [] { return new Stage(); }});
 
 }  // namespace tb
