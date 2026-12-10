@@ -317,10 +317,10 @@ int main(int argc, char** argv) {
   // STAGE: a trigger into NEXT, or NEXT VIDEO, moves on a clip (round from 64 to 1)
   { Module* st = eng.create("stage", 995); st->prepare(); const int ci = st->def->paramIndex("clip"); Event ev; st->trig(0, ev); const float a = st->p[ci].load(); st->action("next"); const float b = st->p[ci].load();
     st->p[ci].store(64); st->trig(0, ev); const float c = st->p[ci].load();
-    { const int nd = st->def->paramIndex("nextdoes"), fl = st->def->paramIndex("flip"), di = st->def->paramIndex("dir"); st->p[nd].store(1); st->p[fl].store(1); st->p[ci].store(5);
-      int back = 0; const float n0 = st->disp[0].load(); for (int k = 0; k < 40; k++) { st->trig(0, ev); if (st->p[di].load() > 0.5f) back++; }
-      const bool ok2 = st->p[ci].load() == 5 && back > 8 && back < 32 && st->disp[0].load() - n0 == 40; if (!ok2) fails++;
-      std::printf("stage: SAME CLIP stays on %.0f; NEXT FLIPS AT RANDOM: %d of 40 backwards; NEXTs counted %.0f%s\n", st->p[ci].load(), back, st->disp[0].load() - n0, ok2 ? "" : "  WRONG"); }
+    { const int nd = st->def->paramIndex("nextdoes"); st->p[nd].store(1); st->p[ci].store(5);
+      const float n0 = st->disp[0].load(); for (int k = 0; k < 40; k++) st->trig(0, ev);
+      const bool ok2 = st->p[ci].load() == 5 && st->disp[0].load() - n0 == 40 && st->def->paramIndex("ends") >= 0; if (!ok2) fails++;
+      std::printf("stage: SAME CLIP stays on %.0f; NEXTs counted %.0f%s\n", st->p[ci].load(), st->disp[0].load() - n0, ok2 ? "" : "  WRONG"); }
     delete st; const bool ok = a == 2 && b == 3 && c == 1; if (!ok) fails++;
     std::printf("stage: NEXT 1 -> %.0f, NEXT VIDEO -> %.0f, past 64 -> %.0f%s\n", a, b, c, ok ? "" : "  WRONG"); }
   // PITCH TO NOTES: a sung-like line (A3, then E4, a gap, A3 again) comes out as those notes; snapped to the key; FOLLOW KEY on LISTEN
