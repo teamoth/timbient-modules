@@ -816,10 +816,13 @@ int main(int argc, char** argv) {
     s.look.mode = std::max(0, std::min(2, (int)std::lround(E("colour")))); s.look.hue = E("hue"); s.look.sat = clampf(E("sat"), 0, 2); s.look.bright = clampf(E("bright"), -1, 1); s.look.contrast = clampf(E("contrast"), 0, 2);
     const int n = (int)clips.size(); if (!n) { s.note = "NO VIDEOS YET. VIDEO FOLDER OPENS THE FOLDER FOR .MPG CLIPS"; return s; }
     const int ci = d->paramIndex("clip"); const int c0 = (int)std::lround(m->p[ci].load()); if (c0 > n) m->p[ci].store((float)((c0 - 1) % n + 1));   // past the last: round to the first
+    bool gotNext = false; { const float nx = m->disp[0].load(); auto it = nextSeen.find(m); if (it == nextSeen.end()) nextSeen[m] = nx; else if (it->second != nx) { it->second = nx; gotNext = true; } }
+    if (gotNext && E("nextdoes") > 1.5f && n > 1) {   // ON NEXT: RANDOM: any other clip, by chance
+      const int cur = ((int)std::lround(m->p[ci].load()) - 1 + n) % n; int r = (int)(rand01() * (n - 1)); if (r >= n - 1) r = n - 2; if (r >= cur) r++; m->p[ci].store((float)(r + 1)); }
     const int c = (((int)std::lround(E("clip")) - 1) % n + n) % n; const std::string path = videoDir + clips[(size_t)c];
     const bool rnd = E("startat") > 0.5f;
     VSlot& v = vids[path]; if (!v.vp) v.vp.reset(new VideoPlayer(path, rnd ? rand01() : -1.f)); v.used = true; v.vp->speed.store(clampf(E("speed"), 0, 2)); v.vp->dir.store(E("dir") >= 0.5f ? -1 : 1); v.vp->bounce.store(E("ends") > 0.5f);
-    { const float nx = m->disp[0].load(); auto it = nextSeen.find(m); if (it == nextSeen.end()) nextSeen[m] = nx; else if (it->second != nx) { it->second = nx; if (rnd) v.vp->jump(rand01()); } }   // a NEXT: somewhere new in it, if asked
+    if (gotNext && rnd) v.vp->jump(rand01());   // a NEXT: somewhere new in it, if asked
     v.vp->latest(v.fr);
     s.name = clips[(size_t)c].substr(0, clips[(size_t)c].find_last_of('.')); for (auto& ch : s.name) ch = (char)std::toupper((unsigned char)ch);
     if (v.vp->failed()) { s.note = "COULD NOT PLAY " + s.name + ". IS IT AN MPEG-1 .MPG? (THE CONVERT SCRIPT MAKES THEM)"; return s; }
