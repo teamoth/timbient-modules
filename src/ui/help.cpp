@@ -189,6 +189,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"pitchnotes.mode", "Mode|SINGLE: one note at a time, for a voice or a solo instrument (it follows quick changes closely). CHORDS: the strongest notes it hears (up to VOICES), sent together whenever they change: a pad or a chord sample plays its own notes on a synth. LOUDEST: just the one strongest note, often the melody over a pad."},
   {"stage.clip", "Video|Which clip plays: the clips in the video folder, in name order (start their names with numbers to set the order). Past the last, it goes round to the first again. Tap it for a list of your clips by name."},
   {"stage.pix", "Pixel Size|How big the video's pixels are, from fine (1) to very chunky (12)."},
+  {"stage.pixb", "Pixels B|How big VIDEO B's pixels are, so the two clips can be coarse and fine."},
   {"stage.fade", "Fade|How strongly the video shows: all the way left, none of it (the plain background)."},
   {"stage.speed", "Speed|How fast the video plays: 1 as it was filmed, lower for slower, 0 holds the picture still."},
   {"stage.open", "Stage Window|Opens the stage window (or closes it). Drag it onto the projector's screen and double-click it for full screen. It shows the patch as you play it, but none of the menus."},

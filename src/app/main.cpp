@@ -814,14 +814,21 @@ int main(int argc, char** argv) {
   struct VSlot { std::unique_ptr<VideoPlayer> vp; VideoFrame fr; bool used = false; };
   std::map<std::string, VSlot> vids; std::vector<std::string> clips; float clipsT = 0; std::map<const Module*, float> nextSeen;   // (each STAGE's count of NEXTs, as last seen)
   auto rand01 = [] { static uint32_t r = (uint32_t)SDL_GetTicksNS() | 1u; r ^= r << 13; r ^= r >> 17; r ^= r << 5; return (r >> 8) / 16777216.f; };
-  struct StageSrc { const VideoFrame* fr = nullptr; int px = 3; float fade = 0; StageLook look; StageFx fx; bool folded = false; std::string name, note; };
+  struct StageSrc { const VideoFrame* fr = nullptr; const VideoFrame* frB = nullptr; int px = 3, pxB = 3; float fade = 0; StageLook look; StageFx fx; bool folded = false; std::string name, note; };
   struct StageRun { int id = -1; float wander = 0, turn = 0, flowT = 0; unsigned seed = 1, lastSeq = 0; const VideoFrame* lastFr = nullptr; std::vector<float> small; };   // each STAGE's own goings-on: where DRIFT and SPIN have got to, and what BRIGHT and MOVEMENT last saw
-  std::map<const Module*, StageRun> stageRuns; StageTrail trNew, trOld, trPrev;
+  std::map<const Module*, StageRun> stageRuns; StageTrail trNew, trOld, trPrev, trNewB, trOldB, trPrevB;
+  // the picture: VIDEO, and VIDEO B (each at its own PIXEL SIZE, each with its own effects' memory) dissolved into it by MIX
+  std::vector<uint8_t> layerB;
+  auto stagePicture = [&](const StageSrc& s, int pxA, int pxB, float fade, StageTrail* ta, StageTrail* tb, uint32_t* pal, int slot, uint8_t* out, int W, int H) {
+    StageFx fx = s.fx; fx.b = nullptr; const float mx = s.frB ? fx.mix : 0.f;
+    if (!s.fr && mx > 0) { stageBackground(s.frB, pxB, fade, s.look, fx, tb, pal, slot, out, W, H); return; }
+    stageBackground(s.fr, pxA, fade, s.look, fx, ta, pal, slot, out, W, H);
+    if (mx > 0.001f) { layerB.resize((size_t)W * H); stageBackground(s.frB, pxB, fade, s.look, fx, tb, pal, slot, layerB.data(), W, H); stageDissolve(out, layerB.data(), mx, out, W, H); } };
   std::map<const Module*, PixelSource> pixSrc;   // SOURCE PIXELS: each STAGE's own made-up picture
   struct CamState { SDL_Camera* c = nullptr; VideoFrame fr; bool wanted = false, inited = false; float idle = 0, retry = 0; std::string note; } cam;   // SOURCE CAMERA: opened while a STAGE wants it
   auto stageSrc0 = [&](UiMod* u, float fdt) { StageSrc s; Module* m = u->m; const ModuleDef* d = m->def;
     auto E = [&](const char* k) { const int i = d->paramIndex(k); return i < 0 ? 0.f : !d->params[(size_t)i].opts.empty() ? m->p[i].load(std::memory_order_relaxed) : m->eff[i].load(std::memory_order_relaxed); };   /* (a choice: as set; the rest as modulated) */
-    s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.fade = clampf(E("fade"), 0, 1); s.folded = E("stfold") > 0.5f;
+    s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.pxB = std::max(1, std::min(12, (int)std::lround(E("pixb")))); s.fade = clampf(E("fade"), 0, 1); s.folded = E("stfold") > 0.5f;
     s.look.mode = std::max(0, std::min(2, (int)std::lround(E("colour")))); s.look.hue = E("hue"); s.look.sat = clampf(E("sat"), 0, 2); s.look.bright = clampf(E("bright"), -1, 1); s.look.contrast = clampf(E("contrast"), 0, 2);
     { StageRun& R0 = stageRuns[m]; if (R0.id != m->id) { R0 = StageRun(); R0.id = m->id; } StageRun& R = R0; StageFx& fx = s.fx; fx.dt = fdt; fx.seed = ++R.seed;   /* (a new STAGE: from the start) */
       fx.zoom = clampf(E("zoom"), 1, 4); fx.mix = clampf(E("mix"), 0, 1);
@@ -848,7 +855,7 @@ int main(int argc, char** argv) {
     const int cb = (int)std::lround(E("clipb"));   // VIDEO B: a second clip, mixed in by MIX
     if (cb >= 1 && s.fx.mix > 0.001f) { const std::string pb = videoDir + clips[(size_t)((cb - 1) % n)]; VSlot& w = vids[pb]; if (!w.vp) w.vp.reset(new VideoPlayer(pb, rnd ? rand01() : -1.f)); w.used = true;
       if (pb != path) { w.vp->speed.store(clampf(E("speed"), 0, 2)); w.vp->dir.store(E("dir") >= 0.5f ? -1 : 1); w.vp->bounce.store(E("ends") > 0.5f); }
-      w.vp->latest(w.fr); if (!w.vp->failed() && w.fr.w > 0 && !w.fr.y.empty()) s.fx.b = &w.fr;
+      w.vp->latest(w.fr); if (!w.vp->failed() && w.fr.w > 0 && !w.fr.y.empty()) s.frB = &w.fr;
       std::string nb = clips[(size_t)((cb - 1) % n)]; nb = nb.substr(0, nb.find_last_of('.')); for (auto& ch : nb) ch = (char)std::toupper((unsigned char)ch); s.name += " + " + nb; }   // (both names under the picture)
     return s; };
   // BRIGHT and MOVEMENT: how light the picture is, and how much it changed since the last frame (on a 40 x 24 grid), for STAGE's outputs
@@ -1122,7 +1129,7 @@ int main(int argc, char** argv) {
     StageSrc srcNew, srcOld; UiMod* stNew = findStage(ui.mods); UiMod* stOld = curEng->blending() && blendStash.held ? findStage(blendStash.mods) : nullptr;
     if (stOld) srcOld = stageSrc(stOld, dt); if (stNew) srcNew = stageSrc(stNew, dt);   /* (a clip both use: this session's SPEED) */
     { std::set<int> live; for (UiMod* sm : {stNew}) if (sm) { live.insert(sm->m->id); Ui::StagePrev& sp = ui.stagePrev[sm->m->id]; sp.name = srcNew.name; sp.note = srcNew.note; sp.open = stWin != nullptr;
-        if (srcNew.fr || srcNew.fx.b) { sp.w = 64; sp.h = 36; sp.px.resize(64 * 36); stageBackground(srcNew.fr, 1, 1.f, srcNew.look, srcNew.fx, &trPrev, canvas.pal, -1, sp.px.data(), 64, 36); } else { sp.w = sp.h = 0; sp.px.clear(); } }
+        if (srcNew.fr || srcNew.frB) { sp.w = 64; sp.h = 36; sp.px.resize(64 * 36); stagePicture(srcNew, 1, std::max(1, srcNew.pxB / std::max(1, srcNew.px)), 1.f, &trPrev, &trPrevB, canvas.pal, -1, sp.px.data(), 64, 36); } else { sp.w = sp.h = 0; sp.px.clear(); } }
       for (auto it = ui.stagePrev.begin(); it != ui.stagePrev.end();) if (!live.count(it->first)) it = ui.stagePrev.erase(it); else ++it; }
     for (auto it = vids.begin(); it != vids.end();) if (!it->second.used) it = vids.erase(it); else ++it;
     canvas.beginFrame();
@@ -1141,9 +1148,9 @@ int main(int argc, char** argv) {
         if (stCv.W != SW || stCv.H != SH) stCv.resize(SW, SH);
         std::memcpy(stCv.pal, canvas.pal, sizeof stCv.pal); stCv.fine = canvas.fine; stCv.letterCase = canvas.letterCase;
         const size_t NN = (size_t)SW * SH; bgNew.resize(NN); bgOld.resize(NN); pasted.assign(NN, 0);
-        const bool vid = srcNew.fr || srcOld.fr || srcNew.fx.b || srcOld.fx.b;
-        stageBackground(srcNew.fr, srcNew.px, srcNew.fade, srcNew.look, srcNew.fx, &trNew, stCv.pal, 128, bgNew.data(), SW, SH);   /* (its colours in 128 on; the last session's in 192 on) */
-        if (stOld && ui.blendAt >= 0) { stageBackground(srcOld.fr, srcOld.px, srcOld.fade, srcOld.look, srcOld.fx, &trOld, stCv.pal, 192, bgOld.data(), SW, SH); stageDissolve(bgOld.data(), bgNew.data(), ui.blendAt, stCv.buf.data(), SW, SH); }
+        const bool vid = srcNew.fr || srcOld.fr || srcNew.frB || srcOld.frB;
+        stagePicture(srcNew, srcNew.px, srcNew.pxB, srcNew.fade, &trNew, &trNewB, stCv.pal, 128, bgNew.data(), SW, SH);   /* (its colours in 128 on; the last session's in 192 on) */
+        if (stOld && ui.blendAt >= 0) { stagePicture(srcOld, srcOld.px, srcOld.pxB, srcOld.fade, &trOld, &trOldB, stCv.pal, 192, bgOld.data(), SW, SH); stageDissolve(bgOld.data(), bgNew.data(), ui.blendAt, stCv.buf.data(), SW, SH); }
         else std::memcpy(stCv.buf.data(), bgNew.data(), NN);
         // the patch on top: every pixel that isn't the background, and the whole of each module (a display's dark parts too).
         // While blending: the last session's patch too, dissolving into this one's (its letters until halfway, then this one's)
