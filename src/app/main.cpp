@@ -831,8 +831,7 @@ int main(int argc, char** argv) {
     s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.pxB = std::max(1, std::min(12, (int)std::lround(E("pixb")))); s.fade = clampf(E("fade"), 0, 1); s.folded = E("stfold") > 0.5f;
     s.look.mode = std::max(0, std::min(2, (int)std::lround(E("colour")))); s.look.hue = E("hue"); s.look.sat = clampf(E("sat"), 0, 2); s.look.bright = clampf(E("bright"), -1, 1); s.look.contrast = clampf(E("contrast"), 0, 2);
     { StageRun& R0 = stageRuns[m]; if (R0.id != m->id) { R0 = StageRun(); R0.id = m->id; } StageRun& R = R0; StageFx& fx = s.fx; fx.dt = fdt; fx.seed = ++R.seed;   /* (a new STAGE: from the start) */
-      fx.zoom = clampf(E("zoom"), 1, 4); fx.mix = clampf(E("mix"), 0, 1);
-      fx.flow = clampf(E("flow"), 0, 1); R.flowT += fdt; fx.time = R.flowT; fx.feedback = clampf(E("feedback"), 0, 1); fx.glow = clampf(E("glow"), 0, 1); fx.edges = clampf(E("edges"), 0, 1);
+      fx.mix = clampf(E("mix"), 0, 1);
     }
     const int source = std::max(0, std::min(2, (int)std::lround(E("source"))));
     if (source > 0) {   // CAMERA or PIXELS: no clips
