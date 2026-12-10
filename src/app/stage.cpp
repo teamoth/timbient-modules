@@ -196,30 +196,61 @@ void stageBackground(const VideoFrame* f, int px, float fade, const StageLook& l
     if (colour && fr->cw > 0 && (int)fr->cb.size() == fr->cw * fr->ch) { const size_t ci = (size_t)std::min(fr->ch - 1, yi / 2) * fr->cw + std::min(fr->cw - 1, xi / 2); U = fr->cb[ci]; V = fr->cr[ci]; } else { U = V = 128; } };
   const float foot = (float)f->h / (std::max(1.f, A / ((float)f->w / f->h)) * ch * zoom);   // how many of the clip's pixels a cell spans
   const int ks = std::max(1, std::min(3, (int)std::ceil(foot)));
-  std::vector<uint8_t> cell((size_t)cw * ch);
+  // 1: each cell's colour (or brightness), from the clip(s), through FLOW's slow bending
+  const size_t NC = (size_t)cw * ch; std::vector<float> val(NC * planes);
+  const float fl = std::max(0.f, std::min(1.f, fx.flow)), T = fx.time;
   for (int j = 0; j < ch; j++) for (int i = 0; i < cw; i++) {
     float ay = 0, au = 0, av = 0;
     for (int b = 0; b < ks; b++) for (int a = 0; a < ks; a++) {
-      const float X = (i + (a + 0.5f) / ks) / cw - 0.5f, Y = (j + (b + 0.5f) / ks) / ch - 0.5f; float u, v, sy, su, sv;
+      float X = (i + (a + 0.5f) / ks) / cw - 0.5f, Y = (j + (b + 0.5f) / ks) / ch - 0.5f; float u, v, sy, su, sv;
+      if (fl > 0.001f) {   // FLOW: as if through moving water, or heat haze
+        const float x0 = X, y0 = Y;
+        X += fl * 0.045f * (std::sin(y0 * 7.3f + T * 0.41f + std::sin(x0 * 4.1f + T * 0.23f) * 1.7f) + 0.5f * std::sin(y0 * 17.f - T * 0.67f));
+        Y += fl * 0.040f * (std::sin(x0 * 6.1f - T * 0.37f + std::cos(y0 * 3.7f - T * 0.19f) * 1.9f) + 0.5f * std::sin(x0 * 15.f + T * 0.59f)); }
       where(X, Y, u, v, f); sample(f, u, v, sy, su, sv);
       if (fb) { float u2, v2, y2, u2c, v2c; where(X, Y, u2, v2, fb); sample(fb, u2, v2, y2, u2c, v2c); sy += (y2 - sy) * mix; su += (u2c - su) * mix; sv += (v2c - sv) * mix; }
       ay += sy; au += su; av += sv; }
-    const float kk = 1.f / (ks * ks);
+    const float kk = 1.f / (ks * ks), y = std::max(0.f, std::min(1.f, (ay * kk - 16) / 219.f));   // (MPEG's black and white: 16 and 235)
+    float* w = &val[((size_t)j * cw + i) * planes];
+    if (colour) { const float u = (au * kk - 128) / 224.f, v = (av * kk - 128) / 224.f;
+      RGB c{y + 1.402f * v, y - 0.344f * u - 0.714f * v, y + 1.772f * u}; c = turn(c, lk.hue, lk.sat); w[0] = tone(c.r, lk); w[1] = tone(c.g, lk); w[2] = tone(c.b, lk); }
+    else w[0] = tone(y, lk);
+    for (int q = 0; q < planes; q++) w[q] = std::max(0.f, std::min(1.f, w[q])); }
+  // 2: GLOW: the bright parts bleed softly into what's round them (a wide blur of just the bright, added back)
+  if (fx.glow > 0.001f) {
+    const int r = std::max(1, std::min(cw, ch) / 12); std::vector<float> br(NC), tmp(NC);
+    for (size_t k = 0; k < NC; k++) { float m = 0; for (int q = 0; q < planes; q++) m = std::max(m, val[k * planes + q]); br[k] = std::max(0.f, m - 0.45f) / 0.55f; }
+    for (int pass = 0; pass < 2; pass++) {   // (twice across and down: soft)
+      for (int j = 0; j < ch; j++) { float acc = 0; int cnt = 0; for (int i = -r; i < cw + r; i++) { if (i + r < cw) { acc += br[(size_t)j * cw + i + r]; cnt++; } if (i - r - 1 >= 0) { acc -= br[(size_t)j * cw + i - r - 1]; cnt--; } if (i >= 0 && i < cw) tmp[(size_t)j * cw + i] = acc / std::max(1, cnt); } }
+      for (int i = 0; i < cw; i++) { float acc = 0; int cnt = 0; for (int j = -r; j < ch + r; j++) { if (j + r < ch) { acc += tmp[(size_t)(j + r) * cw + i]; cnt++; } if (j - r - 1 >= 0) { acc -= tmp[(size_t)(j - r - 1) * cw + i]; cnt--; } if (j >= 0 && j < ch) br[(size_t)j * cw + i] = acc / std::max(1, cnt); } } }
+    for (size_t k = 0; k < NC; k++) { const float g = br[k] * fx.glow * 1.4f; for (int q = 0; q < planes; q++) { float& w = val[k * planes + q]; w = std::min(1.f, w + g * (1 - w)); } } }
+  // 3: FEEDBACK: the last picture laid back over, a little bigger and turned, so things drift outwards like smoke; then TRAILS
+  if (trail && fx.feedback > 0.001f) {
+    if (trail->fb.size() != NC * planes || trail->fbw != cw) { trail->fb = val; trail->fbw = cw; }
+    else { const float k = std::min(0.94f, fx.feedback * 0.94f), sc = 1.f / 1.035f, an = 0.012f, cs = std::cos(an), sn = std::sin(an); std::vector<float> nb(NC * planes);
+      for (int j = 0; j < ch; j++) for (int i = 0; i < cw; i++) {
+        const float dx = i + 0.5f - cw * 0.5f, dy = (j + 0.5f - ch * 0.5f); const int si = (int)std::floor((dx * cs - dy * sn) * sc + cw * 0.5f), sj = (int)std::floor((dx * sn + dy * cs) * sc + ch * 0.5f);
+        for (int q = 0; q < planes; q++) { const float now = val[((size_t)j * cw + i) * planes + q]; const float old = si >= 0 && si < cw && sj >= 0 && sj < ch ? trail->fb[((size_t)sj * cw + si) * planes + q] : now;
+          nb[((size_t)j * cw + i) * planes + q] = std::max(now * (1 - k * 0.5f), now + (old - now) * k); } }
+      trail->fb.swap(nb); val = trail->fb; } }
+  else if (trail) trail->fb.clear();
+  if (trails) for (size_t k = 0; k < NC * planes; k++) { float& m = trail->v[k]; m = m < 0 ? val[k] : m * keep + val[k] * (1 - keep); val[k] = m; }
+  // 4: into the few colours, dithered, fading into the background towards the EDGES
+  std::vector<uint8_t> cell(NC);
+  const float eg = std::max(0.f, std::min(1.f, fx.edges));
+  for (int j = 0; j < ch; j++) for (int i = 0; i < cw; i++) {
     float t;   // this cell's place in the dither pattern
     switch (fx.dither) { case 1: t = (hash3(i, j, fx.seed) & 0xffff) / 65536.f; break; case 2: t = ((j % 3) + 0.5f) / 3; break; case 3: t = 0.5f; break; default: t = (B4[j & 3][i & 3] + 0.5f) / 16; }
-    const float y = std::max(0.f, std::min(1.f, (ay * kk - 16) / 219.f));   // (MPEG's black and white: 16 and 235)
-    float val[3];
-    if (colour) { const float u = (au * kk - 128) / 224.f, v = (av * kk - 128) / 224.f;
-      RGB c{y + 1.402f * v, y - 0.344f * u - 0.714f * v, y + 1.772f * u}; c = turn(c, lk.hue, lk.sat); val[0] = tone(c.r, lk); val[1] = tone(c.g, lk); val[2] = tone(c.b, lk); }
-    else val[0] = tone(y, lk);
-    for (int q = 0; q < planes; q++) { float& w = val[q]; w = std::max(0.f, std::min(1.f, w));
-      if (trails) { float& m = trail->v[((size_t)j * cw + i) * planes + q]; m = m < 0 ? w : m * keep + w * (1 - keep); w = m; } }
+    float fd = fade;
+    if (eg > 0.001f) { const float ex = (i + 0.5f) / cw * 2 - 1, ey = (j + 0.5f) / ch * 2 - 1, d = std::sqrt(ex * ex * 0.85f + ey * ey);   // (an oval)
+      const float inner = 1.f - eg * 0.85f, e = std::max(0.f, std::min(1.f, (d - inner) / std::max(0.05f, 1.05f - inner))); fd *= 1 - e * e * (3 - 2 * e); }
+    const float* w = &val[((size_t)j * cw + i) * planes];
     if (colour) {
-      RGB c{val[0], val[1], val[2]}; c = {bg.r + (c.r - bg.r) * fade, bg.g + (c.g - bg.g) * fade, bg.b + (c.b - bg.b) * fade};
+      RGB c{w[0], w[1], w[2]}; c = {bg.r + (c.r - bg.r) * fd, bg.g + (c.g - bg.g) * fd, bg.b + (c.b - bg.b) * fd};
       auto lv = [&](float x) { return std::max(0, std::min(3, (int)std::floor(std::max(0.f, std::min(1.f, x)) * 3 + t))); };
       cell[(size_t)j * cw + i] = idx[lv(c.r) * 16 + lv(c.g) * 4 + lv(c.b)];
     } else {
-      const float target = bgL + (L[0] + (L[n - 1] - L[0]) * val[0] - bgL) * fade;
+      const float target = bgL + (L[0] + (L[n - 1] - L[0]) * w[0] - bgL) * fd;
       int r = 0; while (r < n - 2 && target > L[r + 1]) r++;   // where it falls between two shades
       const float span = L[r + 1] - L[r], fr = span > 1e-6f ? std::max(0.f, std::min(1.f, (target - L[r]) / span)) : 0.f;
       cell[(size_t)j * cw + i] = idx[ramp[fr > t ? r + 1 : r]]; } }

@@ -68,6 +68,6 @@ static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Tr
    fmt(pr("spin", "SPIN", -1, 1, 0), [](float v) { char b[16]; if (std::fabs(v) < 0.05f) return std::string("STILL"); std::snprintf(b, 16, "%+.0f", v * 100); return std::string(b); }),
    fmt(pr("zoom", "ZOOM", 1, 4, 1), [](float v) { char b[16]; std::snprintf(b, 16, "X%.1f", v); return std::string(b); }),
    pct("drift", "DRIFT", 0), pct("trails", "TRAILS", 0), OP("dither", "DITHER", {"GRID", "NOISE", "LINES", "FLAT"}, 0),
-      fmt(ST("clipb", "VIDEO B", 0, 64, 0), [](float v) { char b[16]; if (v < 0.5f) return std::string("OFF"); std::snprintf(b, 16, "%.0f", v); return std::string(b); }), pct("mix", "MIX", 0.5f), OP("source", "SOURCE", {"CLIPS", "CAMERA", "PIXELS"}, 0), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0), ACT("rec", "RECORD STAGE")}, 46, 68, false, [] { return new Stage(); }});
+      fmt(ST("clipb", "VIDEO B", 0, 64, 0), [](float v) { char b[16]; if (v < 0.5f) return std::string("OFF"); std::snprintf(b, 16, "%.0f", v); return std::string(b); }), pct("mix", "MIX", 0.5f), OP("source", "SOURCE", {"CLIPS", "CAMERA", "PIXELS"}, 0), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0), ACT("rec", "RECORD STAGE"), pct("flow", "FLOW", 0), pct("feedback", "FEEDBACK", 0), pct("glow", "GLOW", 0), pct("edges", "EDGES", 0)}, 46, 68, false, [] { return new Stage(); }});
 
 }  // namespace tb

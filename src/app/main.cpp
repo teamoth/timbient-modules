@@ -815,7 +815,7 @@ int main(int argc, char** argv) {
   std::map<std::string, VSlot> vids; std::vector<std::string> clips; float clipsT = 0; std::map<const Module*, float> nextSeen;   // (each STAGE's count of NEXTs, as last seen)
   auto rand01 = [] { static uint32_t r = (uint32_t)SDL_GetTicksNS() | 1u; r ^= r << 13; r ^= r >> 17; r ^= r << 5; return (r >> 8) / 16777216.f; };
   struct StageSrc { const VideoFrame* fr = nullptr; int px = 3; float fade = 0; StageLook look; StageFx fx; bool folded = false; std::string name, note; };
-  struct StageRun { int id = -1; float wander = 0, turn = 0; unsigned seed = 1, lastSeq = 0; const VideoFrame* lastFr = nullptr; std::vector<float> small; };   // each STAGE's own goings-on: where DRIFT and SPIN have got to, and what BRIGHT and MOVEMENT last saw
+  struct StageRun { int id = -1; float wander = 0, turn = 0, flowT = 0; unsigned seed = 1, lastSeq = 0; const VideoFrame* lastFr = nullptr; std::vector<float> small; };   // each STAGE's own goings-on: where DRIFT and SPIN have got to, and what BRIGHT and MOVEMENT last saw
   std::map<const Module*, StageRun> stageRuns; StageTrail trNew, trOld, trPrev;
   std::map<const Module*, PixelSource> pixSrc;   // SOURCE PIXELS: each STAGE's own made-up picture
   struct CamState { SDL_Camera* c = nullptr; VideoFrame fr; bool wanted = false, inited = false; float idle = 0, retry = 0; std::string note; } cam;   // SOURCE CAMERA: opened while a STAGE wants it
@@ -829,6 +829,7 @@ int main(int argc, char** argv) {
       { const float sp = E("spin"); if (std::fabs(sp) >= 0.05f) { R.turn += sp * fdt * 0.05f; R.turn -= std::floor(R.turn); }   // SPIN: at most a turn every 20 seconds
         else { const float off = R.turn > 0.5f ? R.turn - 1 : R.turn; R.turn = off * std::exp(-fdt * 1.5f); if (R.turn < 0) R.turn += 1; if (std::fabs(off) < 1e-4f) R.turn = 0; } }   // stopped (the middle of the slider): back upright, gently
       fx.spin = R.turn;
+      fx.flow = clampf(E("flow"), 0, 1); R.flowT += fdt; fx.time = R.flowT; fx.feedback = clampf(E("feedback"), 0, 1); fx.glow = clampf(E("glow"), 0, 1); fx.edges = clampf(E("edges"), 0, 1);
       const float dr = clampf(E("drift"), 0, 1); R.wander += fdt * (0.05f + 0.25f * dr); fx.dx = dr * 0.45f * (std::sin(R.wander * 0.71f) + 0.5f * std::sin(R.wander * 1.93f + 1.3f)); fx.dy = dr * 0.3f * (std::sin(R.wander * 0.53f + 2.1f) + 0.5f * std::sin(R.wander * 1.37f)); }
     const int source = std::max(0, std::min(2, (int)std::lround(E("source"))));
     if (source > 0) {   // CAMERA or PIXELS: no clips

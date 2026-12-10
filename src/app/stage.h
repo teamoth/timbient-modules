@@ -48,9 +48,11 @@ struct StageLook { int mode = 0; float hue = 0, sat = 1, bright = 0, contrast = 
 // what's done to the picture: turned by SPIN (turns); ZOOM (1 as it is, up to 4) about the middle, moved by (dx, dy) (screen
 // heights); TRAILS (0-1: how long each frame lingers); DITHER (0 grid, 1 noise, 2 lines, 3 flat); MIX (0-1) towards a second
 // clip b; seed: this frame's dice; dt: how long since the last frame
-struct StageFx { int dither = 0; float spin = 0, zoom = 1, dx = 0, dy = 0, trails = 0, mix = 0, dt = 1 / 30.f;
+// FLOW (0-1: slow bending, as through water; time: how far it's got); GLOW (0-1: bright parts bleed); FEEDBACK (0-1: the last
+// picture laid back over, bigger and turned); EDGES (0-1: fading into the background towards the edges)
+struct StageFx { int dither = 0; float spin = 0, zoom = 1, dx = 0, dy = 0, trails = 0, mix = 0, dt = 1 / 30.f, flow = 0, time = 0, glow = 0, feedback = 0, edges = 0;
   unsigned seed = 1; const VideoFrame* b = nullptr; };
-struct StageTrail { std::vector<float> v; int cw = 0, ch = 0, mode = -1; };   // TRAILS' memory of the last frames (one for each picture made)
+struct StageTrail { std::vector<float> v, fb; int cw = 0, ch = 0, mode = -1, fbw = 0; };   // TRAILS' memory of the last frames (one for each picture made)
 
 // the background, palette indices, SW x SH: the clip (none: the plain background) covering it, in cells of px x px, done to
 // as fx says, coloured as look says, dithered. Its colours go in pal[slot .. slot + 63]; slot < 0: each is the nearest of the
