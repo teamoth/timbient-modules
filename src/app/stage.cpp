@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <condition_variable>
 #define PL_MPEG_IMPLEMENTATION
 #include "../../third_party/pl_mpeg/pl_mpeg.h"
 #include "stage.h"
@@ -239,6 +240,74 @@ bool stagePick(int x, int y, float at) { return B4[y & 3][x & 3] + 0.5f < std::m
 void stageDissolve(const uint8_t* a, const uint8_t* b, float at, uint8_t* out, int SW, int SH) {
   const float t = std::max(0.f, std::min(1.f, at)) * 16;
   for (int y = 0; y < SH; y++) for (int x = 0; x < SW; x++) { const size_t i = (size_t)y * SW + x; out[i] = B4[y & 3][x & 3] + 0.5f < t ? b[i] : a[i]; }
+}
+
+// ---------------- RECORD STAGE ----------------
+std::string StageRecorder::findFfmpeg() {
+  auto exists = [](const std::string& p) { SDL_PathInfo pi; return SDL_GetPathInfo(p.c_str(), &pi) && pi.type == SDL_PATHTYPE_FILE; };
+#ifdef _WIN32
+  const char* exe = "ffmpeg.exe"; const char sep = ';', slash = '\\';
+#else
+  const char* exe = "ffmpeg"; const char sep = ':', slash = '/';
+#endif
+  std::vector<std::string> dirs; if (const char* p = SDL_getenv("PATH")) { std::string s = p; size_t a = 0; while (a <= s.size()) { size_t b = s.find(sep, a); if (b == std::string::npos) b = s.size(); if (b > a) dirs.push_back(s.substr(a, b - a)); a = b + 1; } }
+#ifdef _WIN32
+  if (const char* la = SDL_getenv("LOCALAPPDATA")) dirs.push_back(std::string(la) + "\\Microsoft\\WinGet\\Links");   // (where winget puts it)
+#else
+  for (const char* d : {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/opt/local/bin"}) dirs.push_back(d);   // (an app opened from the Finder doesn't see Homebrew's PATH)
+#endif
+  for (auto& d : dirs) { std::string p = d; if (!p.empty() && p.back() != slash && p.back() != '/') p += slash; p += exe; if (exists(p)) return p; }
+  return "";
+}
+
+#ifdef _WIN32
+struct WinProc { HANDLE process = nullptr, write = nullptr; };
+#endif
+
+bool StageRecorder::start(const std::string& ff, const std::string& out, int W, int H) {
+  stop(); w = W & ~1; h = H & ~1; path = out; if (w < 16 || h < 16) return false;
+  char args[512]; std::snprintf(args, sizeof args, " -y -loglevel error -f rawvideo -pixel_format rgb24 -video_size %dx%d -framerate 30 -i - -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -movflags +faststart ", w, h);
+  const std::string cmd = "\"" + ff + "\"" + args + "\"" + out + "\"";
+#ifdef _WIN32
+  SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE}; HANDLE rd = nullptr, wr = nullptr; if (!CreatePipe(&rd, &wr, &sa, 1 << 22)) return false; SetHandleInformation(wr, HANDLE_FLAG_INHERIT, 0);
+  STARTUPINFOW si{}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdInput = rd; si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE); si.hStdError = GetStdHandle(STD_ERROR_HANDLE); PROCESS_INFORMATION pi{};
+  const int n = MultiByteToWideChar(CP_UTF8, 0, cmd.c_str(), -1, nullptr, 0); std::wstring wc(n > 0 ? n : 1, L'\0'); if (n > 0) MultiByteToWideChar(CP_UTF8, 0, cmd.c_str(), -1, &wc[0], n);
+  const BOOL ok = CreateProcessW(nullptr, &wc[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi); CloseHandle(rd);   // (no console window)
+  if (!ok) { CloseHandle(wr); return false; } CloseHandle(pi.hThread); proc = new WinProc{pi.hProcess, wr};
+#else
+  FILE* f = popen(cmd.c_str(), "w"); if (!f) return false; proc = f;
+#endif
+  running = true; quit = false; owed = 0; sent = 0; q.clear(); th = std::thread([this] { writer(); }); return true;
+}
+
+void StageRecorder::writer() {
+  for (;;) { std::vector<uint8_t> f; { std::unique_lock<std::mutex> l(mx); cv.wait(l, [&] { return quit || !q.empty(); }); if (q.empty()) break; f.swap(q.front()); q.erase(q.begin()); }
+#ifdef _WIN32
+    DWORD done = 0; WriteFile(((WinProc*)proc)->write, f.data(), (DWORD)f.size(), &done, nullptr);
+#else
+    std::fwrite(f.data(), 1, f.size(), (FILE*)proc);
+#endif
+  }
+}
+
+void StageRecorder::frame(const uint8_t* px, int pitch, int sw, int sh, float dt) {
+  if (!running || sw <= 0 || sh <= 0) return;
+  owed += dt * 30; if (owed < 1) return; int copies = std::min(4, (int)owed); owed -= copies; if (owed > 4) owed = 0;   // 30 a second: a slow moment repeats the picture, a fast one skips
+  std::vector<uint8_t> f((size_t)w * h * 3, 0);
+  const float s = std::min((float)w / sw, (float)h / sh); const int dw = (int)(sw * s), dh = (int)(sh * s), ox = (w - dw) / 2, oy = (h - dh) / 2;   // fitted, black round it
+  for (int y = 0; y < dh; y++) { const uint8_t* row = px + (size_t)std::min(sh - 1, (int)(y / s)) * pitch; uint8_t* o = &f[((size_t)(y + oy) * w + ox) * 3];
+    for (int x = 0; x < dw; x++) { const uint8_t* p = row + (size_t)std::min(sw - 1, (int)(x / s)) * 3; o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; o += 3; } }
+  std::lock_guard<std::mutex> l(mx); for (int k = 0; k < copies; k++) { if (q.size() > 45) q.erase(q.begin()); q.push_back(f); sent++; } cv.notify_one();   // (falling behind: the oldest go)
+}
+
+void StageRecorder::stop() {
+  if (!running) return; { std::lock_guard<std::mutex> l(mx); quit = true; } cv.notify_one(); if (th.joinable()) th.join(); running = false;
+#ifdef _WIN32
+  WinProc* wp = (WinProc*)proc; CloseHandle(wp->write); WaitForSingleObject(wp->process, 15000); CloseHandle(wp->process); delete wp;
+#else
+  pclose((FILE*)proc);
+#endif
+  proc = nullptr;
 }
 
 }  // namespace tb

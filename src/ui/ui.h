@@ -56,7 +56,7 @@ public:
   std::function<void(Canvas&)> onPatchDrawn;   // the STAGE WINDOW: called mid-draw, once the patch is drawn and before the top bar, menus and panels
   struct StagePrev { std::vector<uint8_t> px; int w = 0, h = 0; std::string name, note; bool open = false; };   // STAGE: its video, small (palette indices), what's playing, and a note when there's nothing
   std::map<int, StagePrev> stagePrev;
-  bool stageOpen = false;
+  bool stageOpen = false, stageRec = false;
   struct Rect { int x, y, w, h; }; std::vector<Rect> stagePrevAt;   // where this draw put each STAGE's small picture (the stage window leaves them out)   // the stage window is open (STAGE WINDOW lit)
   // QWERTY MIDI: the key on each of the 36 notes (C-0 to B-2), named by the app; the note waiting for a key, or -1
   bool shiftHeld = false;   // Shift is down (the app says): NOTE LOOPER's lines move freely

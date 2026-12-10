@@ -192,6 +192,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"stage.fade", "Fade|How strongly the video shows: all the way left, none of it (the plain background)."},
   {"stage.speed", "Speed|How fast the video plays: 1 as it was filmed, lower for slower, 0 holds the picture still."},
   {"stage.open", "Stage Window|Opens the stage window (or closes it). Drag it onto the projector's screen and double-click it for full screen. It shows the patch as you play it, but none of the menus."},
+  {"stage.rec", "Record Stage|Records the stage window, as you see it there, to a video file (.mp4) in Videos / Timbient Modules / Recordings. Press it again to stop. It needs FFmpeg, the converter the clips need too. It records the picture only: record the sound with OUT's RECORD at the same time."},
   {"stage.next", "Next Video|Moves on to the next clip."},
   {"stage.folder", "Video Folder|Opens the folder the clips go in."},
   {"stage.colour", "Colour|What the video's drawn in: THEME, the theme's own shades; TINT, shades of one colour (HUE picks it); OWN, the video's own colours, a few of each."},

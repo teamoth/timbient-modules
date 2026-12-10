@@ -173,7 +173,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "div", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
-    {"stage", {"open", "stfold", "|", "source", "clip", "next", "nextdoes", "startat", "|", "clipb", "mix", "|", "pix", "fade", "speed", "dir", "ends", "|", "mirror", "segments", "spin", "zoom", "drift", "trails", "dither", "|", "flash", "flashst", "glitch", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "|", "folder"}},
+    {"stage", {"open", "rec", "stfold", "|", "source", "clip", "next", "nextdoes", "startat", "|", "clipb", "mix", "|", "pix", "fade", "speed", "dir", "ends", "|", "mirror", "segments", "spin", "zoom", "drift", "trails", "dither", "|", "flash", "flashst", "glitch", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "|", "folder"}},
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
   };
   auto sp = SPEC.find(d->type);
@@ -760,8 +760,8 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
       if (lit) c.rect(x + 3, ry - 1, w - 6, 9, 14); else c.frame(x + 3, ry - 1, w - 6, 9, 14);
       c.rect(x + 6, ry + 2, 3, 3, lit ? 15 : 14); c.text(t.substr(0, (size_t)std::max(4, (w - 16) / 4)), x + 12, ry + 1, lit ? 15 : 14); continue; }
     if (q.key == "clear" && q.act && u.clearAsk > 0) { c.text("TAP AGAIN: CLEAR", x + 3, ry + 1, 14); continue; }   // asked once
-    if (q.act && d->type == "stage" && q.key == "open") {   // STAGE WINDOW: an on/off switch, lit while the window's open
-      const bool on = stageOpen; const int bw = 15, bx = x + w - bw - 2;
+    if (q.act && d->type == "stage" && (q.key == "open" || q.key == "rec")) {   // STAGE WINDOW and RECORD STAGE: on/off switches, lit while the window's open, or recording
+      const bool on = q.key == "rec" ? stageRec : stageOpen; const int bw = 15, bx = x + w - bw - 2;
       c.text(q.label, x + 3, ry + 1, on ? 9 : 18);
       if (on) { c.rect(bx, ry, bw, 7, 24); c.text("ON", bx + (bw - Canvas::tw("ON") + 1) / 2, ry + 1, 15); } else { c.frame(bx, ry, bw, 7, 18); c.text("OFF", bx + (bw - Canvas::tw("OFF") + 1) / 2, ry + 1, 18); }
       continue; }

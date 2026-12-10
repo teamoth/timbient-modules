@@ -364,7 +364,7 @@ int main(int argc, char** argv) {
     SDL_ShowSaveFileDialog(onExportDialog, new std::pair<std::string, bool>(from, temp), win, WAV_FILTER, 1, start.c_str()); };
   // ---- STAGE: a second window for a projector (the patch as you play, no menus, over a video) and the video folder ----
   std::string videoDir; { const char* vd = SDL_GetUserFolder(SDL_FOLDER_VIDEOS); videoDir = std::string(vd ? vd : store.dir.c_str()) + "Timbient Modules/"; }
-  bool stageWant = false;
+  bool stageWant = false, recWant = false; StageRecorder stageRec; std::string ffmpegAt;
   ui.onAction = [&](UiMod* u, const std::string& k) -> bool {
     const std::string& ty = u->m->def->type;
     if (ty == "qwerty" && k == "reset") {   // KEY LAYOUTS: the ready-made ones to choose from (your own changes are kept until you pick one)
@@ -426,6 +426,10 @@ int main(int argc, char** argv) {
       ui.openDropdown(d); return true; }
     if (ty == "out" && k == "again") { SDL_OpenURL(fileUrl(recDir).c_str()); ui.status("OPENING YOUR RECORDINGS"); return true; }
     if (ty == "stage" && k == "open") { stageWant = !stageWant; ui.status(stageWant ? "STAGE WINDOW OPEN: DRAG IT ONTO THE PROJECTOR'S SCREEN, DOUBLE-CLICK IT FOR FULL SCREEN" : "STAGE WINDOW CLOSED", 5); return true; }
+    if (ty == "stage" && k == "rec") {   // RECORD STAGE: starts with the next stage window frame (opening the window if need be)
+      if (stageRec.on() || recWant) { recWant = false; return true; }
+      ffmpegAt = StageRecorder::findFfmpeg(); if (ffmpegAt.empty()) { ui.status("RECORDING NEEDS FFMPEG: INSTALL IT AS FOR CONVERTING CLIPS", 6); return true; }
+      recWant = true; stageWant = true; return true; }
     if (ty == "stage" && k == "folder") { SDL_CreateDirectory(videoDir.c_str()); SDL_OpenURL(fileUrl(videoDir).c_str()); ui.status("OPENING THE VIDEO FOLDER: CLIPS GO IN HERE AS .MPG FILES", 4); return true; }
     return false;
   };
@@ -874,6 +878,9 @@ int main(int argc, char** argv) {
   while (running) {
     const Uint64 tl = SDL_GetTicksNS(); const float ldt = std::min(0.25f, (tl - lastLoop) / 1e9f); lastLoop = tl; busyT -= ldt;
     if (stageWant && !stWin) stageOpen(); else if (!stageWant && stWin) stageClose();
+    if (stageRec.on() && (!recWant || !stWin)) { stageRec.stop(); recWant = false; std::string nm = stageRec.path.substr(stageRec.path.find_last_of("/\\") + 1); for (auto& ch : nm) ch = (char)std::toupper((unsigned char)ch);
+      ui.status("SAVED " + nm + " IN VIDEOS / TIMBIENT MODULES / RECORDINGS", 6); }
+    ui.stageRec = stageRec.on() || recWant;
     int pw = 0, ph = 0; SDL_GetCurrentRenderOutputSize(ren, &pw, &ph);
     float dens = SDL_GetWindowPixelDensity(win); if (dens <= 0) dens = 1;
     // apply a zoom change, keeping the middle of the view where it was
@@ -1180,6 +1187,11 @@ int main(int argc, char** argv) {
         SDL_SetRenderDrawColor(stRen, 0, 0, 0, 255); SDL_RenderClear(stRen);
         SDL_FRect sd{0, 0, SW * ss, SH * ss}; SDL_RenderTexture(stRen, stTex, nullptr, &sd);
         if (stCv.fine) drawLetters(stRen, stAtlas, stCv, ss, false, two ? &oldTxt : nullptr);
+        // RECORD STAGE: start (at the window's size, at most 1280 across), then each frame as shown
+        if (recWant && !stageRec.on()) { const float rs = std::min(1.f, 1280.f / spw); const std::string rd = videoDir + "Recordings/"; SDL_CreateDirectory(rd.c_str());
+          SDL_Time tn = 0; SDL_DateTime dtm{}; SDL_GetCurrentTime(&tn); SDL_TimeToDateTime(tn, &dtm, true); char nm[64]; std::snprintf(nm, sizeof nm, "stage %04d-%02d-%02d %02d.%02d.%02d.mp4", dtm.year, dtm.month, dtm.day, dtm.hour, dtm.minute, dtm.second);
+          if (stageRec.start(ffmpegAt, rd + nm, (int)(spw * rs), (int)(sph * rs))) ui.status("RECORDING THE STAGE WINDOW", 3); else { ui.status("COULD NOT START RECORDING", 4); recWant = false; } }
+        if (stageRec.on()) { if (SDL_Surface* sf = SDL_RenderReadPixels(stRen, nullptr)) { if (SDL_Surface* c = SDL_ConvertSurface(sf, SDL_PIXELFORMAT_RGB24)) { stageRec.frame((const uint8_t*)c->pixels, c->pitch, c->w, c->h, dt); SDL_DestroySurface(c); } SDL_DestroySurface(sf); } }
         SDL_RenderPresent(stRen); } }
   }
   store.writeAutosave(autosaveData());
@@ -1188,7 +1200,7 @@ int main(int argc, char** argv) {
   if (bl.th.joinable()) bl.th.join();
   capture.stop(); sound.stop(); if (gCtxOk) ma_context_uninit(&gCtx);
   { std::lock_guard<std::mutex> l(job.mx); job.stop = true; job.cv.notify_one(); } if (infoThread.joinable()) infoThread.join();
-  stageClose(); vids.clear(); if (cam.c) SDL_CloseCamera(cam.c);
+  stageRec.stop(); stageClose(); vids.clear(); if (cam.c) SDL_CloseCamera(cam.c);
   SDL_DestroyTexture(tex); SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); SDL_Quit();
   return 0;
 }

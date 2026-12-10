@@ -2,6 +2,7 @@
 // the screen shrinks it to big pixels and draws it in the theme's own colours, dithered: the same look as the patch.
 #pragma once
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -59,4 +60,22 @@ void stageBackground(const VideoFrame* f, int px, float fade, const StageLook& l
 bool stagePick(int x, int y, float at);   // the dissolve's pattern: true where (x, y) has gone over to the new, at at (0-1)
 void stageDissolve(const uint8_t* a, const uint8_t* b, float at, uint8_t* out, int SW, int SH);
 
+}  // namespace tb
+
+namespace tb {
+// RECORD STAGE: the stage window's frames, piped to FFmpeg (the converter the clips need too), made into an .mp4 at 30 a second
+struct StageRecorder {
+  static std::string findFfmpeg();   // where FFmpeg is (empty: not found)
+  bool start(const std::string& ffmpeg, const std::string& path, int w, int h);
+  void frame(const uint8_t* rgb24, int pitch, int sw, int sh, float dt);   // the newest picture (any size: fitted), dt since the last
+  void stop();
+  bool on() const { return running; }
+  ~StageRecorder() { stop(); }
+  std::string path; int w = 0, h = 0;
+ private:
+  void writer();
+  bool running = false; double owed = 0; int sent = 0;
+  std::thread th; std::mutex mx; std::condition_variable cv; std::vector<std::vector<uint8_t>> q; bool quit = false;
+  void* proc = nullptr;   // (the pipe: a FILE* from popen, or on Windows the process and pipe handles)
+};
 }  // namespace tb
