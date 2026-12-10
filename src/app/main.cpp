@@ -824,13 +824,9 @@ int main(int argc, char** argv) {
     s.px = std::max(1, std::min(12, (int)std::lround(E("pix")))); s.fade = clampf(E("fade"), 0, 1); s.folded = E("stfold") > 0.5f;
     s.look.mode = std::max(0, std::min(2, (int)std::lround(E("colour")))); s.look.hue = E("hue"); s.look.sat = clampf(E("sat"), 0, 2); s.look.bright = clampf(E("bright"), -1, 1); s.look.contrast = clampf(E("contrast"), 0, 2);
     { StageRun& R0 = stageRuns[m]; if (R0.id != m->id) { R0 = StageRun(); R0.id = m->id; } StageRun& R = R0; StageFx& fx = s.fx; fx.dt = fdt; fx.seed = ++R.seed;   /* (a new STAGE: from the start) */
-      fx.dither = std::max(0, std::min(3, (int)std::lround(E("dither"))));
-      fx.zoom = clampf(E("zoom"), 1, 4); fx.trails = clampf(E("trails"), 0, 1); fx.mix = clampf(E("mix"), 0, 1);
-      { const float sp = E("spin"); if (std::fabs(sp) >= 0.05f) { R.turn += sp * fdt * 0.05f; R.turn -= std::floor(R.turn); }   // SPIN: at most a turn every 20 seconds
-        else { const float off = R.turn > 0.5f ? R.turn - 1 : R.turn; R.turn = off * std::exp(-fdt * 1.5f); if (R.turn < 0) R.turn += 1; if (std::fabs(off) < 1e-4f) R.turn = 0; } }   // stopped (the middle of the slider): back upright, gently
-      fx.spin = R.turn;
+      fx.zoom = clampf(E("zoom"), 1, 4); fx.mix = clampf(E("mix"), 0, 1);
       fx.flow = clampf(E("flow"), 0, 1); R.flowT += fdt; fx.time = R.flowT; fx.feedback = clampf(E("feedback"), 0, 1); fx.glow = clampf(E("glow"), 0, 1); fx.edges = clampf(E("edges"), 0, 1);
-      const float dr = clampf(E("drift"), 0, 1); R.wander += fdt * (0.05f + 0.25f * dr); fx.dx = dr * 0.45f * (std::sin(R.wander * 0.71f) + 0.5f * std::sin(R.wander * 1.93f + 1.3f)); fx.dy = dr * 0.3f * (std::sin(R.wander * 0.53f + 2.1f) + 0.5f * std::sin(R.wander * 1.37f)); }
+    }
     const int source = std::max(0, std::min(2, (int)std::lround(E("source"))));
     if (source > 0) {   // CAMERA or PIXELS: no clips
       bool nx = false; { const float c = m->disp[0].load(); auto it = nextSeen.find(m); if (it == nextSeen.end()) nextSeen[m] = c; else if (it->second != c) { it->second = c; nx = true; } }
