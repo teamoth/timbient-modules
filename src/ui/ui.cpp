@@ -17,7 +17,7 @@ static inline bool modulatable(const ParamDef& q) { return q.opts.empty() && !q.
 static const int HEAD = 8, ROW = 7, FOOT = 9, TOP = 10;
 static int catCol(Cat c) { switch (c) { case Cat::Trig: return 24; case Cat::Voice: return 7; case Cat::Proc: return 17; case Cat::Mod: return 11; case Cat::Misc: return 54; default: return 9; } }
 // TRACKER, NOTE LOOPER: moving BPM while TEMPO is SHARED makes it OWN, starting from the session's tempo
-static void takeOwnTempo(UiMod* u, int k, Engine& eng) { const ModuleDef* d = u->m->def; if (d->type == "clock" || d->params[k].key != "bpm") return; const int si = d->paramIndex("sync");
+static void takeOwnTempo(UiMod* u, int k, Engine& eng) { const ModuleDef* d = u->m->def; if (d->params[k].key != "bpm") return;   /* (CLOCK too: its BPM never moves the session's tempo) */ const int si = d->paramIndex("sync");
   if (si < 0 || u->m->p[si].load() < 0.5f || u->m->clockedIn.load()) return; u->m->p[si].store(0); u->m->p[k].store(roundBpm(eng.tempo.bpm.load())); }
 static void clockToTempo(UiMod* u, int k, Engine& eng);
 // TAP: the speed controls follow taps in rhythm (three or more). What a tap gap means for each:
@@ -1567,7 +1567,7 @@ void Ui::pointerDown(float sx, float sy) {
 }
 
 // a CLOCK on SHARED tempo: its BPM is the session's tempo, shown on the top bar
-static void clockToTempo(UiMod* u, int k, Engine& eng) { if (u->m->def->type == "clock" && u->m->def->params[k].key == "bpm" && u->m->p[0].load() > 0.5f) eng.tempo.bpm.store(roundBpm(u->m->p[k].load())); }
+static void clockToTempo(UiMod*, int, Engine&) {}   // (a CLOCK on SHARED tempo used to move the session's tempo with its BPM; now changing it takes it onto its own, like everything else)
 // - and +: one step for settings that move in steps, otherwise about a hundredth of the way along
 void Ui::nudge(UiMod* u, int k, int dir) { u->valK = k; u->valT = 1.2f;   /* - and +: the value shows where the name was, for a moment */
   takeOwnTempo(u, k, *eng);

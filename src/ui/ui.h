@@ -270,7 +270,9 @@ private:
   struct JackHit { UiMod* u = nullptr; bool out = false; int port = -1; PType type = PType::Audio; int x = 0, y = 0; int param = -1; };   // param: a setting's mod socket
   JackHit jackAt(int wx, int wy, int tol = 3);
   int paramAt(UiMod* u, int ly);
+public:
   void nudge(UiMod* u, int k, int dir);
+private:
   void drawModule(Canvas& c, UiMod& u, float dt);
   void drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt);
   void drawCable(Canvas& c, int ax, int ay, int bx, int by, int col, int flowCol = -1, float flow = 0, float period = 9, float dash = 2, int tailCol = -1);

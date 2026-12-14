@@ -340,6 +340,10 @@ int main(int argc, char** argv) {
     ui.pointerDown(gx - ui.viewX, gy - ui.viewY); ui.pointerMove(gx - ui.viewX + 20, gy - ui.viewY + 20); ui.pointerMove(tx - ui.viewX, ty - ui.viewY); ui.pointerUp(tx - ui.viewX, ty - ui.viewY);
     bool fromB = false, fromA = false; for (auto& c : ui.cables) if (c.to == rv->m->id) { if (c.from == b1->m->id) fromB = true; if (c.from == a1->m->id) fromA = true; }
     const bool ok = fromB && !fromA; if (!ok) fails++; std::printf("cable moved at its output: now from the other output %d, the old one gone %d%s\n", fromB, !fromA, ok ? "" : "  WRONG"); ui.clearPatch(); }
+  // CLOCK on SHARED: changing its BPM takes it onto its own tempo, leaving the session's alone
+  { ui.clearPatch(); eng.tempo.bpm.store(90); UiMod* ck = ui.add("clock", 0, 20); ck->m->p[0].store(1); const int bk = ck->m->def->paramIndex("bpm"); ui.nudge(ck, bk, 1); ui.nudge(ck, bk, 1);
+    const bool ok = eng.tempo.bpm.load() == 90 && ck->m->p[0].load() < 0.5f && ck->m->p[bk].load() > 90; if (!ok) fails++;
+    std::printf("clock: BPM nudged on SHARED: session tempo %.1f, the clock now OWN at %.1f%s\n", eng.tempo.bpm.load(), ck->m->p[bk].load(), ok ? "" : "  WRONG"); ui.clearPatch(); }
   // STAGE: a trigger into NEXT, or NEXT VIDEO, moves on a clip (round from 64 to 1)
   { Module* st = eng.create("stage", 995); st->prepare(); st->p[st->def->paramIndex("nextdoes")].store(0); const int ci = st->def->paramIndex("clip"); Event ev; st->trig(0, ev); const float a = st->p[ci].load(); st->action("next"); const float b = st->p[ci].load();
     st->p[ci].store(64); st->trig(0, ev); const float c = st->p[ci].load();

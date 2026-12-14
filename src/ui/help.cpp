@@ -78,7 +78,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"skey", "Key|The key it plays in. GLOBAL follows the session's (SETTINGS > KEY). A KEY JOURNEY patched into its KEY socket moves it."},
   {"sscale", "Scale|The scale it plays in. GLOBAL follows the session's (SETTINGS > SCALE)."},
   {"sync", "Tempo|SHARED follows the session's tempo (SETTINGS > BPM); OWN uses its own BPM. A cable into CLOCK overrides both."},
-  {"bpm", "BPM|Its own tempo, in beats a minute, to a tenth (when TEMPO is OWN)."},
+  {"bpm", "BPM|Its own tempo, in beats a minute, to a tenth (when TEMPO is OWN). Changing it while TEMPO is SHARED switches it to OWN, starting from the session's tempo, which it leaves alone."},
   {"div", "Every|How often it takes a step: every 1/4 is once a beat, 1/8 twice a beat, 1/16 four times; T is a triplet."},
   {"swing", "Swing|Pushes every other step a little late, for a lilting feel."},
   {"pitch", "Pitch|Tunes it up or down, in semitones."},
