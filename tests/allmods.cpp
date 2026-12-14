@@ -333,7 +333,7 @@ int main(int argc, char** argv) {
     const std::string S = j.dump(); Json jj; Json::parse(S, jj); ui.clearPatch(); loadPatch(ui, jj); float old = -1; for (auto& um : ui.mods) if (um->m->def->type == "breaks") old = um->m->p[ki].load();
     const bool ok = fresh == 1 && old == 0; if (!ok) fails++; std::printf("breaks: KEEP PITCH %.0f when new, %.0f from an older session%s\n", fresh, old, ok ? "" : "  WRONG"); ui.clearPatch(); }
   // STAGE: a trigger into NEXT, or NEXT VIDEO, moves on a clip (round from 64 to 1)
-  { Module* st = eng.create("stage", 995); st->prepare(); const int ci = st->def->paramIndex("clip"); Event ev; st->trig(0, ev); const float a = st->p[ci].load(); st->action("next"); const float b = st->p[ci].load();
+  { Module* st = eng.create("stage", 995); st->prepare(); st->p[st->def->paramIndex("nextdoes")].store(0); const int ci = st->def->paramIndex("clip"); Event ev; st->trig(0, ev); const float a = st->p[ci].load(); st->action("next"); const float b = st->p[ci].load();
     st->p[ci].store(64); st->trig(0, ev); const float c = st->p[ci].load();
     { const int nd = st->def->paramIndex("nextdoes"); st->p[nd].store(1); st->p[ci].store(5);
       const float n0 = st->disp[0].load(); for (int k = 0; k < 40; k++) st->trig(0, ev);
