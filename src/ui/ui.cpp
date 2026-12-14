@@ -1447,7 +1447,7 @@ void Ui::pointerDown(float sx, float sy) {
     if (u) { const Geom g0 = geom(*u); const ModuleDef* d0 = u->m->def;
       onControl = (!d0->fixed && ly >= g0.h - FOOT) || paramAt(u, ly) >= 0 || (d0->vis && ly >= g0.vy && ly < g0.vy + g0.vh && (d0->type == "keys" || d0->type == "sixteen" || d0->type == "xfade" || d0->type == "tracker" || d0->type == "sample" || (d0->type == "tombola" && ly < g0.vy + 7 && lx >= g0.w - 30))); }
     const int ci = onControl ? -1 : cableAt(wx, wy, u ? 2.5f : 4.f);
-    if (ci >= 0) { drag.kind = D_GRAB; drag.grab = cables[ci]; return; }
+    if (ci >= 0) { drag.kind = D_GRAB; drag.grab = cables[ci]; drag.vx0 = wx; drag.vy0 = wy; return; }   // (where it was taken hold of: nearer which end)
   }
   if (!u) { drag.kind = D_PAN; drag.vx0 = viewX; drag.vy0 = viewY; return; }
   // bring it to the front
@@ -1615,8 +1615,12 @@ void Ui::pointerMove(float sx, float sy) {
     drag.splice = free ? cableAt(wx, wy, 5, true) : -1; if (drag.splice >= 0) status("DROP TO INSERT INTO " + cableName(cables[drag.splice]), 0.3f); }
   else if (drag.kind == D_GRAB || drag.kind == D_PULL) {
     if (std::hypot(sx - drag.sx, sy - drag.sy) > 5) {   // moved far enough to mean it: carry the cable's end (it stays plugged in until it lands)
-      const UiCable c0 = drag.grab; UiMod* src = byId(c0.from);
-      if (src) { drag.kind = D_CABLE; drag.from = {src, true, c0.fromPort, c0.type, outJackX(*src, c0.fromPort), src->y + outJackY(*src, c0.fromPort)}; drag.rev = false; drag.hasOrig = true; drag.orig = c0;
+      const UiCable c0 = drag.grab; UiMod* src = byId(c0.from); UiMod* dst = byId(c0.to);
+      float ax, ay, bx, by; const bool ends = src && dst && cableEnds(c0, ax, ay, bx, by);
+      if (drag.kind == D_GRAB && ends && std::hypot(drag.vx0 - ax, drag.vy0 - ay) < std::hypot(drag.vx0 - bx, drag.vy0 - by)) {   // taken hold of nearer its output: carry that end, to another output
+        drag.kind = D_CABLE; drag.from = {dst, false, c0.type == PType::Mod ? -1 : c0.toPort, c0.type, (int)bx, (int)by, c0.type == PType::Mod ? c0.toParam : -1}; drag.rev = true; drag.hasOrig = true; drag.orig = c0;
+        status("DROP IT ON ANOTHER OUTPUT TO MOVE IT", 2); }
+      else if (src) { drag.kind = D_CABLE; drag.from = {src, true, c0.fromPort, c0.type, outJackX(*src, c0.fromPort), src->y + outJackY(*src, c0.fromPort)}; drag.rev = false; drag.hasOrig = true; drag.orig = c0;
         status("DROP IT ON ANOTHER " + std::string(c0.type == PType::Mod ? "SETTING" : "INPUT") + " TO MOVE IT", 2); } else drag.kind = D_NONE; } }
   else if (drag.kind == D_PARAM && !drag.moved && !drag.held && std::fabs(sx - drag.sx) < 2) {}   // not moved far enough to count as a drag yet
   else if (drag.kind == D_PARAM && drag.held) {}

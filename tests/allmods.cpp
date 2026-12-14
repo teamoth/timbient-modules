@@ -332,6 +332,14 @@ int main(int argc, char** argv) {
     Json j = serializePatch(ui); Json* mods = j.getm("mods"); for (auto& m : mods->a) if (m.str("type") == "breaks") { Json np = Json::object(); m.set("p", np); }
     const std::string S = j.dump(); Json jj; Json::parse(S, jj); ui.clearPatch(); loadPatch(ui, jj); float old = -1; for (auto& um : ui.mods) if (um->m->def->type == "breaks") old = um->m->p[ki].load();
     const bool ok = fresh == 1 && old == 0; if (!ok) fails++; std::printf("breaks: KEEP PITCH %.0f when new, %.0f from an older session%s\n", fresh, old, ok ? "" : "  WRONG"); ui.clearPatch(); }
+  // a cable taken hold of near its output, and dropped on another output, moves its output end (its input end stays)
+  { ui.clearPatch(); ui.viewX = ui.viewY = 0; UiMod* a1 = ui.add("pluck", 10, 40); UiMod* b1 = ui.add("pad", 10, 200); UiMod* rv = ui.add("reverb", 250, 120);
+    ui.connect(a1, "OUT", rv, "IN"); Canvas cv; cv.resize(640, 400); cv.beginFrame(); ui.draw(cv, 0.016f);
+    float ax, ay, bx, by; ui.cableEnds(ui.cables.back(), ax, ay, bx, by); float gx = ax, gy = ay; bool hitC = false; for (int r = 6; r < 60 && !hitC; r += 2) for (int dy = -r; dy <= r && !hitC; dy += 2) { const float px = ax + r, py = ay + dy; if (ui.cableAt((int)px, (int)py, 2.f) >= 0 && std::hypot(px - ax, py - ay) < std::hypot(px - bx, py - by)) { gx = px; gy = py; hitC = true; } }
+    const int op = b1->m->def->outIndex("OUT"); const float tx = (float)ui.outJackX(*b1, op), ty = (float)(b1->y + ui.outJackY(*b1, op));
+    ui.pointerDown(gx - ui.viewX, gy - ui.viewY); ui.pointerMove(gx - ui.viewX + 20, gy - ui.viewY + 20); ui.pointerMove(tx - ui.viewX, ty - ui.viewY); ui.pointerUp(tx - ui.viewX, ty - ui.viewY);
+    bool fromB = false, fromA = false; for (auto& c : ui.cables) if (c.to == rv->m->id) { if (c.from == b1->m->id) fromB = true; if (c.from == a1->m->id) fromA = true; }
+    const bool ok = fromB && !fromA; if (!ok) fails++; std::printf("cable moved at its output: now from the other output %d, the old one gone %d%s\n", fromB, !fromA, ok ? "" : "  WRONG"); ui.clearPatch(); }
   // STAGE: a trigger into NEXT, or NEXT VIDEO, moves on a clip (round from 64 to 1)
   { Module* st = eng.create("stage", 995); st->prepare(); st->p[st->def->paramIndex("nextdoes")].store(0); const int ci = st->def->paramIndex("clip"); Event ev; st->trig(0, ev); const float a = st->p[ci].load(); st->action("next"); const float b = st->p[ci].load();
     st->p[ci].store(64); st->trig(0, ev); const float c = st->p[ci].load();
