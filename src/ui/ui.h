@@ -149,6 +149,7 @@ public:
   void drawPatch(Canvas& c, bool folded);
   bool anyStageHidden() const { for (auto& u : mods) if (u->stageHide) return true; return false; }
   void drawStageOnly(Canvas& c, float dt, bool folded);   // (both: the modules hidden on stage, and their cables, left out)   // this patch drawn again on its own (just modules and cables; folded: every module folded shut), moving nothing on   // a stashed patch (the last session's, while blending) drawn on its own: just modules and cables, as onPatchDrawn sees them
+  void drawPatchLayer(Canvas& c, float dt); void drawMenusLayer(Canvas& c, float dt);
   bool patchOnly = false;                             // (draw stops there)
   // input, in canvas pixels
   void pointerDown(float x, float y);
@@ -330,7 +331,7 @@ private:
   void trackerWatch(UiMod& u);
   void changed() { if (onChange) onChange(); }
   struct Drag { int kind = 0; UiMod* m = nullptr; int ox = 0, oy = 0, k = -1; float sx = 0, sy = 0, n0 = 0; int vx0 = 0, vy0 = 0;
-    JackHit from; bool rev = false; int wx = 0, wy = 0; bool moved = false, held = false; float holdT = 0, holdSum = 0; int dir = 0; UiCable grab{}; int splice = -1; bool hasOrig = false; UiCable orig{};
+    JackHit from; bool rev = false; int wx = 0, wy = 0; bool moved = false, held = false; float holdT = 0, holdSum = 0; int dir = 0; UiCable grab{}; int splice = -1; bool hasOrig = false; UiCable orig{}; bool patch = false;
     struct At { int id, x, y; }; std::vector<At> group; } drag;   // group: the selection being moved, where each started
   enum { D_NONE, D_PAN, D_MOVE, D_PARAM, D_CABLE, D_XFADE, D_MENU, D_SCROLL, D_GRAB, D_TEMPO, D_STEP, D_BROWSE, D_PULL, D_EDIT, D_NLOOP, D_WANDER, D_EUCLID, D_BLEND, D_NOTESIZE, D_PADMOVE, D_NOTESEL, D_BOX, D_SIX, D_TRVEL, D_BRBAR };
   UiMod* tapM = nullptr; int tapK = -1; std::vector<double> tapTimes;   // TAP on speed rows
@@ -364,6 +365,11 @@ private:
   struct BarHit { int x0, x1; std::function<void()> fn; std::string label; int row = 0; };   // (row: the top bar's first or second)
  public:
   int topH = 10;   // the top bar's height: 10, or 20 when it takes two rows
+  // ZOOM is the patch's alone: with patchCv set, the modules and cables are drawn there, at the zoom's scale, and the top bar,
+  // menus and panels into the canvas draw() is given (clear where there's nothing), at their own. pz: patch pixels per menu pixel
+  Canvas* patchCv = nullptr; float pz = 1; int pW = 400, pH = 300;
+  int pTop() const { return (int)std::ceil(topH * pz); }                       // the top bar's foot, in patch pixels
+  int mX(float v) const { return (int)std::lround(v / pz); }                    // a place on the patch's canvas, on the menus'
  private:
   std::vector<BarHit> barHits;
 };

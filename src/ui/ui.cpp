@@ -816,12 +816,12 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
 
 // after loading: the view goes to the middle of the session (or its top-left corner, if it's bigger than the screen)
 void Ui::centreView() {
-  if (mods.empty() || lastW <= 0) { viewX = viewY = 0; return; }
+  if (mods.empty() || pW <= 0) { viewX = viewY = 0; return; }
   int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
   for (auto& u : mods) { const Geom g = geom(*u); x0 = std::min(x0, u->x - 4); y0 = std::min(y0, u->y); x1 = std::max(x1, u->x + g.w + 4); y1 = std::max(y1, u->y + g.h); }
-  const int vw = lastW, vh = lastH - TOP;
+  const int vw = pW, vh = pH - pTop();   // (on the patch's canvas: below the top bar)
   viewX = x1 - x0 <= vw ? (x0 + x1) / 2 - vw / 2 : x0 - 4;
-  viewY = (y1 - y0 <= vh ? (y0 + y1) / 2 - vh / 2 : y0 - 4) - TOP;
+  viewY = (y1 - y0 <= vh ? (y0 + y1) / 2 - vh / 2 : y0 - 4) - pTop();
 }
 void Ui::drawStageOnly(Canvas& c, float dt, bool folded) {
   std::vector<UiMod*> all; for (auto& u : mods) all.push_back(u.release()); mods.clear();
@@ -851,11 +851,20 @@ void Ui::drawStashed(Canvas& c, Stash& s, float dt, bool folded) {
 }
 
 void Ui::draw(Canvas& c, float dt) {
+  const bool two = patchCv && !patchOnly;   // the patch on a canvas of its own (at the zoom's scale), the rest on this one
+  Canvas& P = two ? *patchCv : c;
+  if (!patchOnly) { lastW = c.W; lastH = c.H; pW = P.W; pH = P.H; }
+  drawPatchLayer(P, dt);
+  if (patchOnly) return;
+  if (onPatchDrawn) onPatchDrawn(P);
+  if (two) { P.toRGBA(); std::fill(c.buf.begin(), c.buf.end(), (uint8_t)CLEAR_PX); }   // (where nothing's drawn, the patch shows through)
+  drawMenusLayer(c, dt); }
+
+void Ui::drawPatchLayer(Canvas& c, float dt) {
   stagePrevAt.clear(); gClipNames = &stageClipNames;
   touchOn = touchControls;
-  lastW = c.W; lastH = c.H; if (centrePending) { centrePending = false; centreView(); }
+  if (centrePending && !patchOnly) { centrePending = false; centreView(); }
   blink += dt;
-  lastW = c.W;
   c.rect(0, 0, c.W, c.H, 25);
   // cables first, so modules sit on top of them
   for (auto& cb : cables) {
@@ -896,7 +905,7 @@ void Ui::draw(Canvas& c, float dt) {
   if (selOn) { selT = 1;   // a picked cable: its UNPLUG button, until you tap anywhere else
     bool alive = false; for (auto& cb : cables) if (sameCable(cb, sel)) alive = true; if (!alive) selOn = false; }
   selT = std::max(0.f, selT - dt);
-  if (selOn) { const int bw = Canvas::tw("UNPLUG") + 6; ubx = std::max(2, std::min(c.W - bw - 2, ubx)); uby = std::max(TOP + 2, std::min(c.H - 11, uby));
+  if (selOn) { const int bw = Canvas::tw("UNPLUG") + 6; ubx = std::max(2, std::min(c.W - bw - 2, ubx)); uby = std::max(pTop() + 2, std::min(c.H - 11, uby));
     c.rect(ubx + 1, uby + 1, bw, 9, 26); c.rect(ubx, uby, bw, 9, 14); c.text("UNPLUG", ubx + 3, uby + 2, 15); }
   // holding - or + keeps nudging: a short wait, then steadily
   if (drag.kind == D_STEP) { drag.holdT += dt; drag.holdSum += dt;   // held: it repeats; with many steps (STRETCH's 1000) it speeds up the longer it's held
@@ -909,8 +918,9 @@ void Ui::draw(Canvas& c, float dt) {
     for (auto& up : mods) { UiMod& u = *up; const auto& list = drag.rev ? u.m->def->outs : u.m->def->ins;
       for (size_t k = 0; k < list.size(); k++) if (list[k].type == drag.from.type && &u != drag.from.u) drawJack(c, (drag.rev ? outJackX(u, (int)k) : inJackX(u)) - viewX, u.y + (drag.rev ? outJackY(u, (int)k) : jackY((int)k)) - viewY, list[k].type, true, true); }
   }
-  if (patchOnly) return;
-  if (onPatchDrawn) onPatchDrawn(c);
+}
+
+void Ui::drawMenusLayer(Canvas& c, float dt) {
   // top bar, menus and panels: drawn in the MENUS colours (light text on black, or text to suit a pale shade)
   static uint8_t menuInk[128]; static bool mInit = false; if (!mInit) { for (int i = 0; i < 128; i++) menuInk[i] = (uint8_t)i; menuInk[4] = MENU_HI; menuInk[9] = MENU_TEXT; menuInk[18] = MENU_MID; menuInk[21] = MENU_LINE; mInit = true; }
   c.ink = menuInk;
@@ -1066,6 +1076,7 @@ std::string Ui::helpAt(float sx, float sy) {
     if (sy >= TOP) return {}; }
   if (sy < TOP) { const int row = sy >= 10 ? 1 : 0; for (auto& b : barHits) if (!b.label.empty() && b.row == row && sx >= b.x0 - 2 && sx <= b.x1 + 2) return helpOther(b.label);
     return row == infoRow && sx >= infoX0 && sx <= infoX1 ? helpOther("AUDIO") : std::string(); }
+  sx *= pz; sy *= pz;   // (from here: the patch, in its canvas's pixels)
   const int wx = (int)sx + viewX, wy = (int)sy + viewY;
   const JackHit jh = jackAt(wx, wy, 3);
   if (jh.u) { const ModuleDef* d = jh.u->m->def;
@@ -1210,6 +1221,7 @@ void Ui::notePress(UiMod* u, int id, int lx, int ly, int vy) {
 bool Ui::noteWheel(float sx, float sy, float dy) {
   auto scroll = [&](UiMod* u) { const int rows = std::max(1, geom(*u).vh / 8), n = (int)noteLines(*u).size(); u->noteScroll = std::max(0.f, std::min((float)std::max(0, n - rows), u->noteScroll - dy * 2)); if (noteEdit == u->m->id) noteFollow = false; return true; };
   if (padAt(sx, sy)) return scroll(pad.get());
+  sx *= pz; sy *= pz;   // (the patch: in its canvas's pixels)
   for (auto& u : mods) if (u->m->def->type == "notes") { const Geom g = geom(*u); const float x = (float)(u->x - viewX), y = (float)(u->y - viewY);
     if (sx >= x && sx < x + g.w && sy >= y + g.vy && sy < y + g.vy + g.vh) return scroll(u.get()); }
   for (auto& u : mods) if (u->m->def->type == "tracker") { const Geom g = geom(*u); const float x = (float)(u->x - viewX), y = (float)(u->y - viewY);   // TRACKER: the wheel over its steps scrolls them
@@ -1378,7 +1390,8 @@ void Ui::contextAt(float sx, float sy) {
     q.pick = [this](int i) { if (i == 0) startLearnBlend(); else if (i == 1) { midiMaps.erase(std::remove_if(midiMaps.begin(), midiMaps.end(), [](const MidiMap& m) { return m.gType == "#app" && m.key == "#blend"; }), midiMaps.end());
       if (onGlobalMaps) onGlobalMaps(); status("MIDI: THE BLEND LET GO", 2); } }; openDropdown(q); return; }
   if (ask || br.open || ed.open || sy < TOP) return;
-  const int wx = (int)sx + viewX, wy = (int)sy + viewY; int lx, ly; UiMod* u = hit(wx, wy, lx, ly); dd.reset(); menuOpen = false; lastPX = sx; lastPY = sy;
+  if (padAt(sx, sy)) return;   // (the NOTEPAD: nothing to offer)
+  const int wx = (int)(sx * pz) + viewX, wy = (int)(sy * pz) + viewY; int lx, ly; UiMod* u = hit(wx, wy, lx, ly); dd.reset(); menuOpen = false; lastPX = sx; lastPY = sy;
   if (!u) {   // empty space: paste what was copied here, or select everything
     Dropdown q; q.items = {"PASTE HERE", "SELECT ALL"}; if (!picked.empty()) q.items.push_back("SELECT NONE"); q.x = (int)sx + 2; q.y = (int)sy + 2;
     q.pick = [this](int i) { if (i == 0 && onPaste) onPaste(); else if (i == 1) pickAll(); else if (i == 2) { picked.clear(); status("NOTHING SELECTED", 1); } }; openDropdown(q); return; }
@@ -1414,7 +1427,8 @@ void Ui::pointerDown(float sx, float sy) {
   hoverT = -1;   // a tap hides the note until the pointer moves on
   lastPX = sx; lastPY = sy;
   noteWas = noteEdit; noteEdit = 0;   // (NOTES: a press anywhere but in a note's text stops the typing; a press in one starts it again below)
-  const int wx = (int)sx + viewX, wy = (int)sy + viewY;
+  const float psx = sx * pz, psy = sy * pz;   // (the same place on the patch's canvas)
+  const int wx = (int)psx + viewX, wy = (int)psy + viewY;
   { int lx0, ly0; if (sy >= TOP && !ask) if (UiMod* hu = hit(wx, wy, lx0, ly0)) lastTouched = hu->m->id; }
   drag = Drag(); drag.sx = sx; drag.sy = sy; drag.wx = wx; drag.wy = wy;
   if (ask) {   // OK / CANCEL in the name box
@@ -1424,7 +1438,7 @@ void Ui::pointerDown(float sx, float sy) {
     return;
   }
   if (selOn) { const int bw = Canvas::tw("UNPLUG") + 6; selOn = false; selT = 0.3f;   // the picked cable's UNPLUG button; any other tap just lets go of it
-    if (sx >= ubx - 1 && sx < ubx + bw + 1 && sy >= uby - 1 && sy < uby + 10) { selOn = true; unplugSelected(); return; } }
+    if (psx >= ubx - 1 && psx < ubx + bw + 1 && psy >= uby - 1 && psy < uby + 10) { selOn = true; unplugSelected(); return; } }
   if (tp.open) { if (!tempoDown(sx, sy)) tp.open = false; return; }   // a tap away closes it
   if (br.open) { if (!browserDown(sx, sy)) closeBrowser(); return; }
   if (ed.open) {   // the editor stays open until CLOSE (or Escape); the bar's UNDO and REDO still work under it
@@ -1439,7 +1453,7 @@ void Ui::pointerDown(float sx, float sy) {
   }
   if (menuOpen) { for (auto& it : menuItems) if (sx >= it.x - 1 && sx < it.x + it.w && sy >= it.y - 1 && sy < it.y + 7) {
       if (it.type == "#groups") { menuOpen = false; if (onGroups) onGroups(it.x, it.y + 8); return; }
-      UiMod* u = add(it.type, viewX + 120 + (int)(std::rand() % 40), viewY + TOP + 20 + (int)(std::rand() % 30)); if (u) status("ADDED " + u->m->def->name); changed(); break; }
+      UiMod* u = add(it.type, viewX + 120 + (int)(std::rand() % 40), viewY + pTop() + 20 + (int)(std::rand() % 30)); if (u) status("ADDED " + u->m->def->name); changed(); break; }
     menuOpen = false; return; }
   if (sy < TOP && (sy >= 10 ? 1 : 0) == blendRow && blendBarX1 > blendBarX0 && sx >= blendBarX0 - 3 && sx <= blendBarX1 + 3) {   // the blend's bar: drag it (the blend goes there, and waits)
     drag.kind = D_BLEND; if (onBlendSet) onBlendSet(clampf((sx - blendBarX0) / (float)(blendBarX1 - blendBarX0), 0, 1)); return; }
@@ -1449,6 +1463,8 @@ void Ui::pointerDown(float sx, float sy) {
     if (ly >= g.h - FOOT) { if (lx < 13) { p->fold = !p->fold; padDirty = true; } else if (lx >= g.w - 9 && !p->fold) { drag.kind = D_NOTESIZE; drag.m = p; drag.sx = sx; drag.sy = sy; drag.vx0 = p->noteW; drag.vy0 = p->noteH; } return; }
     if (p->fold) { p->fold = false; padDirty = true; }
     notePress(p, PAD_ID, lx, ly, g.vy); return; }
+  // from here on: the patch, in its own canvas's pixels (and so are the drags it starts)
+  sx = psx; sy = psy; drag.sx = sx; drag.sy = sy; drag.patch = true;
   // jacks: drag a cable out of an output. A plugged input or socket: tap to pick its cable (then UNPLUG), or drag the cable to another jack.
   // Nothing comes out by accident: a cable dropped anywhere else springs back to where it was
   const JackHit j = jackAt(wx, wy);
@@ -1478,7 +1494,7 @@ void Ui::pointerDown(float sx, float sy) {
   const Geom g = geom(*u); const ModuleDef* d = u->m->def;
   if (ly < HEAD) {
     if (!d->fixed && (outInHead(*u) && !jacksIn ? lx >= g.w - 12 && lx < g.w - 4 : lx >= g.w - 8)) {   // delete, after asking (the x moves left of an OUT on the edge)
-      Dropdown q; q.items = {"DELETE " + d->name + "?", "YES, DELETE", "NO, KEEP IT"}; q.title = 0; q.danger = 1; q.x = u->x - viewX + g.w - 40; q.y = u->y - viewY + HEAD;
+      Dropdown q; q.items = {"DELETE " + d->name + "?", "YES, DELETE", "NO, KEEP IT"}; q.title = 0; q.danger = 1; q.x = mX(u->x - viewX + g.w - 40); q.y = mX(u->y - viewY + HEAD);
       q.pick = [this, u](int i) { if (i == 1) { status("REMOVED " + u->m->def->name); removeGently(u); changed(); } }; openDropdown(q); return; }
     drag.kind = D_MOVE; drag.m = u; drag.ox = wx - u->x; drag.oy = wy - u->y;
     if (isPicked(u->m->id) && picked.size() > 1) { for (int id : picked) if (UiMod* p = byId(id)) drag.group.push_back({id, p->x, p->y}); }   // one of the selection: they all go
@@ -1509,7 +1525,7 @@ void Ui::pointerDown(float sx, float sy) {
     if (d->type == "sixteen") { sixPress(*u, vx, vy); return; }
     if (d->type == "journey" && vy < 17) {   // KEY JOURNEY: a step's key (top), or its own scale (below)
       const int N = std::max(1, std::min(8, (int)std::lround(u->m->p[0].load()))), sw = std::min(16, (g.w - 6 + 1) / N), i = vx / std::max(1, sw); if (i < 0 || i >= N) return;
-      Module* m = u->m; Dropdown q; q.x = u->x - viewX + 3 + i * sw; q.y = u->y - viewY + g.vy + (vy < 9 ? 9 : 17); const int id = m->id;
+      Module* m = u->m; Dropdown q; q.x = mX(u->x - viewX + 3 + i * sw); q.y = mX(u->y - viewY + g.vy + (vy < 9 ? 9 : 17)); const int id = m->id;
       if (vy < 9) { q.items.push_back("EMPTY (SKIPPED)"); for (int k = 0; k < 12; k++) q.items.push_back(KEY_NAMES[k]); q.cur = (int)std::lround(m->seq[Module::si(i, 0)].load()) + 1;
         q.pick = [this, id, i](int j) { if (UiMod* um = byId(id)) { um->m->seq[Module::si(i, 0)].store((float)(j - 1)); changed(); } }; }
       else { q.items.push_back("HOME SCALE"); for (auto& sc : scales()) q.items.push_back(sc.name); const float sv = m->seq[Module::si(i, 0) + 1].load(); q.cur = sv >= 10 ? (int)std::lround(sv) - 9 : 0;
@@ -1532,13 +1548,13 @@ void Ui::pointerDown(float sx, float sy) {
     if (d->type == "xfade") { drag.kind = D_XFADE; drag.m = u; pointerMove(sx, sy); return; }
     if (d->type == "sample" && (int)u->m->p[1].load() >= 2 && vy < 6) {   // KIT / MULTI: a sound's place
       const int k = std::min(UiMod::SLOTS - 1, std::max(0, lx - 3) / 6); u->shown = k; const bool has = !u->snd[k].id.empty(), multi = (int)u->m->p[1].load() == 3;
-      Dropdown z; z.x = u->x - viewX + 4; z.y = u->y - viewY + g.vy + 6;
+      Dropdown z; z.x = mX(u->x - viewX + 4); z.y = mX(u->y - viewY + g.vy + 6);
       z.items = {"SOUND " + std::to_string(k + 1) + (has ? "  " + (u->snd[k].name.empty() ? std::string("(CAUGHT)") : u->snd[k].name.substr(0, 20)) : std::string("  (EMPTY)")), has ? "REPLACE..." : "LOAD..."};
       if (has && multi) z.items.push_back("ROOT  " + noteName((int)u->snd[k].root)); if (has) z.items.push_back("REMOVE");
       z.title = 0; const int id = u->m->id;
       z.pick = [this, id, k, has, multi](int i) { UiMod* t = byId(id); if (!t) return;
         if (i == 1) { if (onAction) onAction(t, "load:" + std::to_string(k)); return; }
-        if (has && multi && i == 2) { Dropdown r; r.x = t->x - viewX + 4; r.y = TOP + 2; for (int n = 24; n <= 96; n++) r.items.push_back(noteName(n)); r.cur = (int)t->snd[k].root - 24;
+        if (has && multi && i == 2) { Dropdown r; r.x = mX(t->x - viewX + 4); r.y = TOP + 2; for (int n = 24; n <= 96; n++) r.items.push_back(noteName(n)); r.cur = (int)t->snd[k].root - 24;
           r.pick = [this, id, k](int j) { UiMod* t2 = byId(id); if (!t2) return; t2->snd[k].root = (float)(24 + j); t2->m->roots[k].store((float)(24 + j)); status("SOUND " + std::to_string(k + 1) + " ROOT " + noteName(24 + j)); changed(); }; openDropdown(r); return; }
         if (has) { eng->setBuffer(id, nullptr, k); t->snd[k] = UiMod::Snd(); status("REMOVED SOUND " + std::to_string(k + 1)); changed(); } };
       openDropdown(z); return; }
@@ -1559,7 +1575,7 @@ void Ui::pointerDown(float sx, float sy) {
     if (q.act) {
       if (d->type == "tracker") { u->hold = 6; trShow(*u, u->m->cursor.load()); }
       if (d->type == "tracker" && q.key == "clear") {   // ask first: this wipes every step
-        Dropdown z; z.items = {"CLEAR EVERY STEP?", "YES, CLEAR ALL", "NO, KEEP THEM"}; z.title = 0; z.danger = 1; z.x = u->x - viewX + 8; z.y = u->y - viewY + g.py + rowPx(*u, pj) + 4;
+        Dropdown z; z.items = {"CLEAR EVERY STEP?", "YES, CLEAR ALL", "NO, KEEP THEM"}; z.title = 0; z.danger = 1; z.x = mX(u->x - viewX + 8); z.y = mX(u->y - viewY + g.py + rowPx(*u, pj) + 4);
         z.pick = [this, u](int i) { if (i == 1) { eng->action(u->m->id, "clear"); u->scroll = 0; status("TRACKER CLEARED"); } }; openDropdown(z); return; }
       if (d->type == "listen" && q.key == "usetempo") {   // the session's tempo to what it hears
         const float bp = u->m->disp[19].load(); if (bp <= 0) { status("NO CLEAR TEMPO HEARD YET (IT NEEDS A FEW SECONDS OF A BEAT)", 3); return; }
@@ -1575,7 +1591,7 @@ void Ui::pointerDown(float sx, float sy) {
       eng->action(u->m->id, q.key); return; }
     if (!q.opts.empty()) {
       if (q.opts.size() == 2 && (q.play || q.tog || q.opts[0] == "OFF")) { const float v = u->m->p[pj].load() > 0.5f ? 0.f : 1.f; u->m->p[pj].store(v); status(d->name + "  " + q.label + "  " + q.opts[(int)v]); changed(); return; }
-      Dropdown l; l.items = q.opts; l.cur = (int)std::lround(u->m->p[pj].load()); l.x = u->x - viewX + 12; l.y = u->y - viewY + g.py + rowPx(*u, pj) + 4;
+      Dropdown l; l.items = q.opts; l.cur = (int)std::lround(u->m->p[pj].load()); l.x = mX(u->x - viewX + 12); l.y = mX(u->y - viewY + g.py + rowPx(*u, pj) + 4);
       if (typeInfo(d->type, q.key) && typeInfo(d->type, q.key)->from < (int)q.opts.size()) {   // the light types, then the heavy ones under a heading
         const int H = typeInfo(d->type, q.key)->from; l.items.insert(l.items.begin() + H, "HEAVIER (MORE CPU):"); l.title = H; if (l.cur >= H) l.cur++;
         l.pick = [this, u, pj, H](int i) { if (i > H) i--; verbTypeSet(u, pj, u->m->p[pj].load(), (float)i); u->m->p[pj].store((float)i); status(u->m->def->name + "  " + u->m->def->params[pj].label + "  " + u->m->def->params[pj].opts[i] + (i >= H ? "  (HEAVY: USES MORE CPU)" : "  (LIGHT)")); changed(); };
@@ -1619,8 +1635,9 @@ static bool soundThrough(const ModuleDef* md, int& ii, int& oi) {
 
 void Ui::pointerMove(float sx, float sy) {
   if (std::fabs(sx - hoverX) + std::fabs(sy - hoverY) > 1.5f) { hoverX = sx; hoverY = sy; hoverT = 0; }   // the pointer moved: the note goes, and the wait starts again
-  const int wx = (int)sx + viewX, wy = (int)sy + viewY; drag.wx = wx; drag.wy = wy;
   lastPX = sx; lastPY = sy;
+  if (drag.kind == D_NONE || drag.patch) { sx *= pz; sy *= pz; }   // a drag on the patch: in its canvas's pixels
+  const int wx = (int)sx + viewX, wy = (int)sy + viewY; drag.wx = wx; drag.wy = wy;
   if (drag.kind == D_PAN) { viewX = drag.vx0 - (int)(sx - drag.sx); viewY = drag.vy0 - (int)(sy - drag.sy); if (std::fabs(sx - drag.sx) + std::fabs(sy - drag.sy) > 2) drag.moved = true; }
   else if (drag.kind == D_NOTESEL && drag.m) {   // dragging in a note: the selection follows (the cursor at the pointer)
     const bool isPad = drag.m == pad.get(); const float ox = isPad ? (float)padX : (float)(drag.m->x - viewX), oy = isPad ? (float)padY : (float)(drag.m->y - viewY);
@@ -1647,7 +1664,8 @@ void Ui::pointerMove(float sx, float sy) {
         status("DROP IT ON ANOTHER " + std::string(c0.type == PType::Mod ? "SETTING" : "INPUT") + " TO MOVE IT", 2); } else drag.kind = D_NONE; } }
   else if (drag.kind == D_PARAM && !drag.moved && !drag.held && std::fabs(sx - drag.sx) < 2) {}   // not moved far enough to count as a drag yet
   else if (drag.kind == D_PARAM && drag.held) {}
-  else if (drag.kind == D_PARAM) { drag.moved = true; const ParamDef& q = drag.m->m->def->params[drag.k]; const float v = q.fromNorm(drag.n0 + (sx - drag.sx) / (q.step > 0 && !q.exp ? 40.f : 70.f));
+  else if (drag.kind == D_PARAM) { drag.moved = true; const ParamDef& q = drag.m->m->def->params[drag.k]; const float span = q.pctFmt && q.max - q.min > 1 ? q.max - q.min : 1.f;   // a percentage going past 100%: the same distance for each 1% as on every other
+    const float v = q.fromNorm(drag.n0 + (sx - drag.sx) / ((q.step > 0 && !q.exp ? 40.f : 70.f) * span));
     verbTypeSet(drag.m, drag.k, drag.m->m->p[drag.k].load(), v); drag.m->m->p[drag.k].store(v); clockToTempo(drag.m, drag.k, *eng); status(drag.m->m->def->name + "  " + statusLabel(*drag.m, q) + "  " + valueText(*drag.m, drag.k, v, eng->key.root.load()), 1.5f); }
   else if (drag.kind == D_TEMPO) { const float tx = tp.x + 17.f, tw = TPW - 34.f; const float b = roundBpm(20 + clampf((sx - tx) / (tw - 1), 0, 1) * 220); if (b != roundBpm(eng->tempo.bpm.load())) { eng->tempo.bpm.store(b); status("SHARED TEMPO " + bpmText(b) + " BPM", 1.5f); } }
   else if (drag.kind == D_EDIT) editorMove(sx, sy);
@@ -1691,6 +1709,7 @@ void Ui::insertInto(const UiCable& c0, int mid) { UiMod *a = byId(c0.from), *b =
 
 void Ui::pointerUp(float sx, float sy) {
   if (stickyUsed) { stickyShift = 0; stickyUsed = false; shiftHeld = false; }
+  const float msx = sx, msy = sy; if (drag.patch) { sx *= pz; sy *= pz; }   // (msx, msy: where on the menus' canvas, for a list it opens)
   const int wx = (int)sx + viewX, wy = (int)sy + viewY; const Drag d = drag; drag = Drag();
   if (d.kind == D_TEMPO) { changed(); return; }
   if (d.kind == D_SIX && d.m) { if (!d.moved) { if (d.held) sixSet(*d.m, d.k, 3, sixAcc(d.m->m, d.k) ? 0.f : 1.f); else sixSet(*d.m, d.k, 2, d.m->m->seq[Module::si(d.k, 1)].load() < 0.5f ? 1.f : 0.f);   /* (with SHIFT: its accent) */ status(sixSay(*d.m, d.k, *eng, scaleOf(*d.m, *eng), keyOf(*d.m, *eng)), 1.5f); } changed(); return; }   // a tap: on, or off
@@ -1702,7 +1721,7 @@ void Ui::pointerUp(float sx, float sy) {
   if (d.kind == D_PARAM && !d.moved && !d.held && d.m && d.m->m->def->type == "stage" && !stageClipNames.empty() && (d.m->m->def->params[d.k].key == "clip" || d.m->m->def->params[d.k].key == "clipb")) {
     // VIDEO and VIDEO B: a tap offers the clips by name
     const bool b = d.m->m->def->params[d.k].key == "clipb"; Dropdown q; if (b) q.items.push_back("OFF"); for (auto& n : stageClipNames) q.items.push_back(n);
-    q.x = (int)sx + 2; q.y = (int)sy + 2; const int id = d.m->m->id, k = d.k;
+    q.x = (int)msx + 2; q.y = (int)msy + 2; const int id = d.m->m->id, k = d.k;
     q.pick = [this, id, k, b](int i) { UiMod* t = byId(id); if (!t || i < 0) return; const float v = (float)(b ? i : i + 1); t->m->p[k].store(v); changed(); };
     openDropdown(q); return; }
   if (d.kind == D_PARAM && !d.moved && !d.held && d.m) { tapRow(d.m, d.k); }   // a tap that didn't drag: three or more in rhythm set a speed row
@@ -1712,7 +1731,7 @@ void Ui::pointerUp(float sx, float sy) {
   if (d.kind == D_MOVE && d.splice >= 0 && d.splice < (int)cables.size()) {   // drop an effect into a cable
     // only if you say so: dropping a module on a cable asks first. Then the cable crossfades over to the new route
     const UiCable c0 = cables[d.splice]; const int mid = d.m->m->id; changed();
-    Dropdown q; q.items = {"INSERT INTO THIS CABLE?", "YES, INSERT IT", "NO, JUST PUT IT HERE"}; q.title = 0; q.x = (int)sx + 4; q.y = (int)sy + 4;
+    Dropdown q; q.items = {"INSERT INTO THIS CABLE?", "YES, INSERT IT", "NO, JUST PUT IT HERE"}; q.title = 0; q.x = (int)msx + 4; q.y = (int)msy + 4;
     q.pick = [this, c0, mid](int i) { if (i == 1) insertInto(c0, mid); };
     openDropdown(q); return; }
   if (d.kind == D_PARAM && !d.moved && !d.held && octaveJumps(d.m->m->def, d.m->m->def->params[d.k].key)) {
@@ -1722,7 +1741,7 @@ void Ui::pointerUp(float sx, float sy) {
     static const char* SMP[5] = {"QUARTER SPEED  -24", "HALF SPEED  -12", "NORMAL SPEED  0", "DOUBLE SPEED  +12", "4X SPEED  +24"};
     static const char* GRN[5] = {"-24  GRAINS 2 OCT DOWN", "-12  GRAINS 1 OCT DOWN", "0  AS RECORDED", "+12  GRAINS 1 OCT UP", "+24  GRAINS 2 OCT UP"};
     static const char* NRM[5] = {"-24  2 OCTAVES DOWN", "-12  1 OCTAVE DOWN", "0", "+12  1 OCTAVE UP", "+24  2 OCTAVES UP"};
-    Dropdown z; z.x = d.m->x - viewX + 30; z.y = d.m->y - viewY + geom(*d.m).py + rowPx(*d.m, k) + 4;
+    Dropdown z; z.x = mX(d.m->x - viewX + 30); z.y = mX(d.m->y - viewY + geom(*d.m).py + rowPx(*d.m, k) + 4);
     for (int i = 0; i < 5; i++) { z.items.push_back(smp ? SMP[i] : grains ? GRN[i] : NRM[i]); if ((int)std::lround(d.m->m->p[k].load()) == V[i]) z.cur = i; }
     z.pick = [this, id, k, smp](int i) { UiMod* t = byId(id); if (!t) return; t->m->p[k].store((float)V[i]);
       status(t->m->def->name + " " + t->m->def->params[k].label + " " + (smp ? std::string(SMP[i]) : std::to_string(V[i])), 2); changed(); };

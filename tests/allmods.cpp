@@ -757,6 +757,29 @@ int main(int argc, char** argv) {
     ui.openSessions("/s", false); ui.browserPick(2); ui.browserLoad(); chk(got == "/s/amber dunes (f_yo).tmbnt" && !blended, "ENTER: OPEN");
     ui.openBrowser(0, 0, "/s"); chk(ui.br.items.size() == 3 && ui.br.items[2].name == "kick.wav", "the sound browser still lists sounds"); ui.closeBrowser();
     ui.onList = nullptr; ui.onSessionPick = nullptr; if (!ok) fails++; std::printf("sessions picker:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
+  // ZOOM is the patch's alone: the patch on a canvas of its own (here zoomed out, its pixels half the size of the menus'), the top bar and
+  // menus on theirs, clear over the patch. Taps, drags, right-clicks and help reach the modules where they're drawn
+  { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };
+    ui.clearPatch(); ui.viewX = ui.viewY = 0; UiMod* lf = ui.add("lfo", 100, 100);
+    Canvas mc, pc; mc.fine = pc.fine = true; mc.resize(400, 300); pc.resize(800, 600); ui.patchCv = &pc; ui.pz = 2;
+    auto frame = [&] { mc.beginFrame(); pc.beginFrame(); ui.draw(mc, 0.016f); }; frame();
+    chk(mc.buf[(size_t)150 * 400 + 200] == CLEAR_PX && mc.buf[(size_t)5 * 400 + 200] != CLEAR_PX, "the menus' canvas: the top bar, and clear below it");
+    bool addOnMenus = false, lfoOnPatch = false, lfoOnMenus = false; for (auto& r : mc.runs) { if (r.s == "+ ADD" && r.y < 10) addOnMenus = true; if (r.s == "LFO") lfoOnMenus = true; }
+    for (auto& r : pc.runs) if (r.s == "LFO" && r.y >= 100 && r.y < 110) lfoOnPatch = true;
+    chk(addOnMenus && lfoOnPatch && !lfoOnMenus, "+ ADD drawn on the menus' canvas, the module's title on the patch's");
+    ui.pointerDown(55, 51); ui.pointerMove(60, 56); ui.pointerMove(65, 61); ui.pointerUp(65, 61);
+    chk(lf->x == 120 && lf->y == 120, "a drag of 10 menu pixels on its title moves it 20 patch pixels (to " + std::to_string(lf->x) + "," + std::to_string(lf->y) + ")");
+    frame(); ui.pointerDown(5, 4); ui.pointerUp(5, 4); frame(); int mx = -1, my = -1; chk(ui.menuItemAt("reverb", mx, my) && mx < 400 && my < 300, "+ ADD opens the menu, at the menus' size"); ui.setAddMenu(false);
+    frame(); ui.contextAt(62, 62); const Dropdown* l = ui.openList(); bool dup = false; if (l) for (auto& it : l->items) if (it.find("DUPLICATE") != std::string::npos) dup = true;
+    chk(l && dup && l->x >= 60 && l->x <= 70, "a right-click on it: its own list, by the pointer"); ui.pointerDown(390, 290); ui.pointerUp(390, 290);
+    frame(); chk(ui.helpAt(62, 62).find("LFO") != std::string::npos, "help: what's under the pointer");
+    ui.centreView(); const Ui::Geom g = ui.geom(*lf); const int cx = lf->x - ui.viewX + g.w / 2; chk(cx > 380 && cx < 420, "centring: the middle of the patch's canvas (" + std::to_string(cx) + ")");
+    ui.patchCv = nullptr; ui.pz = 1; if (!ok) fails++; std::printf("zoom only the patch's:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
+  // percentages: 1% a tap of + on every module, also those that go past 100% (CLUMP SEQ's MUTATE, to 300%, as ORBITS SEQ's)
+  { ui.clearPatch(); UiMod* cl = ui.add("clump", 20, 40); UiMod* ob = ui.add("orbits", 200, 40); const int ck = cl->m->def->paramIndex("mutate"), ok2 = ob->m->def->paramIndex("mutate");
+    ui.set(cl, "mutate", 0.5f); ui.set(ob, "mutate", 0.5f); ui.nudge(cl, ck, 1); ui.nudge(ob, ok2, 1);
+    const float dc = cl->m->p[ck].load() - 0.5f, dob = ob->m->p[ok2].load() - 0.5f; const bool ok = std::fabs(dc - 0.01f) < 1e-4f && std::fabs(dob - 0.01f) < 1e-4f;
+    if (!ok) fails++; std::printf("MUTATE: a tap of + is 1%% on CLUMP SEQ (%.3f) and ORBITS SEQ (%.3f)%s\n", dc, dob, ok ? "" : "  WRONG"); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }

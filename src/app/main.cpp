@@ -371,7 +371,7 @@ int main(int argc, char** argv) {
       // the two ready-made layouts, then yours, then SAVE THIS LAYOUT (and REMOVE, once there's one to remove)
       Dropdown l; l.items = {"PIANO LAYOUT (Z S X D ...)", "TIMBIENT LAYOUT (Y 1 U 2 ...)"}; for (auto& m : qwMine) l.items.push_back(m.first);
       const int nMine = (int)qwMine.size(); l.items.push_back("SAVE THIS LAYOUT..."); if (nMine) l.items.push_back("REMOVE A SAVED LAYOUT...");
-      l.x = u->x - ui.viewX + 12; l.y = u->y - ui.viewY + 74;
+      l.x = ui.mX(u->x - ui.viewX + 12); l.y = ui.mX(u->y - ui.viewY + 74);
       l.pick = [&, u, nMine](int i) {
         if (i < 2) { qwSet(i == 0 ? QW_DEFAULT : QW_ROWS); qwSave(); ui.qwLearn = -1; ui.status(std::string("QWERTY MIDI: ") + (i == 0 ? "THE PIANO LAYOUT" : "THE TIMBIENT LAYOUT"), 3); return; }
         if (i < 2 + nMine) { const auto& m = qwMine[i - 2]; for (int k = 0; k < 36; k++) qwMap[k] = m.second[k].empty() ? 0 : SDL_GetKeyFromName(m.second[k].c_str()); qwSave(); ui.qwLearn = -1; ui.status("QWERTY MIDI: " + m.first, 3); return; }
@@ -381,9 +381,9 @@ int main(int argc, char** argv) {
             bool replaced = false; for (auto& m : qwMine) if (m.first == nm) { m.second = ks; replaced = true; } if (!replaced) qwMine.push_back({nm, ks});
             qwMineSave(); ui.status((replaced ? "QWERTY MIDI: UPDATED " : "QWERTY MIDI: SAVED ") + nm + " (IT'S IN KEY LAYOUTS)", 4); }); return; }
         // REMOVE A SAVED LAYOUT: which one, then sure?
-        Dropdown r; for (auto& m : qwMine) r.items.push_back(m.first); r.x = u->x - ui.viewX + 12; r.y = u->y - ui.viewY + 74;
+        Dropdown r; for (auto& m : qwMine) r.items.push_back(m.first); r.x = ui.mX(u->x - ui.viewX + 12); r.y = ui.mX(u->y - ui.viewY + 74);
         r.pick = [&, u](int j) { if (j < 0 || j >= (int)qwMine.size()) return; const std::string nm = qwMine[j].first;
-          Dropdown c; c.items = {"REMOVE " + nm, "KEEP IT"}; c.x = u->x - ui.viewX + 12; c.y = u->y - ui.viewY + 74;
+          Dropdown c; c.items = {"REMOVE " + nm, "KEEP IT"}; c.x = ui.mX(u->x - ui.viewX + 12); c.y = ui.mX(u->y - ui.viewY + 74);
           c.pick = [&, nm](int q) { if (q != 0) return; for (size_t z = 0; z < qwMine.size(); z++) if (qwMine[z].first == nm) { qwMine.erase(qwMine.begin() + z); break; } qwMineSave(); ui.status("QWERTY MIDI: REMOVED " + nm, 3); };
           ui.openDropdown(c); };
         ui.openDropdown(r); };
@@ -398,7 +398,7 @@ int main(int argc, char** argv) {
       ui.openBrowser(u->m->id, slot, browseDir()); return true; }
     if (ty == "looper" && k == "catch") { catchSound(u, false); return true; }
     if (ty == "audioin" && k == "pick") {   // DEVICE: the app's input (every AUDIO IN hears the same one)
-      const auto devs = listDevices(true); Dropdown q; q.x = u->x - ui.viewX + 8; q.y = u->y - ui.viewY + 20; q.items.push_back("SYSTEM DEFAULT"); q.cur = 0; const std::string cur = settings.str("inputDevice");
+      const auto devs = listDevices(true); Dropdown q; q.x = ui.mX(u->x - ui.viewX + 8); q.y = ui.mX(u->y - ui.viewY + 20); q.items.push_back("SYSTEM DEFAULT"); q.cur = 0; const std::string cur = settings.str("inputDevice");
       for (size_t k2 = 0; k2 < devs.size(); k2++) { q.items.push_back(devs[k2].first); if (devs[k2].first == cur) q.cur = (int)k2 + 1; }
       q.pick = [&, devs](int j) { if (j > (int)devs.size()) return; const std::string nm = j == 0 ? std::string() : devs[j - 1].first; settings.set("inputDevice", Json::string(nm)); saveSettings();
         if (!capture.start(*curEng, nm, BUFFERS[sound.bufIdx])) ui.status("COULD NOT OPEN THAT INPUT", 5); else ui.status("INPUT: " + capture.name + " (FOR EVERY AUDIO IN)", 3); };
@@ -418,7 +418,7 @@ int main(int argc, char** argv) {
       return true; }
     if (ty == "midiout" && k == "pick") {   // MIDI OUT: choose the device
       const auto names = midi.outputs(); if (names.empty()) { ui.status("NO MIDI OUTPUTS FOUND. PLUG ONE IN AND TRY AGAIN", 4); return true; }
-      Dropdown d; const ModuleDef* df = u->m->def; const Ui::Geom g = ui.geom(*u); d.x = u->x - ui.viewX + 10; d.y = u->y - ui.viewY + g.py + 4;
+      Dropdown d; const ModuleDef* df = u->m->def; const Ui::Geom g = ui.geom(*u); d.x = ui.mX(u->x - ui.viewX + 10); d.y = ui.mX(u->y - ui.viewY + g.py + 4);
       for (auto n : names) { for (auto& ch : n) ch = (char)std::toupper((unsigned char)ch); d.items.push_back(n.substr(0, 28)); if (names[d.items.size() - 1] == u->dev) d.cur = (int)d.items.size() - 1; }
       const int id = u->m->id; (void)df;
       d.pick = [&, names, id](int i) { UiMod* t = ui.byId(id); if (!t) return; t->dev = names[i]; t->m->devSlot.store(midi.openOutput(names[i])); dirty = true; saveT = 0.5f;
@@ -492,7 +492,7 @@ int main(int argc, char** argv) {
       std::string err; AudioBuf* b = decodeAudio(audioDir + sd.id + ".wav", 600, err, true); if (b) giveSound(u, b, false, k); else sd.missing = true; }
     dirty = true; saveT = 0.5f; histDirty = true; histT = 0.1f;
     return (int)made.size(); };
-  auto here = [&](int& wx, int& wy) { wx = (int)ui.lastPX + ui.viewX; wy = std::max(ui.viewY + 12, (int)ui.lastPY + ui.viewY); };   // the pointer, on the patch (below the top bar)
+  auto here = [&](int& wx, int& wy) { wx = (int)(ui.lastPX * ui.pz) + ui.viewX; wy = std::max(ui.viewY + ui.pTop() + 2, (int)(ui.lastPY * ui.pz) + ui.viewY); };   // the pointer, on the patch (below the top bar)
   auto nMods = [](int n) { return std::to_string(n) + (n == 1 ? " MODULE" : " MODULES"); };
   ui.onDuplicateMany = [&](const std::vector<int>& ids) {
     int x0, y0; const Json g = groupData(ids, x0, y0); if (g.t != Json::OBJ) return;
@@ -691,12 +691,15 @@ int main(int argc, char** argv) {
   ui.onGlobalMaps = [&] { settings.set("midiGlobal", ui.midiMapsJson(true)); settings.set("midiFeedback", Json::number(ui.midiFeedback ? 1 : 0)); saveSettings(); };
   ui.helpOn = settings.num("help", 1) > 0.5;   // HELP starts on; switched off, it stays off
   ui.onHelpToggle = [&](bool on) { settings.set("help", Json::number(on ? 1 : 0)); saveSettings(); };
+  // MENU SIZE: how big the top bar, menus and panels are drawn, whatever the patch's zoom (a percentage of the screen's natural size)
+  static const std::vector<int> MENU_SIZES = {75, 100, 125, 150, 175, 200};
+  int menuSize = 100; { const int v = (int)settings.num("menuSize", 100); for (int m : MENU_SIZES) if (m == v) menuSize = v; }
   // ---- SETTINGS menu: key, scale, shared tempo, audio buffer, theme ----
   std::function<void(int)> openSettings = [&](int x0) {
     Dropdown d; d.x = x0; d.y = ui.topH + 1;
     const std::string bpm = "BPM  " + bpmText((*curEng).tempo.bpm.load());
     char buf[64]; std::snprintf(buf, 64, "AUDIO BUFFER  %d (%.0f MS)", BUFFERS[sound.bufIdx], BUFFERS[sound.bufIdx] * 3 * 1000.0 / (*curEng).sr);
-    d.items = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")"), std::string("TOUCH CONTROLS  ") + (ui.touchControls ? "ON" : "OFF"), std::string("STAGE MODULES  ") + (stageFoldAll ? "FOLDED" : "OPEN"), std::string("SHOW DROPOUTS  ") + (ui.showDrops ? "ON" : "OFF")};
+    d.items = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")"), std::string("TOUCH CONTROLS  ") + (ui.touchControls ? "ON" : "OFF"), std::string("STAGE MODULES  ") + (stageFoldAll ? "FOLDED" : "OPEN"), std::string("SHOW DROPOUTS  ") + (ui.showDrops ? "ON" : "OFF"), "MENU SIZE  " + std::to_string(menuSize) + "%"};
     d.title = -1;
     d.pick = [&, x0](int i) {
       Dropdown q; q.x = x0; q.y = ui.topH + 1;
@@ -739,6 +742,9 @@ int main(int argc, char** argv) {
         ui.status(ui.touchControls ? "TOUCH CONTROLS ON: SHIFT IN THE TOP BAR, AND STEP BUTTONS ON THE TRACKER" : "TOUCH CONTROLS OFF", 4); return; }
       else if (i == 16) { ui.showDrops = !ui.showDrops; settings.set("showDrops", Json::number(ui.showDrops ? 1 : 0)); saveSettings();
         ui.status(ui.showDrops ? "DROPOUTS SHOWN IN THE TOP BAR (A TAP THERE CLEARS THE COUNT)" : "DROPOUTS NOT SHOWN (STILL LOGGED: SETTINGS > DROPOUT LOG)", 4); return; }
+      else if (i == 17) {   // MENU SIZE: the top bar, menus and panels (ZOOM changes only the patch)
+        for (int v : MENU_SIZES) q.items.push_back(std::to_string(v) + "%"); q.cur = 1; for (size_t k = 0; k < MENU_SIZES.size(); k++) if (MENU_SIZES[k] == menuSize) q.cur = (int)k;
+        q.pick = [&](int j) { menuSize = MENU_SIZES[j]; settings.set("menuSize", Json::number(menuSize)); saveSettings(); ui.status("MENU SIZE " + std::to_string(menuSize) + "%", 2); }; }
       else if (i == 15) { stageFoldAll = !stageFoldAll; settings.set("stageFold", Json::number(stageFoldAll ? 1 : 0)); saveSettings();
         ui.status(stageFoldAll ? "STAGE MODULES FOLDED: THE STAGE WINDOW SHOWS EVERY MODULE FOLDED SHUT (YOUR SCREEN AS IT IS)" : "STAGE MODULES OPEN: THE STAGE WINDOW SHOWS THE MODULES AS ON YOUR SCREEN", 5); return; }
       else if (i == 11) { ui.openMidiMenu(x0, ui.topH + 1); return; }   // MIDI: DEVICES, MONITOR, MIDI MAP
@@ -779,7 +785,8 @@ int main(int argc, char** argv) {
   SDL_SetWindowMinimumSize(win, 480, 320);
   SDL_Renderer* ren = SDL_CreateRenderer(win, nullptr);
   SDL_SetRenderVSync(ren, 1);
-  SDL_Texture* tex = nullptr; int texW = 0, texH = 0; float scale = 3;
+  SDL_Texture* tex = nullptr; int texW = 0, texH = 0; SDL_Texture* ptex = nullptr; int ptexW = 0, ptexH = 0; static Canvas pcv;   // (pcv, ptex: the patch's own)
+  float scale = 3, pscale = 3;   // the menus' scale and the patch's
   // FINER LETTERS: a texture of the 5 x 7 letters, drawn over the scaled canvas, tinted, at two thirds of an art pixel
   int atlasW = 0, atlasH = 0; SDL_Texture* atlas = nullptr; static std::string atlasErr;
   { const std::vector<uint32_t> a = Canvas::fontAtlas(atlasW, atlasH); atlas = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, atlasW, atlasH);
@@ -872,7 +879,7 @@ int main(int argc, char** argv) {
   auto findStage = [](const std::vector<std::unique_ptr<UiMod>>& ms) -> UiMod* { for (auto& up : ms) if (up->m->def->type == "stage") return up.get(); return nullptr; };
   letterReport = [&]() -> std::string { char sc[16]; std::snprintf(sc, 16, "%.1fX", scale);
     if (letters == 2) return "THE CLASSIC LETTERS";
-    if (scale < 1.95f) return std::string("THE WINDOW IS DRAWN AT ") + sc + ": TOO SMALL FOR THE FINER LETTERS, SO THE CLASSIC ONES (ZOOM IN WITH CTRL +)";
+    if (scale < 1.95f) return std::string("THE MENUS ARE DRAWN AT ") + sc + ": TOO SMALL FOR THE FINER LETTERS, SO THE CLASSIC ONES (A BIGGER MENU SIZE IN SETTINGS)";
     std::string e = atlasErr; for (auto& ch : e) ch = (char)std::toupper((unsigned char)ch); if (e.size() > 60) e = e.substr(0, 60);
     return std::string(letters == 1 ? "FINER CAPITALS" : "FINER LOWERCASE") + " AT " + sc + (atlas ? "" : "  (DRAWN DOT BY DOT: " + (e.empty() ? std::string("NO LETTER TEXTURE") : e) + ")"); };
   bool texting = false;
@@ -896,8 +903,12 @@ int main(int argc, char** argv) {
         const float s0 = clampf(base * std::pow(2.f, zoom / 9.f), 1, 16), s1 = clampf(base * std::pow(2.f, nz / 9.f), 1, 16);
         ui.viewX += (int)std::lround(pw / s0 / 2 - pw / s1 / 2); ui.viewY += (int)std::lround(ph / s0 / 2 - ph / s1 / 2);
         zoom = nz; settings.set("zoom", Json::number(zoom)); saveSettings(); char b[32]; std::snprintf(b, 32, "ZOOM %d%%", (int)std::lround(std::pow(2.f, zoom / 9.f) * 100)); ui.status(b, 1.5f); } }
-    scale = clampf(std::max(2, (int)std::lround(std::min(pw, ph) / 250.f)) * std::pow(2.f, zoom / 9.f), 1, 16);
+    // two scales: the patch's (ZOOM) and the top bar's, menus' and panels' (MENU SIZE), each from the screen's natural one
+    { const float base = (float)std::max(2, (int)std::lround(std::min(pw, ph) / 250.f));
+      pscale = clampf(base * std::pow(2.f, zoom / 9.f), 1, 16); scale = clampf(base * menuSize / 100.f, 1, 16); }
     const int W = std::max(64, (int)(pw / scale)), H = std::max(48, (int)(ph / scale));
+    const int PW = std::max(64, (int)std::ceil(pw / pscale)), PH = std::max(48, (int)std::ceil(ph / pscale));
+    ui.pz = scale / pscale;
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
       if (stWin && SDL_GetWindowFromEvent(&ev) == stWin) {   // the stage window: close it, or full screen (a double-click, F or F11; Esc leaves it). Nothing else is played from it
@@ -1111,7 +1122,10 @@ int main(int argc, char** argv) {
       if (since < every) { SDL_WaitEventTimeout(nullptr, (Sint32)std::max(1.f, std::min(100.f, (every - since) * 1000))); continue; } }
     const Uint64 now = SDL_GetTicksNS(); const float dt = std::min(0.1f, (now - last) / 1e9f); last = now;
     if (W != canvas.W || H != canvas.H) canvas.resize(W, H);
+    if (PW != pcv.W || PH != pcv.H) pcv.resize(PW, PH);
     canvas.fine = letters < 2 && scale >= 1.95f; canvas.letterCase = letters;   // below 2x: the classic ones (they'd be too small to read)
+    pcv.fine = letters < 2 && pscale >= 1.95f; pcv.letterCase = letters;
+    std::memcpy(pcv.pal, canvas.pal, sizeof pcv.pal); canvas.pal[CLEAR_PX] = 0; ui.patchCv = &pcv;
     ui.shiftHeld = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0 || ui.stickyShift > 0;   // (the top bar's SHIFT counts as held)
     // STAGE: the clips there are (looked at every few seconds), each STAGE module's video small on the module, the players no one wants any more stopped
     if ((clipsT -= dt) <= 0) { clipsT = 3; clips = listVideos(videoDir); ui.stageClipNames.clear();
@@ -1135,11 +1149,15 @@ int main(int argc, char** argv) {
         if (srcNew.fr || srcNew.frB) { sp.w = 64; sp.h = 36; sp.px.resize(64 * 36); stagePicture(srcNew, 1, std::max(1, srcNew.pxB / std::max(1, srcNew.px)), 1.f, &trPrev, &trPrevB, canvas.pal, -1, sp.px.data(), 64, 36); } else { sp.w = sp.h = 0; sp.px.clear(); } }
       for (auto it = ui.stagePrev.begin(); it != ui.stagePrev.end();) if (!live.count(it->first)) it = ui.stagePrev.erase(it); else ++it; }
     for (auto it = vids.begin(); it != vids.end();) if (!it->second.used) it = vids.erase(it); else ++it;
-    canvas.beginFrame();
+    canvas.beginFrame(); pcv.beginFrame();
     ui.draw(canvas, dt);
     if (!tex || texW != W || texH != H) { if (tex) SDL_DestroyTexture(tex); tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, W, H); SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_PIXELART); texW = W; texH = H; }
-    SDL_UpdateTexture(tex, nullptr, canvas.rgba.data(), W * 4);
+    if (!ptex || ptexW != PW || ptexH != PH) { if (ptex) SDL_DestroyTexture(ptex); ptex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, PW, PH); SDL_SetTextureScaleMode(ptex, SDL_SCALEMODE_PIXELART); ptexW = PW; ptexH = PH; }
+    SDL_UpdateTexture(ptex, nullptr, pcv.rgba.data(), PW * 4); SDL_UpdateTexture(tex, nullptr, canvas.rgba.data(), W * 4); SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255); SDL_RenderClear(ren);
+    // the patch (at the zoom's scale) and its letters, then the top bar, menus and panels over it (at theirs) and their letters
+    SDL_FRect pdst{0, 0, (float)(PW * pscale), (float)(PH * pscale)}; SDL_RenderTexture(ren, ptex, nullptr, &pdst);
+    if (pcv.fine) drawLetters(ren, atlas, pcv, pscale, true);
     SDL_FRect dst{0, 0, (float)(W * scale), (float)(H * scale)}; SDL_RenderTexture(ren, tex, nullptr, &dst);
     if (canvas.fine) drawLetters(ren, atlas, canvas, scale, true);
     SDL_RenderPresent(ren);
@@ -1149,7 +1167,7 @@ int main(int argc, char** argv) {
       if (spw > 0 && sph > 0) {
         const float ss = std::min((float)spw / snapW, (float)sph / snapH); const int SW = std::max(snapW, (int)std::ceil(spw / ss)), SH = std::max(snapH, (int)std::ceil(sph / ss));
         if (stCv.W != SW || stCv.H != SH) stCv.resize(SW, SH);
-        std::memcpy(stCv.pal, canvas.pal, sizeof stCv.pal); stCv.fine = canvas.fine; stCv.letterCase = canvas.letterCase;
+        std::memcpy(stCv.pal, pcv.pal, sizeof stCv.pal); stCv.fine = pcv.fine; stCv.letterCase = canvas.letterCase;
         const size_t NN = (size_t)SW * SH; bgNew.resize(NN); bgOld.resize(NN); pasted.assign(NN, 0);
         const bool vid = srcNew.fr || srcOld.fr || srcNew.frB || srcOld.frB;
         stagePicture(srcNew, srcNew.px, srcNew.pxB, srcNew.fade, &trNew, &trNewB, stCv.pal, 128, bgNew.data(), SW, SH);   /* (its colours in 128 on; the last session's in 192 on) */
@@ -1160,7 +1178,7 @@ int main(int argc, char** argv) {
         const int ox = (SW - snapW) / 2, oy = (SH - snapH) / 2;
         // MODULES FOLDED: the stage window's patch drawn again with every module folded shut (your screen stays as it is)
         const bool folded = stageFoldAll;
-        if (folded || ui.anyStageHidden()) {   /* (also: some modules hidden on stage) */ if (foldCv.W != snapW || foldCv.H != snapH) foldCv.resize(snapW, snapH); std::memcpy(foldCv.pal, canvas.pal, sizeof foldCv.pal); foldCv.fine = canvas.fine; foldCv.letterCase = canvas.letterCase;
+        if (folded || ui.anyStageHidden()) {   /* (also: some modules hidden on stage) */ if (foldCv.W != snapW || foldCv.H != snapH) foldCv.resize(snapW, snapH); std::memcpy(foldCv.pal, canvas.pal, sizeof foldCv.pal); foldCv.fine = pcv.fine; foldCv.letterCase = canvas.letterCase;
           foldCv.beginFrame(); ui.drawPatch(foldCv, folded); snapBuf = foldCv.buf; snapStamp = foldCv.stamp; snapRuns = foldCv.runs; snapPrev = ui.stagePrevAt; }
         auto modMask = [&](const std::vector<std::unique_ptr<UiMod>>& ms, int vx, int vy) { std::vector<uint8_t> m((size_t)snapW * snapH, 0);
           std::vector<char> f0; for (auto& up : ms) { f0.push_back(up->fold); if (folded) up->fold = true; }
@@ -1169,7 +1187,7 @@ int main(int argc, char** argv) {
         const std::vector<uint8_t> inMod = modMask(ui.mods, ui.viewX, ui.viewY);
         const bool two = blendStash.held && ui.blendAt >= 0 && !blendStash.mods.empty();
         std::vector<uint8_t> inOld;
-        if (two) { if (oldCv.W != snapW || oldCv.H != snapH) oldCv.resize(snapW, snapH); std::memcpy(oldCv.pal, canvas.pal, sizeof oldCv.pal); oldCv.fine = canvas.fine; oldCv.letterCase = canvas.letterCase;
+        if (two) { if (oldCv.W != snapW || oldCv.H != snapH) oldCv.resize(snapW, snapH); std::memcpy(oldCv.pal, canvas.pal, sizeof oldCv.pal); oldCv.fine = pcv.fine; oldCv.letterCase = canvas.letterCase;
           oldCv.beginFrame(); ui.drawStashed(oldCv, blendStash, dt, folded); oldPrev = ui.stagePrevAt; inOld = modMask(blendStash.mods, blendStash.viewX, blendStash.viewY); }
         // the STAGE modules' small pictures aren't shown on the stage (the video's all round them): the module's own panel there instead
         auto hidePrev = [&](std::vector<uint8_t>& b, const std::vector<Ui::Rect>& rs) { for (const auto& r : rs) { if (r.x < 1 || r.x >= snapW || r.y + r.h <= 0 || r.y >= snapH) continue;   // (cut to the screen's edges)
