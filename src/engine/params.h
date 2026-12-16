@@ -10,7 +10,7 @@ inline ParamDef prExp(const char* k, const char* l, float mn, float mx, float v)
 inline ParamDef prHz(const char* k, const char* l, float mn, float mx, float v) { auto p = prExp(k, l, mn, mx, v); p.hz = true; return p; }
 inline ParamDef T(const char* k, const char* l, float mn, float mx, float v) { auto p = prExp(k, l, mn, mx, v); p.time = true; return p; }
 inline ParamDef pct(const char* k, const char* l, float v) { return pr(k, l, 0, 1, v); }
-inline ParamDef pctX(const char* k, const char* l, float mx, float v) { auto p = pr(k, l, 0, mx, v); p.pctFmt = true; return p; }
+inline ParamDef pctX(const char* k, const char* l, float mx, float v) { auto p = pr(k, l, 0, mx, v); p.pctFmt = true; p.nudge = 0.01f / mx; return p; }   // (- and +: 1% a tap, as on every other percentage)
 inline ParamDef ST(const char* k, const char* l, float mn, float mx, float v) { auto p = pr(k, l, mn, mx, v); p.step = 1; return p; }
 inline ParamDef OP(const char* k, const char* l, std::vector<std::string> opts, int v) { auto p = pr(k, l, 0, (float)opts.size() - 1, (float)v); p.step = 1; p.opts = opts; return p; }
 inline ParamDef ACT(const char* k, const char* l) { ParamDef p; p.key = k; p.label = l; p.act = true; return p; }
