@@ -593,23 +593,23 @@ int main(int argc, char** argv) {
     else if ((blendClearT -= dt) <= 0) { curEng->blendRelease(); blendClearT = -1; } };
 
   std::function<void(int)> openSessions = [&](int x0) {
-    Dropdown d; d.x = x0; d.y = 11;
+    Dropdown d; d.x = x0; d.y = ui.topH + 1;
     d.items = {"NEW EMPTY SESSION", "RESTORE LAST WORK", "OPEN...", "BLEND TO...", "BLEND LENGTH  " + blendLabel(blendIdx), curFile.empty() ? "SAVE..." : "SAVE  " + fileName(curFile), "SAVE AS..."};
     if (!store.list.empty()) { d.items.push_back("SAVE THE " + std::to_string(store.list.size()) + " OLD IN-APP SESSIONS AS FILES..."); d.items.push_back("REMOVE THE OLD IN-APP SESSIONS"); }
     d.pick = [&, x0](int i) {
       if (i <= 2 && blendBusy(true)) return;   // (a new session can't come in halfway through a blend)
       if (i == 3) { pickSession(true); return; }
-      if (i == 4) { Dropdown q; q.x = x0; q.y = 11 + 4 * 8; q.title = 0; q.items = {"BLEND LENGTH"}; for (int k = 0; k < 6; k++) q.items.push_back(blendLabel(k)); q.cur = blendIdx + 1;
+      if (i == 4) { Dropdown q; q.x = x0; q.y = ui.topH + 1 + 4 * 8; q.title = 0; q.items = {"BLEND LENGTH"}; for (int k = 0; k < 6; k++) q.items.push_back(blendLabel(k)); q.cur = blendIdx + 1;
         q.pick = [&](int j) { if (j < 1) return; blendIdx = j - 1; settings.set("blendLength", Json::number(blendIdx)); saveSettings(); ui.status(blendIdx == MANUAL ? std::string("BLENDS MOVE ONLY BY HAND") : "BLENDS TAKE " + blendLabel(blendIdx), 2); }; ui.openDropdown(q); return; }
       if (i >= 5) i -= 2;
-      if (i == 0) { Dropdown q; q.x = x0; q.y = 11; q.items = {"CLEAR EVERYTHING?", "YES, START EMPTY", "NO, KEEP IT"}; q.title = 0; q.danger = 1;
+      if (i == 0) { Dropdown q; q.x = x0; q.y = ui.topH + 1; q.items = {"CLEAR EVERYTHING?", "YES, START EMPTY", "NO, KEEP IT"}; q.title = 0; q.danger = 1;
         q.pick = [&](int j) { if (j == 1) { ui.clearPatch(); ui.add("out", 300, 30); curFile.clear(); neverSaved = true; markSaved = true; dirty = true; saveT = 0.3f; histDirty = true; histT = 0.1f; ui.status("NEW EMPTY SESSION"); } }; ui.openDropdown(q); return; }
       if (i == 1) { Json prev; if (Json::parse(readFile(store.path("previous.json")), prev) && prev.get("mods")) { loadData(prev, "YOUR LAST WORK"); curFile = prev.str("file"); neverSaved = curFile.empty(); if (prev.num("changed", 1) > 0.5) { markSaved = false; savedSnap.clear(); } } else ui.status("NOTHING TO RESTORE"); return; }
       if (i == 2) { pickSession(false); return; }
       if (i == 3) { if (curFile.empty()) saveAs(); else if (writeFile(curFile, sessionFile(serializePatch(ui)))) { savedNow(); ui.status("SAVED " + fileName(curFile), 4); } else ui.status("COULD NOT SAVE THE FILE", 4); return; }
       if (i == 4) { saveAs(); return; }
       if (i == 5) { SDL_ShowOpenFolderDialog(onFolderDialog, (void*)1, win, nullptr, false); ui.status("PICK A FOLDER FOR THEM", 4); return; }
-      if (i == 6) { Dropdown z; z.x = x0; z.y = 11 + (i + 2) * 8; z.items = {"REMOVE THEM FROM THE APP?", "YES (I SAVED THEM AS FILES)", "NO, KEEP THEM"}; z.title = 0; z.danger = 1;
+      if (i == 6) { Dropdown z; z.x = x0; z.y = ui.topH + 1 + (i + 2) * 8; z.items = {"REMOVE THEM FROM THE APP?", "YES (I SAVED THEM AS FILES)", "NO, KEEP THEM"}; z.title = 0; z.danger = 1;
         z.pick = [&](int q2) { if (q2 == 1) { store.list.clear(); store.save(); ui.status("THE OLD IN-APP SESSIONS ARE GONE"); } }; ui.openDropdown(z); }
     };
     ui.openDropdown(d);
@@ -635,14 +635,14 @@ int main(int argc, char** argv) {
     auto nameOf = [](const std::vector<Choice>& list, const std::string& v) { for (auto& c : list) if (v == c.second) return std::string(c.first); return std::string("CUSTOM"); };
     std::string preset = "CUSTOM"; for (auto& p : presets()) if (sameTheme(p.second, theme)) preset = p.first;
     const char* labels[6] = {"PRESET", "BACKGROUND", "MODULES", "AUDIO CABLES", "TRIG CABLES", "MOD CABLES"};
-    Dropdown d; d.x = x0; d.y = 11;
+    Dropdown d; d.x = x0; d.y = ui.topH + 1;
     d.items = {std::string("PRESET  ") + preset, "BACKGROUND  " + nameOf(bgChoices(), theme.bg), "MODULES  " + nameOf(modChoices(), theme.mod), "AUDIO CABLES  " + nameOf(cableChoices(), theme.audio),
       "TRIG CABLES  " + nameOf(cableChoices(), theme.trig), "MOD CABLES  " + nameOf(cableChoices(), theme.modc), std::string("LETTERS  ") + LETTERS[letters], std::string("MENUS  ") + MENUS[menus], std::string("SHADOWS  ") + (ui.shadows ? "ON" : "OFF"), std::string("BORDERS  ") + (ui.borders ? "ON" : "OFF"), "RANDOMISE", recent.empty() ? std::string("PREVIOUS  (NONE YET)") : "PREVIOUS  (" + std::to_string(recent.size()) + " KEPT)", "RESET THEME"};
     d.pick = [&, x0, labels](int i) {
-      if (i == 6) { Dropdown q; q.x = x0; q.y = 11 + i * 8; q.items = {"LOWERCASE  (FINER LETTERS)", "CAPITALS  (FINER LETTERS)", "CLASSIC  (THE ORIGINAL SMALL CAPITALS)"}; q.cur = letters;
+      if (i == 6) { Dropdown q; q.x = x0; q.y = ui.topH + 1 + i * 8; q.items = {"LOWERCASE  (FINER LETTERS)", "CAPITALS  (FINER LETTERS)", "CLASSIC  (THE ORIGINAL SMALL CAPITALS)"}; q.cur = letters;
         q.pick = [&](int j) { letters = j; settings.set("letters", Json::number(j)); saveSettings();
           ui.status(letterReport(), 6); }; ui.openDropdown(q); return; }
-      if (i == 7) { Dropdown q; q.x = x0; q.y = 11 + i * 8; q.items = {"MATCH  (A SHADE OF THE BACKGROUND)", "BLACK", "DARK  (A DARK SHADE OF THE BACKGROUND)"}; q.cur = menus;
+      if (i == 7) { Dropdown q; q.x = x0; q.y = ui.topH + 1 + i * 8; q.items = {"MATCH  (A SHADE OF THE BACKGROUND)", "BLACK", "DARK  (A DARK SHADE OF THE BACKGROUND)"}; q.cur = menus;
         q.pick = [&](int j) { menus = j; settings.set("menus", Json::number(j)); saveSettings(); applyTheme(canvas, theme, menus); ui.status(std::string("MENUS ") + MENUS[j], 2); }; ui.openDropdown(q); return; }
       if (i == 8) { ui.shadows = !ui.shadows; settings.set("shadows", Json::number(ui.shadows ? 1 : 0)); saveSettings(); ui.status(ui.shadows ? "SHADOWS UNDER THE MODULES" : "NO SHADOWS", 2); openTheme(x0); return; }
       if (i == 9) { ui.borders = !ui.borders; settings.set("borders", Json::number(ui.borders ? 1 : 0)); saveSettings(); ui.status(ui.borders ? "A LINE ROUND EACH MODULE" : "NO BORDERS", 2); openTheme(x0); return; }
@@ -654,7 +654,7 @@ int main(int argc, char** argv) {
       if (i == 7) { if (recent.empty()) { ui.status("NO RANDOM THEMES YET", 2); openTheme(x0); return; }
         const Theme t = recent.back(); recent.pop_back(); saveRecent(); setTheme(t); ui.status("THE THEME BEFORE (" + std::to_string(recent.size()) + " MORE KEPT)", 2); openTheme(x0); return; }
       if (i == 8) { setTheme(Theme{}); ui.status("THEME RESET"); return; }
-      Dropdown q; q.x = x0; q.y = 11 + (i ? i * 8 : 0); const int SW = 64;
+      Dropdown q; q.x = x0; q.y = ui.topH + 1 + (i ? i * 8 : 0); const int SW = 64;
       if (i == 0) { int k = 0; for (auto& p : presets()) { canvas.setColour(SW + k, p.second.mod.c_str()); q.items.push_back(p.first); q.sw.push_back(SW + k); if (sameTheme(p.second, theme)) q.cur = k; k++; }
         q.pick = [&](int j) { setTheme(presets()[j].second); ui.status(std::string("THEME ") + presets()[j].first + "  (TAP AWAY WHEN DONE)"); }; q.stay = true; ui.openDropdown(q); return; }
       const std::vector<Choice>& list = i == 1 ? bgChoices() : i == 2 ? modChoices() : cableChoices();
@@ -693,18 +693,18 @@ int main(int argc, char** argv) {
   ui.onHelpToggle = [&](bool on) { settings.set("help", Json::number(on ? 1 : 0)); saveSettings(); };
   // ---- SETTINGS menu: key, scale, shared tempo, audio buffer, theme ----
   std::function<void(int)> openSettings = [&](int x0) {
-    Dropdown d; d.x = x0; d.y = 11;
+    Dropdown d; d.x = x0; d.y = ui.topH + 1;
     const std::string bpm = "BPM  " + bpmText((*curEng).tempo.bpm.load());
     char buf[64]; std::snprintf(buf, 64, "AUDIO BUFFER  %d (%.0f MS)", BUFFERS[sound.bufIdx], BUFFERS[sound.bufIdx] * 3 * 1000.0 / (*curEng).sr);
     d.items = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")"), std::string("TOUCH CONTROLS  ") + (ui.touchControls ? "ON" : "OFF"), std::string("STAGE MODULES  ") + (stageFoldAll ? "FOLDED" : "OPEN")};
     d.title = -1;
     d.pick = [&, x0](int i) {
-      Dropdown q; q.x = x0; q.y = 11;
+      Dropdown q; q.x = x0; q.y = ui.topH + 1;
       if (i == 0) { for (int k = 0; k < 12; k++) q.items.push_back(std::string("KEY ") + KEY_NAMES[k]); q.cur = (*curEng).key.root.load();
         q.pick = [&](int j) { (*curEng).key.root.store(j); ui.status(std::string("KEY ") + KEY_NAMES[j]); dirty = true; saveT = 0.5f; }; }
       else if (i == 1) { for (auto& s : scales()) q.items.push_back(s.name); q.cur = (*curEng).key.scale.load();
         q.pick = [&](int j) { (*curEng).key.scale.store(j); ui.status(std::string("SCALE ") + scales()[j].name); dirty = true; saveT = 0.5f; }; }
-      else if (i == 2) { ui.openTempo(x0, 11 + 2 * 8); return; }
+      else if (i == 2) { ui.openTempo(x0, ui.topH + 1 + 2 * 8); return; }
       else if ((i == 3 || i == 4 || i == 6) && blendBusy(true)) return;   // (the sound restarting, or a new rate, halfway through a blend)
       else if (i == 3) { for (int k = 0; k < 5; k++) { char b[48]; std::snprintf(b, 48, "%d  (%.0f MS)%s", BUFFERS[k], BUFFERS[k] * 3 * 1000.0 / (*curEng).sr, k == 2 ? "  DEFAULT" : ""); q.items.push_back(b); } q.cur = sound.bufIdx;
         q.pick = [&](int j) { if (j == sound.bufIdx) return; sound.stop(); sound.bufIdx = j; settings.set("buffer", Json::number(j)); saveSettings();
@@ -739,7 +739,7 @@ int main(int argc, char** argv) {
         ui.status(ui.touchControls ? "TOUCH CONTROLS ON: SHIFT IN THE TOP BAR, AND STEP BUTTONS ON THE TRACKER" : "TOUCH CONTROLS OFF", 4); return; }
       else if (i == 15) { stageFoldAll = !stageFoldAll; settings.set("stageFold", Json::number(stageFoldAll ? 1 : 0)); saveSettings();
         ui.status(stageFoldAll ? "STAGE MODULES FOLDED: THE STAGE WINDOW SHOWS EVERY MODULE FOLDED SHUT (YOUR SCREEN AS IT IS)" : "STAGE MODULES OPEN: THE STAGE WINDOW SHOWS THE MODULES AS ON YOUR SCREEN", 5); return; }
-      else if (i == 11) { ui.openMidiMenu(x0, 11); return; }   // MIDI: DEVICES, MONITOR, MIDI MAP
+      else if (i == 11) { ui.openMidiMenu(x0, ui.topH + 1); return; }   // MIDI: DEVICES, MONITOR, MIDI MAP
       else if (i == 13) {   // DROPOUT LOG: the last few, newest first, with which kind and when (tap one: nothing; CLEAR empties it)
         q.title = 0; q.items = {dropLog.empty() ? "NO DROPOUTS SINCE THE APP STARTED" : "DROPOUTS, NEWEST FIRST"}; for (auto it = dropLog.rbegin(); it != dropLog.rend(); ++it) q.items.push_back(*it);
         if (!dropLog.empty()) q.items.push_back("CLEAR THE LOG"); const int nl = (int)dropLog.size();

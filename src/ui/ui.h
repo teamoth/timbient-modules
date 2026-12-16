@@ -137,7 +137,7 @@ public:
   std::function<void()> onBlendNow, onBlendCancel, onBlendPause;
   std::function<void(float)> onBlendSet;   // dragging the bar, a MIDI knob (0..1): the blend goes there and waits
   bool blendPaused = false, blendWas = false;
-  int blendBarX0 = 0, blendBarX1 = 0;      // where the bar is (for dragging, and right-click: MIDI LEARN)
+  int blendBarX0 = 0, blendBarX1 = 0, blendRow = 0, infoRow = 0;      // where the bar is (for dragging, and right-click: MIDI LEARN), and on which of the top bar's rows (with AUDIO's)
   void startLearnBlend();                  // MIDI LEARN for the blend: an EVERY SESSION mapping of its own (no module)
   void demoPatch();
   UiMod* byId(int id) { if (id == PAD_ID) return pad.get(); for (auto& u : mods) if (u->m->id == id) return u.get(); return nullptr; }
@@ -357,7 +357,10 @@ private:
   std::unique_ptr<Dropdown> dd; bool menuOpen = false; int lastW = 400; float blink = 0;
   struct MenuItem { std::string type; int x, y, w; };
   std::vector<MenuItem> menuItems;
-  struct BarHit { int x0, x1; std::function<void()> fn; std::string label; };
+  struct BarHit { int x0, x1; std::function<void()> fn; std::string label; int row = 0; };   // (row: the top bar's first or second)
+ public:
+  int topH = 10;   // the top bar's height: 10, or 20 when it takes two rows
+ private:
   std::vector<BarHit> barHits;
 };
 
