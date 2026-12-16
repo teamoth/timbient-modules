@@ -672,7 +672,7 @@ int main(int argc, char** argv) {
   // ---- SCREEN: how often the picture is redrawn when nothing is being touched (it always runs at full speed while you work) ----
   static const int FPS[3] = {60, 30, 20};
   int fpsIdx = std::max(0, std::min(2, (int)settings.num("fps", 1)));
-  ui.cableMotion = settings.num("cableMotion", 1) > 0.5; ui.touchControls = settings.num("touch", 0) > 0.5; bool stageFoldAll = settings.num("stageFold", 0) > 0.5;   // STAGE MODULES: OPEN or FOLDED in the stage window (for every session)
+  ui.cableMotion = settings.num("cableMotion", 1) > 0.5; ui.touchControls = settings.num("touch", 0) > 0.5; bool stageFoldAll = settings.num("stageFold", 0) > 0.5; ui.showDrops = settings.num("showDrops", 0) > 0.5;   // STAGE MODULES: OPEN or FOLDED in the stage window (for every session)
   // MIDI LEARN: values go back to the devices (on unless turned off); the EVERY SESSION mappings live in the settings
   ui.midiFeedback = settings.num("midiFeedback", 1) > 0.5; if (const Json* g = settings.get("midiGlobal")) ui.midiMapsLoad(*g, true, nullptr);
   ui.onMidiSend = [&](const std::string& dev, const unsigned char* b, int n) { return midi.sendTo(dev, b, n); };
@@ -696,7 +696,7 @@ int main(int argc, char** argv) {
     Dropdown d; d.x = x0; d.y = ui.topH + 1;
     const std::string bpm = "BPM  " + bpmText((*curEng).tempo.bpm.load());
     char buf[64]; std::snprintf(buf, 64, "AUDIO BUFFER  %d (%.0f MS)", BUFFERS[sound.bufIdx], BUFFERS[sound.bufIdx] * 3 * 1000.0 / (*curEng).sr);
-    d.items = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")"), std::string("TOUCH CONTROLS  ") + (ui.touchControls ? "ON" : "OFF"), std::string("STAGE MODULES  ") + (stageFoldAll ? "FOLDED" : "OPEN")};
+    d.items = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")"), std::string("TOUCH CONTROLS  ") + (ui.touchControls ? "ON" : "OFF"), std::string("STAGE MODULES  ") + (stageFoldAll ? "FOLDED" : "OPEN"), std::string("SHOW DROPOUTS  ") + (ui.showDrops ? "ON" : "OFF")};
     d.title = -1;
     d.pick = [&, x0](int i) {
       Dropdown q; q.x = x0; q.y = ui.topH + 1;
@@ -737,6 +737,8 @@ int main(int argc, char** argv) {
       else if (i == 9) { openTheme(x0); return; }
       else if (i == 14) { ui.touchControls = !ui.touchControls; ui.stickyShift = 0; settings.set("touch", Json::number(ui.touchControls ? 1 : 0)); saveSettings();   // TOUCH CONTROLS: for a pen or finger, no keyboard
         ui.status(ui.touchControls ? "TOUCH CONTROLS ON: SHIFT IN THE TOP BAR, AND STEP BUTTONS ON THE TRACKER" : "TOUCH CONTROLS OFF", 4); return; }
+      else if (i == 16) { ui.showDrops = !ui.showDrops; settings.set("showDrops", Json::number(ui.showDrops ? 1 : 0)); saveSettings();
+        ui.status(ui.showDrops ? "DROPOUTS SHOWN IN THE TOP BAR (A TAP THERE CLEARS THE COUNT)" : "DROPOUTS NOT SHOWN (STILL LOGGED: SETTINGS > DROPOUT LOG)", 4); return; }
       else if (i == 15) { stageFoldAll = !stageFoldAll; settings.set("stageFold", Json::number(stageFoldAll ? 1 : 0)); saveSettings();
         ui.status(stageFoldAll ? "STAGE MODULES FOLDED: THE STAGE WINDOW SHOWS EVERY MODULE FOLDED SHUT (YOUR SCREEN AS IT IS)" : "STAGE MODULES OPEN: THE STAGE WINDOW SHOWS THE MODULES AS ON YOUR SCREEN", 5); return; }
       else if (i == 11) { ui.openMidiMenu(x0, ui.topH + 1); return; }   // MIDI: DEVICES, MONITOR, MIDI MAP

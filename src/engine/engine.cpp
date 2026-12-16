@@ -1,4 +1,5 @@
 // Timbient native: the patch engine (see engine.h)
+#include <cstring>
 #include "engine.h"
 #include "params.h"
 #include <algorithm>
@@ -35,8 +36,9 @@ KeyMatch matchKey(const float chroma[12], const float* bass) {
   if (cv > 1e-9f) for (int sc = 0; sc < (int)scales().size(); sc++) { const auto& st = scales()[sc].steps; if (st.size() >= 12) continue;
     for (int r = 0; r < 12; r++) { float t[12] = {0}; for (int d : st) t[(r + d) % 12] = 1; t[r] = 1.6f; t[(r + 7) % 12] *= (t[(r + 7) % 12] > 0 ? 1.15f : 1);
       float tm = 0; for (float x : t) tm += x; tm /= 12; float num = 0, tv = 0; for (int i = 0; i < 12; i++) { num += (chroma[i] - mean) * (t[i] - tm); tv += (t[i] - tm) * (t[i] - tm); }
-      static const char* RARE[] = {"IWATO", "KUMOI", "INSEN", "EGYPTIAN", "BLUES", "PELOG", "BYZANTINE", "HUNGARIAN", "PROMETHEUS", "PERSIAN", "ENIGMATIC", "AUGMENTED", "DIMINISHED", "WHOLE TONE", "LOCRIAN"};
-      bool rare = false; for (const char* rn : RARE) if (std::string(scales()[sc].name) == rn) rare = true;
+      static const std::vector<char> rareOf = [] { static const char* RARE[] = {"IWATO", "KUMOI", "INSEN", "EGYPTIAN", "BLUES", "PELOG", "BYZANTINE", "HUNGARIAN", "PROMETHEUS", "PERSIAN", "ENIGMATIC", "AUGMENTED", "DIMINISHED", "WHOLE TONE", "LOCRIAN"};
+        std::vector<char> v(scales().size(), 0); for (size_t k = 0; k < v.size(); k++) for (const char* rn : RARE) if (std::strcmp(scales()[k].name, rn) == 0) v[k] = 1; return v; }();   // (worked out once)
+      const bool rare = rareOf[(size_t)sc] != 0;
       const float corr = num / std::sqrt(cv * tv) - 0.004f * st.size() - (rare ? 0.03f : 0.f) + (bmx > 0.05f ? 0.05f * bass[r] / bmx : 0.f);   // a nudge towards the smaller scale when two explain it equally; and towards the usual scales, when the notes don't clearly ask for an unusual one; and towards the bass note as home
       if (corr > best) { if (!(r == br && sc == bs)) { second = best; sr2 = br; ss = bs; } best = corr; br = r; bs = sc; }
       else if (corr > second && !(r == br && sc == bs)) { second = corr; sr2 = r; ss = sc; } } }

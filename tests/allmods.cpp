@@ -755,6 +755,8 @@ int main(int argc, char** argv) {
     ui.openBrowser(0, 0, "/s"); chk(ui.br.items.size() == 3 && ui.br.items[2].name == "kick.wav", "the sound browser still lists sounds"); ui.closeBrowser();
     ui.onList = nullptr; ui.onSessionPick = nullptr; if (!ok) fails++; std::printf("sessions picker:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
   // DROPOUTS: counted in the top bar until a tap clears them
+  { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
+    if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }
   { Canvas c; c.fine = true; c.resize(700, 400); ui.dropouts = 2; c.beginFrame(); ui.draw(c, 0.016f); int x = -1; for (auto& r : c.runs) if (r.s == "2 DROPS") x = r.x;
     if (x >= 0) { ui.pointerDown((float)x + 4, 4); ui.pointerUp((float)x + 4, 4); } c.beginFrame(); ui.draw(c, 0.016f); bool gone = true; for (auto& r : c.runs) if (r.s == "2 DROPS") gone = false;
     const bool ok = x >= 0 && ui.dropouts == 0 && gone; if (!ok) fails++; std::printf("dropout count:%s (x %d, left %d)\n", ok ? " all fine" : "  WRONG", x, ui.dropouts); }

@@ -920,7 +920,7 @@ void Ui::draw(Canvas& c, float dt) {
   const bool fsOn = !viewOnly; const std::string fs = isFullscreen ? "WINDOW" : "FULLSCREEN";
   int nIn = 0; for (auto& d : midiDevs) if (d.input && d.open) nIn++;
   const int cpuPc = (int)std::lround(eng->cpuLoad.load() * 100); char info[64]; std::snprintf(info, sizeof info, "MIDI %d  AUDIO %d%%", nIn, cpuPc);   // (how many MIDI inputs are listened to: SETTINGS > MIDI > DEVICES)
-  const std::string drops = dropouts > 0 ? std::to_string(dropouts) + (dropouts == 1 ? " DROP" : " DROPS") : std::string();   // DROPOUTS since last cleared (a tap clears them)
+  const std::string drops = showDrops && dropouts > 0 ? std::to_string(dropouts) + (dropouts == 1 ? " DROP" : " DROPS") : std::string();   // DROPOUTS since last cleared (a tap clears them)
   const int dw = drops.empty() ? 0 : Canvas::tw(drops) + 8;
   std::string bA = "BLEND"; const std::string bPs = blendPaused ? "GO" : "PAUSE", bN = "NOW", bK = "CANCEL"; int bBw = 60;
   auto blendWidth = [&] { return blendAt >= 0 ? (bA.empty() ? 0 : Canvas::tw(bA) + 4) + bBw + 6 + Canvas::tw(bPs) + 6 + Canvas::tw(bN) + 6 + Canvas::tw(bK) + 12 : 0; }; int blendW = blendWidth();

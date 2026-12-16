@@ -434,12 +434,32 @@ struct Listen : Module {
   static constexpr int N = 8192, HOP = 4096, EH = 512, EMAX = 2048;   // tempo: the sound's energy each 512 samples, the last 2048 of them (about 20 s)
   FFT fft{N}; std::vector<float> rg, win, re, im; long w = 0; int sinceFrame = 0; float chroma[12] = {0}, bass[12] = {0}, level = 0;
   std::vector<float> flux; int eN = 0, eAt = 0, sinceE = 0, sinceT = 0; float eAcc = 0, lastE = -14, bpm = 0, conf = 0, mul = 1;
-  void prepare() override { rg.assign(N, 0.f); win.resize(N); for (int i = 0; i < N; i++) win[i] = 0.5f - 0.5f * std::cos(TAU * i / N); re.assign(N, 0); im.assign(N, 0); flux.assign(EMAX, 0.f); }
+  // the looking (a long FFT, every key and scale, the tempo) is done on a thread of its own, from a copy of the sound: done in
+  // the audio, it came all at once in one block every so often, and could make the sound drop out even with little else going on
+  std::vector<float> jRg, jFlux; long jW = 0; int jEN = 0, jEAt = 0; bool jTempo = false, tempoDue = false;
+  std::atomic<int> state{0}; std::atomic<bool> quit{false}; std::thread th;   // (state 0: free, 1: a look asked for)
+  ~Listen() override { quit.store(true); if (th.joinable()) th.join(); }
+  void prepare() override { rg.assign(N, 0.f); win.resize(N); for (int i = 0; i < N; i++) win[i] = 0.5f - 0.5f * std::cos(TAU * i / N); re.assign(N, 0); im.assign(N, 0); flux.assign(EMAX, 0.f);
+    if (jRg.size() != (size_t)N) { jRg.assign(N, 0.f); jFlux.assign(EMAX, 0.f); }
+#ifndef TB_NO_THREADS
+    if (!th.joinable()) th = std::thread([this] { while (!quit.load()) { if (state.load(std::memory_order_acquire) == 1) { look(); state.store(0, std::memory_order_release); } else std::this_thread::sleep_for(std::chrono::milliseconds(2)); } });
+#endif
+  }
+  void look() { frame(); if (jTempo) tempo(); }
+  void ask() {   // a look at what's come in: a copy for the thread (if it's still busy with the last, this one's skipped)
+    if (state.load(std::memory_order_acquire) != 0) return;
+    std::copy(rg.begin(), rg.end(), jRg.begin()); jW = w; jTempo = tempoDue; tempoDue = false; if (jTempo) { std::copy(flux.begin(), flux.end(), jFlux.begin()); jEN = eN; jEAt = eAt; }
+#ifdef TB_NO_THREADS
+    look();
+#else
+    state.store(1, std::memory_order_release);
+#endif
+  }
   void action(const std::string& k) override { if (k == "x2") mul = std::min(4.f, mul * 2); else if (k == "half") mul = std::max(0.25f, mul / 2); }
   // TEMPO: how the jumps in loudness repeat, over the LISTEN window (at least 4 seconds), between 60 and 180 BPM
   void tempo() {
-    const float fps = sr / EH; const int frames = std::min(eN, std::min(EMAX, (int)(std::max(4.f, e[TIME]) * fps))); if (frames < fps * 4) { bpm = 0; return; }
-    std::vector<float> f(frames); for (int i = 0; i < frames; i++) f[i] = flux[(size_t)((eAt - frames + i + EMAX * 4) % EMAX)];
+    const float fps = sr / EH; const int frames = std::min(jEN, std::min(EMAX, (int)(std::max(4.f, e[TIME]) * fps))); if (frames < fps * 4) { bpm = 0; return; }
+    std::vector<float> f(frames); for (int i = 0; i < frames; i++) f[i] = jFlux[(size_t)((jEAt - frames + i + EMAX * 4) % EMAX)];
     float m = 0; for (float v : f) m += v; m /= frames; for (float& v : f) v = std::max(0.f, v - m);
     float best = 0, mean = 0, bb = 0; int cnt = 0;
     for (float b = 60; b <= 180; b += 1) { const float lag = fps * 60 / b; float acc = 0; int c = 0;
@@ -448,7 +468,7 @@ struct Listen : Module {
     const float ratio = cnt && mean > 0 ? best / (mean / cnt) : 0; conf = clampf((ratio - 1.5f) / 2.5f, 0, 1); bpm = ratio > 2.2f ? bb : 0;
   }
   void frame() {
-    for (int i = 0; i < N; i++) { re[i] = rg[(size_t)((w + i) % N)] * win[i]; im[i] = 0; }
+    for (int i = 0; i < N; i++) { re[i] = jRg[(size_t)((jW + i) % N)] * win[i]; im[i] = 0; }
     fft.run(re.data(), im.data(), false);
     float now[12] = {0}, tot = 0; int lowPc = -1;
     // its notes: only the spectrum's peaks (a bell's in-between partials, reverb's wash and noise spread across every bin
@@ -476,9 +496,9 @@ struct Listen : Module {
   }
   void render(int a, int b) override {
     for (int i = a; i < b; i++) { const float x = 0.5f * (in[0][0][i] + in[0][1][i]); rg[(size_t)(w % N)] = x; w++; out[0][0][i] = in[0][0][i]; out[0][1][i] = in[0][1][i];   // it passes the sound straight through
-      if (++sinceFrame >= HOP) { sinceFrame = 0; frame(); }
+      if (++sinceFrame >= HOP) { sinceFrame = 0; ask(); }
       eAcc += x * x; if (++sinceE >= EH) { const float le = std::log(1e-6f + eAcc); flux[(size_t)(eAt % EMAX)] = std::max(0.f, le - lastE); lastE = le; eAt++; eN++; eAcc = 0; sinceE = 0;
-        if (++sinceT >= 90) { sinceT = 0; tempo(); } } }   // about once a second
+        if (++sinceT >= 90) { sinceT = 0; tempoDue = true; } } }   // about once a second (with the next look)
     disp[19].store(bpm > 0 ? clampf(bpm * mul, 20, 300) : 0); disp[20].store(conf);
     float mx = 1e-6f; for (float c : chroma) mx = std::max(mx, c); for (int i = 0; i < 12; i++) disp[6 + i].store(chroma[i] / mx); disp[18].store(level);
   }
