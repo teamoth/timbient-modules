@@ -332,7 +332,7 @@ private:
   struct Drag { int kind = 0; UiMod* m = nullptr; int ox = 0, oy = 0, k = -1; float sx = 0, sy = 0, n0 = 0; int vx0 = 0, vy0 = 0;
     JackHit from; bool rev = false; int wx = 0, wy = 0; bool moved = false, held = false; float holdT = 0, holdSum = 0; int dir = 0; UiCable grab{}; int splice = -1; bool hasOrig = false; UiCable orig{};
     struct At { int id, x, y; }; std::vector<At> group; } drag;   // group: the selection being moved, where each started
-  enum { D_NONE, D_PAN, D_MOVE, D_PARAM, D_CABLE, D_XFADE, D_MENU, D_SCROLL, D_GRAB, D_TEMPO, D_STEP, D_BROWSE, D_PULL, D_EDIT, D_NLOOP, D_WANDER, D_EUCLID, D_BLEND, D_NOTESIZE, D_PADMOVE, D_NOTESEL, D_BOX, D_SIX, D_TRVEL };
+  enum { D_NONE, D_PAN, D_MOVE, D_PARAM, D_CABLE, D_XFADE, D_MENU, D_SCROLL, D_GRAB, D_TEMPO, D_STEP, D_BROWSE, D_PULL, D_EDIT, D_NLOOP, D_WANDER, D_EUCLID, D_BLEND, D_NOTESIZE, D_PADMOVE, D_NOTESEL, D_BOX, D_SIX, D_TRVEL, D_BRBAR };
   UiMod* tapM = nullptr; int tapK = -1; std::vector<double> tapTimes;   // TAP on speed rows
   // cables as curves you can touch
  public:
@@ -348,13 +348,16 @@ private:
   void setBpm(float v);
   bool tempoDown(float sx, float sy);
   bool browserDown(float sx, float sy);
+  void browserBarTo(float sy);   // (the side handle dragged: the list follows)
   bool editorDown(float sx, float sy);
   void editorMove(float sx, float sy);
   void drawEditor(Canvas& c);
   int edX = 0, edY = 0, edW = 0, edH = 0;
   double edTimeAt(float sx) const;
   void drawBrowser(Canvas& c);
+public:
   int brX = 0, brY = 0, brW = 0, brH = 0, brRows = 0;
+private:
   std::unique_ptr<Dropdown> dd; bool menuOpen = false; int lastW = 400; float blink = 0;
   struct MenuItem { std::string type; int x, y, w; };
   std::vector<MenuItem> menuItems;

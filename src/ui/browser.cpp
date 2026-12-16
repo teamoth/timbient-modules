@@ -112,7 +112,7 @@ void Ui::drawBrowser(Canvas& c) {
   if (!br.err.empty()) c.text(br.err, x + 6, ly + (int)br.items.size() * 8 + 3, 9);   // under the rows (and clear of UP A FOLDER)
   if ((int)br.items.size() > brRows) {   // where you are in a long list
     const int th = std::max(3, lh * brRows / (int)br.items.size()), ty = ly + (int)((lh - th) * br.scroll / std::max(1.f, (float)br.items.size() - brRows));
-    c.rect(x + w - 5, ty, 1, th, 9); }
+    for (int yy = ly; yy < ly + lh; yy += 2) c.px(x + w - 5, yy, 21); c.rect(x + w - 6, ty, 3, th, 9); }   // (its track, and a handle to drag)
   // about the picked sound: its shape, then length / rate / channels / loudness, then key, note and tempo
   if (br.sessions) {   // the picked session: its name, and its key and scale (from the name's brackets, as SAVE writes them)
     const int iy = ly + lh + 3, ix = x + 4; const bool file = br.sel >= 0 && br.sel < (int)br.items.size() && !br.items[br.sel].folder;
@@ -156,11 +156,19 @@ void Ui::drawBrowser(Canvas& c) {
   c.text(br.autoPreview ? "TAP A SOUND TO HEAR IT. ENTER LOADS" : "TAP A SOUND TO PICK IT. ENTER LOADS", x + 4, y + h - 9, 21);
 }
 
+void Ui::browserBarTo(float sy) {   // the side handle's middle to sy: the list scrolled to match
+  const int ly = (int)drag.n0, lh = drag.k, n = (int)br.items.size(); if (n <= brRows || lh <= 0) return;
+  const int th = std::max(3, lh * brRows / n); const float f = std::max(0.f, std::min(1.f, (sy - ly - th * 0.5f) / std::max(1, lh - th)));
+  br.scroll = std::round(f * (n - brRows));
+}
+
 bool Ui::browserDown(float sx, float sy) {   // true if the tap was inside the browser
   const int x = brX, y = brY, w = brW, h = brH; if (sx < x || sx >= x + w || sy < y || sy >= y + h) return false;
   if (sy < y + 10 && sx >= x + w - 9) { closeBrowser(); return true; }
   if (sy < y + 10 && sx >= x + w - 21 && sx < x + w - 10) { br.wide = !br.wide; if (onBrowseChanged) onBrowseChanged(); return true; }
   const int ly = y + 19, lh = h - 19 - 22 - INFO_H;
+  if (sy >= ly && sy < ly + lh && sx >= x + w - 10 && (int)br.items.size() > brRows) {   // the handle at the side: dragged, the list follows (a tap there jumps to that place)
+    drag.kind = D_BRBAR; drag.n0 = (float)ly; drag.k = lh; browserBarTo(sy); return true; }
   if (sy >= ly && sy < ly + lh) { drag.kind = D_BROWSE; drag.n0 = br.scroll; drag.k = (int)br.scroll + (int)((sy - ly) / 8); return true; }   // a tap picks; a drag scrolls
   const int by = y + h - 19;
   if (sy >= by - 1 && sy < by + 8) {

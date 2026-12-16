@@ -741,6 +741,9 @@ int main(int argc, char** argv) {
     ui.clearPatch(); UiMod* sm = ui.add("sample", 40, 40); Canvas c; c.fine = true; c.resize(700, 400);
     ui.openBrowser(sm->m->id, 0, "/s"); c.beginFrame(); ui.draw(c, 0.016f); ui.browserScroll(120); ui.br.sel = 130; const float at = ui.br.scroll; ui.closeBrowser();
     ui.openBrowser(sm->m->id, 0, "/s"); const bool back = ui.br.scroll == at && ui.br.sel == 130 && at > 100;
+    { const float keep = ui.br.scroll; ui.br.scroll = 0; c.beginFrame(); ui.draw(c, 0.016f); const float bx = (float)(ui.brX + ui.brW - 5), top = (float)(ui.brY + 22), bot = (float)(ui.brY + ui.brH - 40);   // the side handle: dragged down, then up, the list follows
+      ui.pointerDown(bx, top + 2); ui.pointerMove(bx, bot); const float low = ui.br.scroll; ui.pointerMove(bx, top); const float high = ui.br.scroll; ui.pointerUp(bx, top);
+      const bool ok2 = low > 150 && high == 0; if (!ok2) fails++; std::printf("sound browser: its side handle dragged down shows from row %.0f, up from row %.0f%s\n", low, high, ok2 ? "" : "  WRONG"); ui.br.scroll = keep; }
     ui.browseTo("/s/sub"); const bool inner = ui.br.scroll == 0; ui.browseTo("/s"); const bool out = ui.br.scroll == at && ui.br.sel == 130; ui.closeBrowser(); ui.onList = nullptr; ui.clearPatch();
     const bool ok = back && inner && out; if (!ok) fails++; std::printf("sound browser keeps its place:%s\n", ok ? " all fine" : "  WRONG"); }
   // SESSIONS: the app's own picker lists sessions (not sounds), shows a picked one's key from its name, and OPEN / BLEND TO hand it on
