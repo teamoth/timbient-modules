@@ -456,6 +456,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"bursts.len", "Length|How long each burst lasts."},
   {"bursts.rest", "Rest|How long the gap between bursts is (roughly: it varies)."},
   {"walker.push", "Push|How often the head is pushed (when nothing's in CLOCK), and how likely each clock pulse is to push it."},
+  {"walker.turns", "Turns|How likely each push is to send the head back the other way: low, long steady drifts up or down the scale; high, restless wandering around one place."},
   {"walker.glide", "Slide|How far it slides after each push before stopping."},
   {"tools.div", "Divide|Lets only every Nth note through: 2 plays every other one."},
   {"tools.rep", "Repeats|How many times each note repeats after itself."},

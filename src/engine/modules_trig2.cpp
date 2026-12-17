@@ -38,9 +38,10 @@ static Reg rBursts(new ModuleDef{"bursts", "BURSTS", Cat::Trig, {{"CLOCK", PType
 
 // ---------------- WALKER: a head that gets pushed along the scale and slides to a stop ----------------
 struct Walker : Module {
-  enum { VEL, CHANCE, PUSH, GLIDE, RANGE, OCT };
+  enum { VEL, CHANCE, PUSH, GLIDE, RANGE, OCT, TURNS };
   float head = 0.5f, vx = 0, next = 1, dir = 1; ClockIn2 ck;
-  void push() { if (rng.uni() < 0.3f) dir = -dir; if (head < 0.05f) dir = 1; if (head > 0.95f) dir = -1;
+  void push() { if (rng.uni() < e[TURNS]) dir = -dir;   // TURNS: how likely each push is to send it back the other way
+    if (head < 0.05f) dir = 1; if (head > 0.95f) dir = -1;
     vx += dir * rng.range(0.12f, 0.22f); Event ev; ev.note = note((int)e[OCT], (int)(head * 0.999f * e[RANGE])); ev.vel = e[VEL]; emit(0, ev); }
   void blockStart(int) override { clockedIn.store(patched(0)); }
   void trig(int port, const Event& ev) override { if (port != 0) return; ck.tick(t + eng->pos / sr, ev); if (rng.uni() < 0.15f + e[PUSH] * 0.85f) push(); }
@@ -52,7 +53,7 @@ struct Walker : Module {
   }
 };
 static Reg rWalker(new ModuleDef{"walker", "WALKER", Cat::Trig, {{"CLOCK", PType::Trig}}, {{"TRIG", PType::Trig}},
-  {pct("vel", "VELOCITY", 1), pct("chance", "CHANCE", 1), pct("push", "PUSH", 0.4f), pct("glide", "SLIDE", 0.5f), ST("range", "RANGE", 1, 16, 10), OCTP("oct", 1, 8, 4)},
+  {pct("vel", "VELOCITY", 1), pct("chance", "CHANCE", 1), pct("push", "PUSH", 0.4f), pct("glide", "SLIDE", 0.5f), ST("range", "RANGE", 1, 16, 10), OCTP("oct", 1, 8, 4), pct("turns", "TURNS", 0.3f)},
   6, 68, false, [] { return new Walker(); }});
 
 // ---------------- TRIG TOOLS: thin, repeat and transpose whatever passes through ----------------

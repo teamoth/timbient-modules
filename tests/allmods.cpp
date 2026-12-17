@@ -780,6 +780,11 @@ int main(int argc, char** argv) {
     ui.set(cl, "mutate", 0.5f); ui.set(ob, "mutate", 0.5f); ui.nudge(cl, ck, 1); ui.nudge(ob, ok2, 1);
     const float dc = cl->m->p[ck].load() - 0.5f, dob = ob->m->p[ok2].load() - 0.5f; const bool ok = std::fabs(dc - 0.01f) < 1e-4f && std::fabs(dob - 0.01f) < 1e-4f;
     if (!ok) fails++; std::printf("MUTATE: a tap of + is 1%% on CLUMP SEQ (%.3f) and ORBITS SEQ (%.3f)%s\n", dc, dob, ok ? "" : "  WRONG"); }
+  // WALKER SEQ's TURNS: how often a push sends the head back the other way (none: long drifts, turning only at the ends)
+  { int turns[2] = {0, 0}; for (int k = 0; k < 2; k++) { ui.clearPatch(); UiMod* w = ui.add("walker", 0, 20); ui.set(w, "push", 0.6f); ui.set(w, "turns", k ? 1.f : 0.f);
+      float last = w->m->disp[0].load(), sgn = 0; for (int i = 0; i < 600; i++) { run(eng, 0.1f); const float h = w->m->disp[0].load(), d = h - last; last = h;
+        if (std::fabs(d) > 1e-3f && h > 0.08f && h < 0.92f) { const float s1 = d > 0 ? 1.f : -1.f; if (sgn != 0 && s1 != sgn) turns[k]++; sgn = s1; } } }
+    const bool ok = turns[1] > turns[0] * 3 + 5; if (!ok) fails++; std::printf("WALKER SEQ: TURNS none, %d turns in a minute; all, %d%s\n", turns[0], turns[1], ok ? "" : "  WRONG"); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }
