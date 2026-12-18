@@ -791,6 +791,12 @@ int main(int argc, char** argv) {
     ui.pointerDown(60, ly + 1 + 2 * 8 + 3); ui.pointerUp(60, ly + 1 + 2 * 8 + 3); const bool stayed = ui.openList() != nullptr && picked == -1;
     ui.pointerDown(60, ly + 1 + 3 * 8 + 3); ui.pointerUp(60, ly + 1 + 3 * 8 + 3); const bool ok = stayed && picked == 3 && ui.openList() == nullptr;
     if (!ok) fails++; std::printf("a list's headings: a tap leaves it open, the row below picks (%d)%s\n", picked, ok ? "" : "  WRONG"); }
+  // BLEND TO EMPTY: the session it blends to has only the OUTPUT (with its settings), at the same tempo and key
+  { ui.clearPatch(); UiMod* o = ui.add("out", 300, 30); ui.set(o, "level", 0.7f); ui.add("lfo", 20, 30); ui.add("reverb", 120, 30);
+    const Json e = emptyLike(serializePatch(ui)); ui.clearPatch(); loadPatch(ui, e); int outs = 0, others = 0; float lv = 0;
+    for (auto& up : ui.mods) { if (up->m->def->type == "out") { outs++; lv = up->m->p[up->m->def->paramIndex("level")].load(); } else others++; }
+    const bool ok = outs == 1 && others == 0 && std::fabs(lv - 0.7f) < 1e-4f && ui.cables.empty() && e.get("bpm");
+    if (!ok) fails++; std::printf("BLEND TO EMPTY: %d OUTPUT (level %.2f), %d others%s\n", outs, lv, others, ok ? "" : "  WRONG"); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }

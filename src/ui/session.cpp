@@ -276,4 +276,11 @@ bool SessionStore::save() const {
 bool SessionStore::writeAutosave(const Json& d) const { return writeFile(path("autosave.json"), d.dump()); }
 bool SessionStore::readAutosave(Json& out) const { return Json::parse(readFile(path("autosave.json")), out) && out.get("mods"); }
 
+Json emptyLike(const Json& data) {
+  Json out; out.t = Json::OBJ;
+  for (auto& kv : data.o) {
+    if (kv.first == "mods" && kv.second.t == Json::ARR) { Json m; m.t = Json::ARR; for (auto& md : kv.second.a) if (md.str("type") == "out") m.a.push_back(md); out.o.push_back({kv.first, m}); }
+    else if (kv.first == "v" || kv.first == "bpm" || kv.first == "key" || kv.first == "root" || kv.first == "scale") out.o.push_back(kv); }
+  return out; }
+
 }  // namespace tb

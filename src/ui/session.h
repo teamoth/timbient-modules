@@ -9,6 +9,7 @@ namespace tb {
 
 // the patch on screen as a session (the web version's "data" object)
 Json serializePatch(Ui& ui);
+Json emptyLike(const Json& data);   // a session with nothing in it but its OUTPUT (as it was), at the same key, scale and tempo: BLEND TO EMPTY
 // rebuild the patch from a session; returns a note about anything that couldn't come across (or "")
 std::string loadPatch(Ui& ui, const Json& data);
 // undo / redo: change the patch on screen into a remembered one, touching only what differs, so sequencers keep

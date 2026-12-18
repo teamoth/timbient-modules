@@ -565,10 +565,11 @@ int main(int argc, char** argv) {
     handRecording(from, to); to.blendFrom(&from, BLEND_SECS[blendIdx]); curEng = &to; ui.setEngine(to); gEngine.store(&to, std::memory_order_release); midi.setTarget(to);
     if (capture.open) capture.start(to, settings.str("inputDevice"), BUFFERS[sound.bufIdx]);
     blendOldSnap = savedSnap; blendOldNever = neverSaved; blendOldHist.swap(hist); blendOldHpos = hpos; hist.clear(); hpos = -1;   // the new session's undo starts with it
-    readySounds = &bl.sounds; loadData(bl.data, fileName(bl.path)); readySounds = nullptr; bl.dropSounds(); curFile = bl.path; neverSaved = false; bl.data = Json();
+    const std::string bname = bl.path.empty() ? std::string("EMPTY SESSION") : fileName(bl.path);
+    readySounds = &bl.sounds; loadData(bl.data, bname); readySounds = nullptr; bl.dropSounds(); curFile = bl.path; neverSaved = bl.path.empty(); bl.data = Json();
     blendBpm1 = to.tempo.bpm.load(); to.tempo.bpm.store(blendBpm0); blendGlide = std::fabs(blendBpm1 - blendBpm0) > 0.01f;
-    if (blendIdx != MANUAL) to.blendGo(); ui.blendAt = 0; ui.blendName = fileName(bl.path); blendClearT = -1; blendRest = 0;
-    ui.status(blendIdx == MANUAL ? "BLEND BY HAND TO " + fileName(bl.path) + ": DRAG THE BAR (OR A MIDI KNOB)" : "BLENDING TO " + fileName(bl.path) + " OVER " + blendLabel(blendIdx), 5); };
+    if (blendIdx != MANUAL) to.blendGo(); ui.blendAt = 0; ui.blendName = bname; blendClearT = -1; blendRest = 0;
+    ui.status(blendIdx == MANUAL ? "BLEND BY HAND TO " + bname + ": DRAG THE BAR (OR A MIDI KNOB)" : "BLENDING TO " + bname + " OVER " + blendLabel(blendIdx), 5); };
   ui.onBlendSet = [&](float u) { if (!curEng->blending() || blendClearT >= 0) return; curEng->blendPause(); curEng->blendSet(u); };
   ui.onBlendPause = [&] { if (!curEng->blending() || blendClearT >= 0) return; if (curEng->blendRunning()) { curEng->blendPause(); ui.status("BLEND PAUSED", 1.5f); } else { curEng->blendGo(); ui.status("BLEND GOING ON", 1.5f); } };
   ui.onBlendNow = [&] { if (curEng->blending() && ui.blendAt >= 0 && ui.blendAt < 1) { curEng->blendFinish(3); curEng->blendGo(); ui.status("FINISHING THE BLEND", 2); } };
@@ -594,12 +595,15 @@ int main(int argc, char** argv) {
 
   std::function<void(int)> openSessions = [&](int x0) {
     Dropdown d; d.x = x0; d.y = ui.topH + 1;
-    d.items = {"NEW EMPTY SESSION", "RESTORE LAST WORK", "OPEN...", "BLEND TO...", "BLEND LENGTH  " + blendLabel(blendIdx), curFile.empty() ? "SAVE..." : "SAVE  " + fileName(curFile), "SAVE AS..."};
+    d.items = {"NEW EMPTY SESSION", "RESTORE LAST WORK", "OPEN...", "BLEND TO...", "BLEND TO EMPTY", "BLEND LENGTH  " + blendLabel(blendIdx), curFile.empty() ? "SAVE..." : "SAVE  " + fileName(curFile), "SAVE AS..."};
     if (!store.list.empty()) { d.items.push_back("SAVE THE " + std::to_string(store.list.size()) + " OLD IN-APP SESSIONS AS FILES..."); d.items.push_back("REMOVE THE OLD IN-APP SESSIONS"); }
     d.pick = [&, x0](int i) {
       if (i <= 2 && blendBusy(true)) return;   // (a new session can't come in halfway through a blend)
       if (i == 3) { pickSession(true); return; }
-      if (i == 4) { Dropdown q; q.x = x0; q.y = ui.topH + 1 + 4 * 8; q.title = 0; q.items = {"BLEND LENGTH"}; for (int k = 0; k < 6; k++) q.items.push_back(blendLabel(k)); q.cur = blendIdx + 1;
+      if (i == 4) {   // BLEND TO EMPTY: fade out to nothing but the OUTPUT (and its own undo, as any blend)
+        if (blendBusy(true)) return; if (bl.th.joinable()) bl.th.join(); bl.dropSounds(); bl.data = emptyLike(serializePatch(ui)); bl.path.clear(); bl.err.clear(); bl.state.store(2); return; }
+      i--;
+      if (i == 4) { Dropdown q; q.x = x0; q.y = ui.topH + 1 + 5 * 8; q.title = 0; q.items = {"BLEND LENGTH"}; for (int k = 0; k < 6; k++) q.items.push_back(blendLabel(k)); q.cur = blendIdx + 1;
         q.pick = [&](int j) { if (j < 1) return; blendIdx = j - 1; settings.set("blendLength", Json::number(blendIdx)); saveSettings(); ui.status(blendIdx == MANUAL ? std::string("BLENDS MOVE ONLY BY HAND") : "BLENDS TAKE " + blendLabel(blendIdx), 2); }; ui.openDropdown(q); return; }
       if (i >= 5) i -= 2;
       if (i == 0) { Dropdown q; q.x = x0; q.y = ui.topH + 1; q.items = {"CLEAR EVERYTHING?", "YES, START EMPTY", "NO, KEEP IT"}; q.title = 0; q.danger = 1;
@@ -609,7 +613,7 @@ int main(int argc, char** argv) {
       if (i == 3) { if (curFile.empty()) saveAs(); else if (writeFile(curFile, sessionFile(serializePatch(ui)))) { savedNow(); ui.status("SAVED " + fileName(curFile), 4); } else ui.status("COULD NOT SAVE THE FILE", 4); return; }
       if (i == 4) { saveAs(); return; }
       if (i == 5) { SDL_ShowOpenFolderDialog(onFolderDialog, (void*)1, win, nullptr, false); ui.status("PICK A FOLDER FOR THEM", 4); return; }
-      if (i == 6) { Dropdown z; z.x = x0; z.y = ui.topH + 1 + (i + 2) * 8; z.items = {"REMOVE THEM FROM THE APP?", "YES (I SAVED THEM AS FILES)", "NO, KEEP THEM"}; z.title = 0; z.danger = 1;
+      if (i == 6) { Dropdown z; z.x = x0; z.y = ui.topH + 1 + (i + 3) * 8; z.items = {"REMOVE THEM FROM THE APP?", "YES (I SAVED THEM AS FILES)", "NO, KEEP THEM"}; z.title = 0; z.danger = 1;
         z.pick = [&](int q2) { if (q2 == 1) { store.list.clear(); store.save(); ui.status("THE OLD IN-APP SESSIONS ARE GONE"); } }; ui.openDropdown(z); }
     };
     ui.openDropdown(d);
