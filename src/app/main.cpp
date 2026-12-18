@@ -692,7 +692,7 @@ int main(int argc, char** argv) {
   ui.helpOn = settings.num("help", 1) > 0.5;   // HELP starts on; switched off, it stays off
   ui.onHelpToggle = [&](bool on) { settings.set("help", Json::number(on ? 1 : 0)); saveSettings(); };
   // MENU SIZE: how big the top bar, menus and panels are drawn, whatever the patch's zoom (a percentage of the screen's natural size)
-  static const std::vector<int> MENU_SIZES = {75, 100, 125, 150, 175, 200};
+  static const std::vector<int> MENU_SIZES = {50, 60, 75, 100, 125, 150, 175, 200};
   int menuSize = 100; { const int v = (int)settings.num("menuSize", 100); for (int m : MENU_SIZES) if (m == v) menuSize = v; }
   // ---- SETTINGS menu: key, scale, shared tempo, audio buffer, theme ----
   std::function<void(int)> openSettings = [&](int x0) {
@@ -736,17 +736,17 @@ int main(int argc, char** argv) {
       else if (i == 7) { q.items = {"60 FPS  SMOOTHEST", "30 FPS  LIGHTER", "20 FPS  LIGHTEST"}; q.cur = fpsIdx;   // dragging and patching always run at full speed
         q.pick = [&](int j) { fpsIdx = j; settings.set("fps", Json::number(j)); saveSettings(); ui.status("SCREEN " + std::to_string(FPS[j]) + " FPS WHEN IDLE, FULL SPEED WHILE YOU WORK", 4); }; }
       else if (i == 8) { ui.cableMotion = !ui.cableMotion; settings.set("cableMotion", Json::number(ui.cableMotion ? 1 : 0)); saveSettings();
-        ui.status(ui.cableMotion ? "CABLE MOTION ON: PULSES AND FLOW ALONG THE CABLES" : "CABLE MOTION OFF: A LITTLE LIGHTER ON OLDER COMPUTERS", 4); return; }
+        ui.status(ui.cableMotion ? "CABLE MOTION ON: PULSES AND FLOW ALONG THE CABLES" : "CABLE MOTION OFF: A LITTLE LIGHTER ON OLDER COMPUTERS", 4); openSettings(x0); return; }
       else if (i == 9) { openTheme(x0); return; }
       else if (i == 14) { ui.touchControls = !ui.touchControls; ui.stickyShift = 0; settings.set("touch", Json::number(ui.touchControls ? 1 : 0)); saveSettings();   // TOUCH CONTROLS: for a pen or finger, no keyboard
-        ui.status(ui.touchControls ? "TOUCH CONTROLS ON: SHIFT IN THE TOP BAR, AND STEP BUTTONS ON THE TRACKER" : "TOUCH CONTROLS OFF", 4); return; }
+        ui.status(ui.touchControls ? "TOUCH CONTROLS ON: SHIFT IN THE TOP BAR, AND STEP BUTTONS ON THE TRACKER" : "TOUCH CONTROLS OFF", 4); openSettings(x0); return; }
       else if (i == 16) { ui.showDrops = !ui.showDrops; settings.set("showDrops", Json::number(ui.showDrops ? 1 : 0)); saveSettings();
-        ui.status(ui.showDrops ? "DROPOUTS SHOWN IN THE TOP BAR (A TAP THERE CLEARS THE COUNT)" : "DROPOUTS NOT SHOWN (STILL LOGGED: SETTINGS > DROPOUT LOG)", 4); return; }
+        ui.status(ui.showDrops ? "DROPOUTS SHOWN IN THE TOP BAR (A TAP THERE CLEARS THE COUNT)" : "DROPOUTS NOT SHOWN (STILL LOGGED: SETTINGS > DROPOUT LOG)", 4); openSettings(x0); return; }
       else if (i == 17) {   // MENU SIZE: the top bar, menus and panels (ZOOM changes only the patch)
-        for (int v : MENU_SIZES) q.items.push_back(std::to_string(v) + "%"); q.cur = 1; for (size_t k = 0; k < MENU_SIZES.size(); k++) if (MENU_SIZES[k] == menuSize) q.cur = (int)k;
+        for (int v : MENU_SIZES) q.items.push_back(std::to_string(v) + "%"); q.cur = -1; for (size_t k = 0; k < MENU_SIZES.size(); k++) if (MENU_SIZES[k] == menuSize) q.cur = (int)k;
         q.pick = [&](int j) { menuSize = MENU_SIZES[j]; settings.set("menuSize", Json::number(menuSize)); saveSettings(); ui.status("MENU SIZE " + std::to_string(menuSize) + "%", 2); }; }
       else if (i == 15) { stageFoldAll = !stageFoldAll; settings.set("stageFold", Json::number(stageFoldAll ? 1 : 0)); saveSettings();
-        ui.status(stageFoldAll ? "STAGE MODULES FOLDED: THE STAGE WINDOW SHOWS EVERY MODULE FOLDED SHUT (YOUR SCREEN AS IT IS)" : "STAGE MODULES OPEN: THE STAGE WINDOW SHOWS THE MODULES AS ON YOUR SCREEN", 5); return; }
+        ui.status(stageFoldAll ? "STAGE MODULES FOLDED: THE STAGE WINDOW SHOWS EVERY MODULE FOLDED SHUT (YOUR SCREEN AS IT IS)" : "STAGE MODULES OPEN: THE STAGE WINDOW SHOWS THE MODULES AS ON YOUR SCREEN", 5); openSettings(x0); return; }
       else if (i == 11) { ui.openMidiMenu(x0, ui.topH + 1); return; }   // MIDI: DEVICES, MONITOR, MIDI MAP
       else if (i == 13) {   // DROPOUT LOG: the last few, newest first, with which kind and when (tap one: nothing; CLEAR empties it)
         q.title = 0; q.items = {dropLog.empty() ? "NO DROPOUTS SINCE THE APP STARTED" : "DROPOUTS, NEWEST FIRST"}; for (auto it = dropLog.rbegin(); it != dropLog.rend(); ++it) q.items.push_back(*it);
@@ -765,7 +765,7 @@ int main(int argc, char** argv) {
           "RTMIDI: MIDI DEVICES", "  BY GARY P. SCAVONE (MIT LICENCE)", "EVERYTHING ELSE WAS WRITTEN FOR TIMBIENT MODULES",
           "THE FULL NOTICES ARE IN CREDITS.MD,", "  WHICH COMES WITH THE APP", "WEB PLAYER (PLAYS SAVED SESSIONS):", "  TEAMOTH.GITHUB.IO/TIMBIENT-MODULES"}; q.title = 0; q.pick = [](int) {}; }
       else return;
-      ui.openDropdown(q);
+      q.stay = true; ui.openDropdown(q);   // stays open (try another; tap away when done), as the theme picker does
     };
     ui.openDropdown(d);
   };
