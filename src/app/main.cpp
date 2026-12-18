@@ -692,8 +692,10 @@ int main(int argc, char** argv) {
   ui.helpOn = settings.num("help", 1) > 0.5;   // HELP starts on; switched off, it stays off
   ui.onHelpToggle = [&](bool on) { settings.set("help", Json::number(on ? 1 : 0)); saveSettings(); };
   // MENU SIZE: how big the top bar, menus and panels are drawn, whatever the patch's zoom (a percentage of the screen's natural size)
-  static const std::vector<int> MENU_SIZES = {50, 60, 75, 100, 125, 150, 175, 200};
-  int menuSize = 100; { const int v = (int)settings.num("menuSize", 100); for (int m : MENU_SIZES) if (m == v) menuSize = v; }
+  static const std::vector<int> MENU_SIZES = {30, 40, 50, 60, 70, 75, 80, 90, 100, 125, 150, 175, 200};
+  // (never set: the size the menus had before ZOOM became the patch's alone, at the zoom you'd chosen, so nothing jumps)
+  int menuSize = 100; { const int v = (int)settings.num("menuSize", std::lround(100 * std::pow(2.f, std::max(-18, std::min(18, (int)settings.num("zoom", 0))) / 9.f)));
+    int best = 1 << 30; for (int m : MENU_SIZES) if (std::abs(m - v) < best) { best = std::abs(m - v); menuSize = m; } }
   // ---- SETTINGS menu: key, scale, shared tempo, audio buffer, theme ----
   std::function<void(int)> openSettings = [&](int x0) {
     Dropdown d; d.x = x0; d.y = ui.topH + 1;
