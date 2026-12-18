@@ -785,6 +785,12 @@ int main(int argc, char** argv) {
       float last = w->m->disp[0].load(), sgn = 0; for (int i = 0; i < 600; i++) { run(eng, 0.1f); const float h = w->m->disp[0].load(), d = h - last; last = h;
         if (std::fabs(d) > 1e-3f && h > 0.08f && h < 0.92f) { const float s1 = d > 0 ? 1.f : -1.f; if (sgn != 0 && s1 != sgn) turns[k]++; sgn = s1; } } }
     const bool ok = turns[1] > turns[0] * 3 + 5; if (!ok) fails++; std::printf("WALKER SEQ: TURNS none, %d turns in a minute; all, %d%s\n", turns[0], turns[1], ok ? "" : "  WRONG"); }
+  // a list in groups: its headings are dim, can't be picked, and a tap on one leaves the list open
+  { ui.clearPatch(); Canvas c2; c2.resize(400, 300); int picked = -1; Dropdown d; d.x = 50; d.y = 20; d.items = {"MUSIC", "  KEY", "SOUND", "  OUTPUT"}; d.heads = {0, 2}; d.pick = [&](int i) { picked = i; };
+    ui.openDropdown(d); c2.beginFrame(); ui.draw(c2, 0.016f); const Dropdown* l = ui.openList(); const int ly = l ? l->y : 0;
+    ui.pointerDown(60, ly + 1 + 2 * 8 + 3); ui.pointerUp(60, ly + 1 + 2 * 8 + 3); const bool stayed = ui.openList() != nullptr && picked == -1;
+    ui.pointerDown(60, ly + 1 + 3 * 8 + 3); ui.pointerUp(60, ly + 1 + 3 * 8 + 3); const bool ok = stayed && picked == 3 && ui.openList() == nullptr;
+    if (!ok) fails++; std::printf("a list's headings: a tap leaves it open, the row below picks (%d)%s\n", picked, ok ? "" : "  WRONG"); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }

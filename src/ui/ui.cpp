@@ -1029,7 +1029,7 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
     for (int i = 0; i < n; i++) { const int cx = dd->x + (i / rows) * cw, y = dd->y + 2 + (i % rows) * 8; if (i == dd->cur) c.rect(cx - 1, y - 1, cw - 2, 7, 21);
       const int sw = i < (int)dd->sw.size() ? dd->sw[i] : -1, tx = dd->sw.empty() ? cx + 1 : cx + 9;   // a colour swatch in front, in the theme menus
       if (sw >= 0) { c.rect(cx + 1, y, 6, 5, sw); c.frame(cx + 1, y, 6, 5, 21); }
-      c.text(dd->items[i], tx, y, i == dd->title || i == dd->title2 ? 18 : i == dd->danger ? 14 : i == dd->cur ? 4 : 9); }
+      c.text(dd->items[i], tx, y, dd->isHead(i) ? 18 : i == dd->danger ? 14 : i == dd->cur ? 4 : 9); }
   }
   // the tempo panel
   if (tp.open) {
@@ -1447,7 +1447,8 @@ void Ui::pointerDown(float sx, float sy) {
     editorDown(sx, sy); return; }
   if (dd) {   // a tap picks from the open list, or closes it
     auto d0 = std::move(dd); const int r = (int)std::floor((sy - d0->y - 1) / 8), col = (int)std::floor((sx - d0->x + 2) / std::max(1, d0->colW)), i = col * d0->rows + r;
-    const bool hit = sx >= d0->x - 2 && sx < d0->x - 2 + d0->w && r >= 0 && r < d0->rows && i >= 0 && i < (int)d0->items.size() && i != d0->title;
+    const bool hit = sx >= d0->x - 2 && sx < d0->x - 2 + d0->w && r >= 0 && r < d0->rows && i >= 0 && i < (int)d0->items.size() && i != d0->title && (d0->isHead(i) == false || i == d0->title2);
+    if (!hit && sx >= d0->x - 2 && sx < d0->x - 2 + d0->w && r >= 0 && r < d0->rows && i >= 0 && i < (int)d0->items.size() && !d0->heads.empty() && d0->isHead(i) && i != d0->title2) { dd = std::move(d0); return; }   // a heading: nothing (the list stays)
     if (hit && d0->stay) { d0->cur = i; auto pk = d0->pick; dd = std::move(d0); if (pk) pk(i); return; }   // stays open: try another, tap away when done
     if (hit && d0->pick) d0->pick(i);
     return;

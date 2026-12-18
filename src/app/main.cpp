@@ -701,15 +701,20 @@ int main(int argc, char** argv) {
     Dropdown d; d.x = x0; d.y = ui.topH + 1;
     const std::string bpm = "BPM  " + bpmText((*curEng).tempo.bpm.load());
     char buf[64]; std::snprintf(buf, 64, "AUDIO BUFFER  %d (%.0f MS)", BUFFERS[sound.bufIdx], BUFFERS[sound.bufIdx] * 3 * 1000.0 / (*curEng).sr);
-    d.items = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")"), std::string("TOUCH CONTROLS  ") + (ui.touchControls ? "ON" : "OFF"), std::string("STAGE MODULES  ") + (stageFoldAll ? "FOLDED" : "OPEN"), std::string("SHOW DROPOUTS  ") + (ui.showDrops ? "ON" : "OFF"), "MENU SIZE  " + std::to_string(menuSize) + "%"};
+    const std::vector<std::string> lab = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")"), std::string("TOUCH CONTROLS  ") + (ui.touchControls ? "ON" : "OFF"), std::string("STAGE MODULES  ") + (stageFoldAll ? "FOLDED" : "OPEN"), std::string("SHOW DROPOUTS  ") + (ui.showDrops ? "ON" : "OFF"), "MENU SIZE  " + std::to_string(menuSize) + "%"};
+    // in groups: a dim heading, then its settings (act: which setting each row is; -1 a heading)
+    static const std::vector<std::pair<const char*, std::vector<int>>> GROUPS = {{"MUSIC", {0, 1, 2}}, {"SOUND AND MIDI", {4, 5, 3, 6, 11}},
+      {"SCREEN", {17, 9, 7, 8, 14, 15}}, {"HELP", {16, 13, 12, 10}}};
+    std::vector<int> act; for (auto& g : GROUPS) { d.heads.push_back((int)d.items.size()); d.items.push_back(g.first); act.push_back(-1); for (int k : g.second) { d.items.push_back("  " + lab[k]); act.push_back(k); } }
     d.title = -1;
-    d.pick = [&, x0](int i) {
+    d.pick = [&, x0, act](int row) {
+      const int i = row >= 0 && row < (int)act.size() ? act[row] : -1; if (i < 0) return;
       Dropdown q; q.x = x0; q.y = ui.topH + 1;
       if (i == 0) { for (int k = 0; k < 12; k++) q.items.push_back(std::string("KEY ") + KEY_NAMES[k]); q.cur = (*curEng).key.root.load();
         q.pick = [&](int j) { (*curEng).key.root.store(j); ui.status(std::string("KEY ") + KEY_NAMES[j]); dirty = true; saveT = 0.5f; }; }
       else if (i == 1) { for (auto& s : scales()) q.items.push_back(s.name); q.cur = (*curEng).key.scale.load();
         q.pick = [&](int j) { (*curEng).key.scale.store(j); ui.status(std::string("SCALE ") + scales()[j].name); dirty = true; saveT = 0.5f; }; }
-      else if (i == 2) { ui.openTempo(x0, ui.topH + 1 + 2 * 8); return; }
+      else if (i == 2) { ui.openTempo(x0, ui.topH + 1 + row * 8); return; }
       else if ((i == 3 || i == 4 || i == 6) && blendBusy(true)) return;   // (the sound restarting, or a new rate, halfway through a blend)
       else if (i == 3) { for (int k = 0; k < 5; k++) { char b[48]; std::snprintf(b, 48, "%d  (%.0f MS)%s", BUFFERS[k], BUFFERS[k] * 3 * 1000.0 / (*curEng).sr, k == 2 ? "  DEFAULT" : ""); q.items.push_back(b); } q.cur = sound.bufIdx;
         q.pick = [&](int j) { if (j == sound.bufIdx) return; sound.stop(); sound.bufIdx = j; settings.set("buffer", Json::number(j)); saveSettings();

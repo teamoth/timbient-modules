@@ -37,7 +37,8 @@ struct UiMod {
 struct UiCable { int from, fromPort, to, toPort, toParam; PType type; unsigned seen = 0; std::vector<float> pulses; float flow = 0, lastV = 0, rate = 0; };   // flow: how far its moving pattern has gone   // pulses: triggers on their way along it (0 at the output, 1 at the input)
 
 // a list that drops down from a button: pick one item (an optional title row can't be picked)
-struct Dropdown { std::vector<std::string> items; int x = 0, y = 0, w = 0, cur = -1, title = -1, title2 = -1, danger = -1; std::function<void(int)> pick; std::vector<int> sw; std::function<void(Dropdown&)> live; int rows = 1, colW = 60; bool stay = false; };   // stay: picking doesn't close it (trying colours); live: brings its items up to date each frame (the MIDI DEVICES lights)   // sw: a palette colour shown beside each item
+struct Dropdown { std::vector<std::string> items; int x = 0, y = 0, w = 0, cur = -1, title = -1, title2 = -1, danger = -1; std::function<void(int)> pick; std::vector<int> sw; std::function<void(Dropdown&)> live; int rows = 1, colW = 60; bool stay = false; std::vector<int> heads;
+  bool isHead(int i) const { return i == title || i == title2 || std::find(heads.begin(), heads.end(), i) != heads.end(); } };   // heads: more rows that only name what's below them (drawn dim, not picked)   // stay: picking doesn't close it (trying colours); live: brings its items up to date each frame (the MIDI DEVICES lights)   // sw: a palette colour shown beside each item
 
 class Ui {
 public:
