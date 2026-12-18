@@ -14,7 +14,7 @@ struct ClockIn2 {   // learns the pulse period from what arrives at a CLOCK inpu
 
 // ---------------- BURSTS: a little clump of notes, then a rest ----------------
 struct Bursts : Module {
-  enum { VEL, CHANCE, HITS, CLUMP, LEN, REST, RANGE, OCT };
+  enum { VEL, CHANCE, HITS, CLUMP, LEN, REST, RANGE, OCT, MUTATE };
   double q[9]; int nq = 0, qi = 0, run = 0, npat = 0; float pat[9]; double restUntil = 1, at = -100; ClockIn2 ck;
   void clumped(int n, float c) {   // n points across 0..1, pulled together into a few clumps
     const int k = std::max(1, (int)std::lround(n / rng.range(2, 4))); float centres[9];
@@ -22,7 +22,8 @@ struct Bursts : Module {
     for (int i = 0; i < n; i++) { const float e0 = (float)i / n; float best = centres[0]; for (int j = 0; j < k; j++) if (std::fabs(centres[j] - e0) < std::fabs(best - e0)) best = centres[j]; pat[i] = clampf(e0 + (best - e0) * c, 0, 0.999f); }
     std::sort(pat, pat + n);
   }
-  void begin(double now) { npat = std::min(9, (int)e[HITS]); clumped(npat, e[CLUMP]); at = now; for (int i = 0; i < npat; i++) q[i] = now + pat[i] * e[LEN]; nq = npat; qi = 0; run = 0; restUntil = now + e[LEN] + e[REST] * rng.range(0.6f, 1.4f); }
+  void begin(double now) { const int nh = std::min(9, (int)e[HITS]);   // MUTATE: how likely each burst is to have a new shape (else it repeats the last)
+    if (nh != npat || rng.uni() < e[MUTATE]) { npat = nh; clumped(npat, e[CLUMP]); } at = now; for (int i = 0; i < npat; i++) q[i] = now + pat[i] * e[LEN]; nq = npat; qi = 0; run = 0; restUntil = now + e[LEN] + e[REST] * rng.range(0.6f, 1.4f); }
   void blockStart(int) override { clockedIn.store(patched(0)); }
   void trig(int port, const Event& ev) override { if (port != 0) return; const double now = t + eng->pos / sr; ck.tick(now, ev); if (qi >= nq && now >= restUntil - 0.02) begin(now); }
   void render(int a, int b) override {
@@ -33,7 +34,7 @@ struct Bursts : Module {
   }
 };
 static Reg rBursts(new ModuleDef{"bursts", "BURSTS", Cat::Trig, {{"CLOCK", PType::Trig}}, {{"TRIG", PType::Trig}},
-  {pct("vel", "VELOCITY", 1), pct("chance", "CHANCE", 1), ST("hits", "HITS", 2, 9, 5), pr("clump", "CLUMP", 0, 0.9f, 0.5f), T("len", "LENGTH", 0.4f, 6, 1.8f), T("rest", "REST", 0.2f, 12, 3), ST("range", "RANGE", 1, 8, 4), OCTP("oct", 1, 8, 4)},
+  {pct("vel", "VELOCITY", 1), pct("chance", "CHANCE", 1), ST("hits", "HITS", 2, 9, 5), pr("clump", "CLUMP", 0, 0.9f, 0.5f), T("len", "LENGTH", 0.4f, 6, 1.8f), T("rest", "REST", 0.2f, 12, 3), ST("range", "RANGE", 1, 8, 4), OCTP("oct", 1, 8, 4), pct("mutate", "MUTATE", 1)},
   7, 68, false, [] { return new Bursts(); }});
 
 // ---------------- WALKER: a head that gets pushed along the scale and slides to a stop ----------------

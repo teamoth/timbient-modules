@@ -174,6 +174,9 @@ static const Layout& layoutOf(const ModuleDef* d) {
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
+    {"keys", {"vel", "chance", "oct", "size"}},
+    {"qwerty", {"vel", "chance", "oct", "reset"}},
+    {"bursts", {"vel", "chance", "hits", "clump", "mutate", "len", "rest", "range", "oct"}},
     {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "div", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
     {"stage", {"open", "rec", "|", "source", "clip", "clipb", "mix", "|", "next", "nextdoes", "startat", "|", "pix", "pixb", "fade", "speed", "dir", "ends", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "|", "folder"}},
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
@@ -1532,7 +1535,7 @@ void Ui::pointerDown(float sx, float sy) {
         q.pick = [this, id, i](int j) { if (UiMod* um = byId(id)) { um->m->seq[Module::si(i, 0)].store((float)(j - 1)); changed(); } }; }
       else { q.items.push_back("HOME SCALE"); for (auto& sc : scales()) q.items.push_back(sc.name); const float sv = m->seq[Module::si(i, 0) + 1].load(); q.cur = sv >= 10 ? (int)std::lround(sv) - 9 : 0;
         q.pick = [this, id, i](int j) { if (UiMod* um = byId(id)) { um->m->seq[Module::si(i, 0) + 1].store(j == 0 ? 0.8f : (float)(9 + j)); changed(); } }; }
-      openDropdown(q); return; }
+      q.stay = true; openDropdown(q); return; }
     if (d->type == "euclid") {   // tap a ring to choose that lane; drag it up or down for HITS, sideways for ROTATE
       Module* m = u->m; const int w = g.w - 6, l = std::max(0, std::min(3, vx * 4 / std::max(1, w))); static const char* NM[4] = {"KICK", "SNARE", "HAT", "PERC"};
       m->p[d->paramIndex("lane")].store((float)l); status(std::string("LANE: ") + NM[l] + "  (DRAG UP OR DOWN FOR HITS, SIDEWAYS TO ROTATE)", 2);
@@ -1597,9 +1600,9 @@ void Ui::pointerDown(float sx, float sy) {
       if (typeInfo(d->type, q.key) && typeInfo(d->type, q.key)->from < (int)q.opts.size()) {   // the light types, then the heavy ones under a heading
         const int H = typeInfo(d->type, q.key)->from; l.items.insert(l.items.begin() + H, "HEAVIER (MORE CPU):"); l.title = H; if (l.cur >= H) l.cur++;
         l.pick = [this, u, pj, H](int i) { if (i > H) i--; verbTypeSet(u, pj, u->m->p[pj].load(), (float)i); u->m->p[pj].store((float)i); status(u->m->def->name + "  " + u->m->def->params[pj].label + "  " + u->m->def->params[pj].opts[i] + (i >= H ? "  (HEAVY: USES MORE CPU)" : "  (LIGHT)")); changed(); };
-        openDropdown(l); return; }
+        l.stay = true; openDropdown(l); return; }
       l.pick = [this, u, pj](int i) { verbTypeSet(u, pj, u->m->p[pj].load(), (float)i); u->m->p[pj].store((float)i); const ParamDef& qq = u->m->def->params[pj]; status(u->m->def->name + "  " + qq.label + "  " + qq.opts[i] + (qq.key == "chan" ? (u->m->def->type == "sample" ? "  (FOR THE NEXT SOUND YOU LOAD OR RECORD)" : "  (FOR THE NEXT SOUND YOU LOAD OR CATCH)") : ""), qq.key == "chan" ? 4.f : 2.f); changed(); };
-      openDropdown(l); return; }
+      l.stay = true; openDropdown(l); return; }   // (stays open: try another, tap away when done)
     if (lx >= minusX(*u, pj) - 2 && lx < minusX(*u, pj) + 5) { drag.kind = D_STEP; drag.m = u; drag.k = pj; drag.dir = -1; drag.holdT = 0; drag.holdSum = 0; nudge(u, pj, -1); return; }
     if (lx >= g.w - 8) { drag.kind = D_STEP; drag.m = u; drag.k = pj; drag.dir = 1; drag.holdT = 0; drag.holdSum = 0; nudge(u, pj, 1); return; }
     takeOwnTempo(u, pj, *eng); drag.kind = D_PARAM; drag.m = u; drag.k = pj; drag.n0 = q.toNorm(u->m->p[pj].load()); return;
@@ -1725,7 +1728,7 @@ void Ui::pointerUp(float sx, float sy) {
     const bool b = d.m->m->def->params[d.k].key == "clipb"; Dropdown q; if (b) q.items.push_back("OFF"); for (auto& n : stageClipNames) q.items.push_back(n);
     q.x = (int)msx + 2; q.y = (int)msy + 2; const int id = d.m->m->id, k = d.k;
     q.pick = [this, id, k, b](int i) { UiMod* t = byId(id); if (!t || i < 0) return; const float v = (float)(b ? i : i + 1); t->m->p[k].store(v); changed(); };
-    openDropdown(q); return; }
+    q.stay = true; openDropdown(q); return; }
   if (d.kind == D_PARAM && !d.moved && !d.held && d.m) { tapRow(d.m, d.k); }   // a tap that didn't drag: three or more in rhythm set a speed row
   if (d.kind == D_NLOOP) { changed(); return; }
   if (d.kind == D_BROWSE) { if (!d.moved) browserPick(d.k); return; }

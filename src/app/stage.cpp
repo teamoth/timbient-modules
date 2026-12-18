@@ -265,8 +265,10 @@ void stageDissolve(const uint8_t* a, const uint8_t* b, float at, uint8_t* out, i
 }
 
 // ---------------- RECORD STAGE ----------------
-std::string StageRecorder::findFfmpeg() {
-  auto exists = [](const std::string& p) { SDL_PathInfo pi; return SDL_GetPathInfo(p.c_str(), &pi) && pi.type == SDL_PATHTYPE_FILE; };
+std::string StageRecorder::findFfmpeg(const std::string& chosen) {
+  // (anything there but a folder: winget's ffmpeg.exe is a link, which isn't counted as a plain file)
+  auto exists = [](const std::string& p) { SDL_PathInfo pi; return SDL_GetPathInfo(p.c_str(), &pi) && pi.type != SDL_PATHTYPE_DIRECTORY; };
+  if (!chosen.empty() && exists(chosen)) return chosen;
 #ifdef _WIN32
   const char* exe = "ffmpeg.exe"; const char sep = ';', slash = '\\';
 #else
@@ -274,7 +276,17 @@ std::string StageRecorder::findFfmpeg() {
 #endif
   std::vector<std::string> dirs; if (const char* p = SDL_getenv("PATH")) { std::string s = p; size_t a = 0; while (a <= s.size()) { size_t b = s.find(sep, a); if (b == std::string::npos) b = s.size(); if (b > a) dirs.push_back(s.substr(a, b - a)); a = b + 1; } }
 #ifdef _WIN32
-  if (const char* la = SDL_getenv("LOCALAPPDATA")) dirs.push_back(std::string(la) + "\\Microsoft\\WinGet\\Links");   // (where winget puts it)
+  if (const char* la = SDL_getenv("LOCALAPPDATA")) {
+    dirs.push_back(std::string(la) + "\\Microsoft\\WinGet\\Links");   // (where winget puts it)
+    // winget's own copy: Packages\Gyan.FFmpeg_...\ffmpeg-7.1-full_build\bin (found even if the app started before the PATH changed)
+    struct Walk { std::vector<std::string>* out; std::string base; int depth; };
+    auto walk = [](void* ud, const char* dir, const char* name) -> SDL_EnumerationResult { Walk* w = (Walk*)ud; std::string n = name, low = n; for (auto& c : low) c = (char)std::tolower((unsigned char)c);
+      if (w->depth == 0 && low.find("ffmpeg") == std::string::npos) return SDL_ENUM_CONTINUE;
+      const std::string p = std::string(dir) + n; if (w->depth == 1) { w->out->push_back(p + "\\bin"); return SDL_ENUM_CONTINUE; }
+      Walk w2{w->out, p, 1}; SDL_EnumerateDirectory(p.c_str(), +[](void* u2, const char* d2, const char* n2) -> SDL_EnumerationResult { Walk* x = (Walk*)u2; x->out->push_back(std::string(d2) + n2 + "\\bin"); return SDL_ENUM_CONTINUE; }, &w2); return SDL_ENUM_CONTINUE; };
+    Walk w{&dirs, "", 0}; SDL_EnumerateDirectory((std::string(la) + "\\Microsoft\\WinGet\\Packages").c_str(), walk, &w); }
+  for (const char* d : {"C:\\ffmpeg\\bin", "C:\\Program Files\\ffmpeg\\bin", "C:\\ProgramData\\chocolatey\\bin"}) dirs.push_back(d);
+  if (const char* up = SDL_getenv("USERPROFILE")) dirs.push_back(std::string(up) + "\\scoop\\shims");
 #else
   for (const char* d : {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/opt/local/bin"}) dirs.push_back(d);   // (an app opened from the Finder doesn't see Homebrew's PATH)
 #endif

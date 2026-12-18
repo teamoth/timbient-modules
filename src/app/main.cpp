@@ -153,6 +153,7 @@ static void onFolderDialog(void* ud, const char* const* files, int) { if (files 
 static const SDL_DialogFileFilter AUDIO_FILTER[] = {{"Sound files", "wav;wave;aif;aiff;flac;mp3"}};
 static const SDL_DialogFileFilter WAV_FILTER[] = {{"WAV sound file", "wav"}};
 static const SDL_DialogFileFilter GROUP_FILTER[] = {{"Timbient group", "tmgroup"}};
+static void onFfmpegDialog(void*, const char* const* files, int) { if (files && files[0]) { std::lock_guard<std::mutex> l(dlgMx); DialogResult r{true, files[0]}; r.target = -4; dlgResults.push_back(r); } }   // RECORD STAGE: where FFmpeg is
 static void onGroupDialog(void*, const char* const* files, int) { if (files && files[0]) { std::lock_guard<std::mutex> l(dlgMx); DialogResult r{true, files[0]}; r.target = -3; dlgResults.push_back(r); } }   // ADD > GROUPS > OPEN A GROUP FILE
 // EXPORT WAV: where it goes (ud: the sound's file, and whether that was made just for this; a heap pair, freed here)
 static void onExportDialog(void* ud, const char* const* files, int) { auto* from = (std::pair<std::string, bool>*)ud; DialogResult r{false, files && files[0] ? files[0] : ""}; r.exporting = true; r.recFrom = from->first; r.temp = from->second; delete from;
@@ -402,7 +403,7 @@ int main(int argc, char** argv) {
       for (size_t k2 = 0; k2 < devs.size(); k2++) { q.items.push_back(devs[k2].first); if (devs[k2].first == cur) q.cur = (int)k2 + 1; }
       q.pick = [&, devs](int j) { if (j > (int)devs.size()) return; const std::string nm = j == 0 ? std::string() : devs[j - 1].first; settings.set("inputDevice", Json::string(nm)); saveSettings();
         if (!capture.start(*curEng, nm, BUFFERS[sound.bufIdx])) ui.status("COULD NOT OPEN THAT INPUT", 5); else ui.status("INPUT: " + capture.name + " (FOR EVERY AUDIO IN)", 3); };
-      ui.openDropdown(q); return true; }
+      q.stay = true; ui.openDropdown(q); return true; }
     if ((ty == "sample" || ty == "looper" || ty == "stretch" || ty == "breaks") && k == "export") {   // EXPORT WAV: the sound (for SAMPLE, the place on show) to a file
       const UiMod::Snd& sd = u->snd[ty == "sample" ? std::max(0, std::min(UiMod::SLOTS - 1, u->shown)) : 0];
       if (sd.id.empty()) { ui.status("THERE'S NO SOUND TO EXPORT YET", 3); return true; }
@@ -423,12 +424,20 @@ int main(int argc, char** argv) {
       const int id = u->m->id; (void)df;
       d.pick = [&, names, id](int i) { UiMod* t = ui.byId(id); if (!t) return; t->dev = names[i]; t->m->devSlot.store(midi.openOutput(names[i])); dirty = true; saveT = 0.5f;
         std::string up = names[i]; for (auto& ch : up) ch = (char)std::toupper((unsigned char)ch); ui.status("MIDI OUT TO " + up); };
-      ui.openDropdown(d); return true; }
+      d.stay = true; ui.openDropdown(d); return true; }
     if (ty == "out" && k == "again") { SDL_OpenURL(fileUrl(recDir).c_str()); ui.status("OPENING YOUR RECORDINGS"); return true; }
     if (ty == "stage" && k == "open") { stageWant = !stageWant; ui.status(stageWant ? "STAGE WINDOW OPEN: DRAG IT ONTO THE PROJECTOR'S SCREEN, DOUBLE-CLICK IT FOR FULL SCREEN" : "STAGE WINDOW CLOSED", 5); return true; }
     if (ty == "stage" && k == "rec") {   // RECORD STAGE: starts with the next stage window frame (opening the window if need be)
       if (stageRec.on() || recWant) { recWant = false; return true; }
-      ffmpegAt = StageRecorder::findFfmpeg(); if (ffmpegAt.empty()) { ui.status("RECORDING NEEDS FFMPEG, AND THE APP CAN'T FIND IT: INSTALL IT AS FOR CONVERTING CLIPS", 8); return true; }
+      ffmpegAt = StageRecorder::findFfmpeg(settings.str("ffmpeg"));
+      if (ffmpegAt.empty()) {   // not found: point to it (remembered), then tap RECORD STAGE again
+        ui.status("FFMPEG NOT FOUND: SHOW THE APP WHERE IT IS", 8);
+#ifdef _WIN32
+        static const SDL_DialogFileFilter FF[] = {{"FFmpeg", "exe"}}; SDL_ShowOpenFileDialog(onFfmpegDialog, nullptr, win, FF, 1, nullptr, false);
+#else
+        SDL_ShowOpenFileDialog(onFfmpegDialog, nullptr, win, nullptr, 0, nullptr, false);
+#endif
+        return true; }
       ui.status("STARTING TO RECORD THE STAGE WINDOW...", 3);
       recWant = true; stageWant = true; return true; }
     if (ty == "stage" && k == "folder") { SDL_CreateDirectory(videoDir.c_str()); SDL_OpenURL(fileUrl(videoDir).c_str()); ui.status("OPENING THE VIDEO FOLDER: CLIPS GO IN HERE AS .MPG FILES", 4); return true; }
@@ -762,7 +771,8 @@ int main(int argc, char** argv) {
       else if (i == 13) {   // DROPOUT LOG: the last few, newest first, with which kind and when (tap one: nothing; CLEAR empties it)
         q.title = 0; q.items = {dropLog.empty() ? "NO DROPOUTS SINCE THE APP STARTED" : "DROPOUTS, NEWEST FIRST"}; for (auto it = dropLog.rbegin(); it != dropLog.rend(); ++it) q.items.push_back(*it);
         if (!dropLog.empty()) q.items.push_back("CLEAR THE LOG"); const int nl = (int)dropLog.size();
-        q.pick = [&, nl](int j) { if (j == nl + 1) { dropLog.clear(); ui.dropouts = 0; ui.status("DROPOUT LOG CLEARED", 1.5f); } }; }
+        q.pick = [&, nl](int j) { if (j == nl + 1) { dropLog.clear(); ui.dropouts = 0; ui.status("DROPOUT LOG CLEARED", 1.5f);
+          if (const Dropdown* l = ui.openList()) { Dropdown e2 = *l; e2.items = {"NO DROPOUTS SINCE THE APP STARTED"}; e2.cur = -1; e2.pick = [](int) {}; ui.openDropdown(e2); } } }; }
       else if (i == 12) {   // SEND FEEDBACK: the form on the website, with this copy's version and set-up filled in (nothing personal)
         auto enc = [](const std::string& v) { std::string o; char b[4]; for (unsigned char ch : v) { if (std::isalnum(ch) || ch == '.' || ch == '-' || ch == '_') o += (char)ch; else { std::snprintf(b, sizeof b, "%%%02X", ch); o += b; } } return o; };
         int midiIns = 0; for (auto& md : ui.midiDevs) if (md.input && md.open) midiIns++;
@@ -1042,6 +1052,7 @@ int main(int argc, char** argv) {
           std::string shown = to.substr(sl == std::string::npos ? 0 : sl + 1); for (auto& ch : shown) ch = (char)std::toupper((unsigned char)ch);
           ui.status(ok ? "EXPORTED " + shown : std::string("COULD NOT EXPORT THERE"), 5); continue; }
         if (r.target == -3) { addGroupFile(r.path); continue; }   // a group file
+        if (r.target == -4) { if (!StageRecorder::findFfmpeg(r.path).empty()) { settings.set("ffmpeg", Json::string(r.path)); saveSettings(); ui.status("FFMPEG FOUND: TAP RECORD STAGE AGAIN", 5); } else ui.status("THAT ISN'T A FILE THE APP CAN USE", 4); continue; }
         if (r.folder && r.target == -1) {   // the old in-app sessions, each as its own .tmbnt in this folder
           int n = 0; for (auto& ss : store.list) { std::string nm; for (char ch : ss.name) nm += (std::isalnum((unsigned char)ch) || ch == ' ' || ch == '-' || ch == '_') ? ch : '_';
             if (nm.empty()) nm = "SESSION"; std::string path = r.path + "/" + nm + ".tmbnt"; for (int k = 2; !readFile(path).empty(); k++) path = r.path + "/" + nm + " " + std::to_string(k) + ".tmbnt";

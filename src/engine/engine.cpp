@@ -98,7 +98,7 @@ void Module::emit(int port, Event ev) {
   // VELOCITY 0: a sequencer's note at no velocity isn't sent at all (so it's silent whatever the voice's VEL SENS); clock pulses still go
   if (def->cat == Cat::Trig && ev.sw < 0 && ev.vel <= 0.001f && def->outs[port].name != "PULSE" && def->outs[port].name != "BAR") return;
   // CHANCE: each note a sequencer plays has this chance of sounding (clock pulses always pass)
-  if (def->cat == Cat::Trig && def->outs[port].name == "TRIG" && def->type != "tools" && def->type != "tracker") { const int ci = def->paramIndex("chance"); if (ci >= 0 && rng.uni() >= e[ci]) return; }
+  if (def->cat == Cat::Trig && (def->outs[port].name == "TRIG" || def->type == "keys" || def->type == "qwerty") && def->type != "tools" && def->type != "tracker") { const int ci = def->paramIndex("chance"); if (ci >= 0 && rng.uni() >= e[ci]) return; }
   // SOFT CHANGE: for a bar after a KEY JOURNEY moves, a keyed sequencer's notes keep to those the old and new keys share
   if (def->keyIdx >= 0 && ev.sw < 0 && def->outs[port].name != "PULSE" && def->outs[port].name != "BAR") {
     const int sm = keyIn.load(std::memory_order_relaxed) >= 0 ? softIn : (e[def->keyIdx] < 1 ? eng->key.soft : 0);

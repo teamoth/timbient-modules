@@ -797,6 +797,16 @@ int main(int argc, char** argv) {
     for (auto& up : ui.mods) { if (up->m->def->type == "out") { outs++; lv = up->m->p[up->m->def->paramIndex("level")].load(); } else others++; }
     const bool ok = outs == 1 && others == 0 && std::fabs(lv - 0.7f) < 1e-4f && ui.cables.empty() && e.get("bpm");
     if (!ok) fails++; std::printf("BLEND TO EMPTY: %d OUTPUT (level %.2f), %d others%s\n", outs, lv, others, ok ? "" : "  WRONG"); }
+  // BURSTS' MUTATE: none, the same figure every burst; full, a new one each time (as it always was)
+  { int changes[2] = {0, 0}; for (int k = 0; k < 2; k++) { ui.clearPatch(); UiMod* b = ui.add("bursts", 0, 20); ui.set(b, "len", 0.4f); ui.set(b, "rest", 0.2f); ui.set(b, "mutate", (float)k);
+      float last[9] = {}; bool first = true; for (int i = 0; i < 40; i++) { run(eng, 0.5f); bool diff = false; for (int j = 0; j < 9; j++) { const float v = b->m->disp[1 + j].load(); if (std::fabs(v - last[j]) > 1e-6f) diff = true; last[j] = v; }
+        if (diff && !first && i > 3) changes[k]++; first = false; } }   // (from the 2nd second: the first burst is at 1 s)
+    const bool ok = changes[0] == 0 && changes[1] > 10; if (!ok) fails++; std::printf("BURSTS: MUTATE none, %d new shapes in 20 s; full, %d%s\n", changes[0], changes[1], ok ? "" : "  WRONG"); }
+  // CHANCE on NOTE GRID and QWERTY MIDI: what you play has that chance of sounding
+  { int got[4] = {0, 0, 0, 0}; for (int k = 0; k < 4; k++) { ui.clearPatch(); UiMod* g = ui.add(k % 2 ? "qwerty" : "keys", 0, 20); ui.set(g, "chance", k < 2 ? 0.f : 1.f); run(eng, 0.05f);
+      const int f0 = g->m->fires[0].load(); Event ev; ev.note = 60; ev.vel = 1; for (int i = 0; i < 20; i++) g->m->trig(-1, ev); got[k] = g->m->fires[0].load() - f0; }
+    const bool ok = got[0] == 0 && got[1] == 0 && got[2] == 20 && got[3] == 20; if (!ok) fails++;
+    std::printf("CHANCE: NOTE GRID and QWERTY MIDI at none play %d and %d of 20; at full, %d and %d%s\n", got[0], got[1], got[2], got[3], ok ? "" : "  WRONG"); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }

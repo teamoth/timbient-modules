@@ -66,7 +66,7 @@ void stageDissolve(const uint8_t* a, const uint8_t* b, float at, uint8_t* out, i
 namespace tb {
 // RECORD STAGE: the stage window's frames, piped to FFmpeg (the converter the clips need too), made into an .mp4 at 30 a second
 struct StageRecorder {
-  static std::string findFfmpeg();   // where FFmpeg is (empty: not found)
+  static std::string findFfmpeg(const std::string& chosen = "");   // where FFmpeg is (empty: not found). chosen: one you pointed to, tried first
   bool start(const std::string& ffmpeg, const std::string& path, int w, int h);
   void frame(const uint8_t* rgb24, int pitch, int sw, int sh, float dt);   // the newest picture (any size: fitted), dt since the last
   bool stop();   // true: a video came of it (its .log, of what FFmpeg said, is removed); false: none (the .log says why)
