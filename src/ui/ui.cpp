@@ -1651,9 +1651,9 @@ void Ui::pointerMove(float sx, float sy) {
   else if (drag.kind == D_NOTESIZE && drag.m) { if (drag.m == pad.get()) padDirty = true; drag.m->noteW = std::max(50, std::min(480, drag.vx0 + (int)std::lround(sx - drag.sx))); drag.m->noteH = std::max(16, std::min(480, drag.vy0 + (int)std::lround(sy - drag.sy))); }
   else if (drag.kind == D_BLEND) { if (onBlendSet && blendBarX1 > blendBarX0) onBlendSet(clampf((sx - blendBarX0) / (float)(blendBarX1 - blendBarX0), 0, 1)); }
   else if (drag.kind == D_MOVE && !drag.group.empty()) {   // the selection, together (no dropping into cables)
-    const int nx = wx - drag.ox, ny = std::max(viewY + TOP + 1, wy - drag.oy); int dx = 0, dy = 0; for (auto& a : drag.group) if (a.id == drag.m->m->id) { dx = nx - a.x; dy = ny - a.y; }
+    const int nx = wx - drag.ox, ny = std::max(viewY + pTop() + 1, wy - drag.oy); int dx = 0, dy = 0; for (auto& a : drag.group) if (a.id == drag.m->m->id) { dx = nx - a.x; dy = ny - a.y; }
     for (auto& a : drag.group) if (UiMod* p = byId(a.id)) { p->x = a.x + dx; p->y = a.y + dy; } drag.splice = -1; }
-  else if (drag.kind == D_MOVE) { drag.m->x = wx - drag.ox; drag.m->y = std::max(viewY + TOP + 1, wy - drag.oy);
+  else if (drag.kind == D_MOVE) { drag.m->x = wx - drag.ox; drag.m->y = std::max(viewY + pTop() + 1, wy - drag.oy);
     // an unpatched effect dragged over an audio cable can be dropped into it
     int ii, oi; bool free = soundThrough(drag.m->m->def, ii, oi);
     for (auto& cb : cables) if (cb.from == drag.m->m->id || cb.to == drag.m->m->id) free = false;

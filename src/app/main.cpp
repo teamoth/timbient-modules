@@ -611,7 +611,7 @@ int main(int argc, char** argv) {
       if (i == 3) { pickSession(true); return; }
       if (i == 4) {   // BLEND TO EMPTY: fade out to nothing but the OUTPUT (and its own undo, as any blend)
         if (blendBusy(true)) return; if (bl.th.joinable()) bl.th.join(); bl.dropSounds(); bl.data = emptyLike(serializePatch(ui)); bl.path.clear(); bl.err.clear(); bl.state.store(2); return; }
-      i--;
+      if (i > 4) i--;   // (the rows after BLEND TO EMPTY, as they were before it came)
       if (i == 4) { Dropdown q; q.x = x0; q.y = ui.topH + 1 + 5 * 8; q.title = 0; q.items = {"BLEND LENGTH"}; for (int k = 0; k < 6; k++) q.items.push_back(blendLabel(k)); q.cur = blendIdx + 1;
         q.pick = [&](int j) { if (j < 1) return; blendIdx = j - 1; settings.set("blendLength", Json::number(blendIdx)); saveSettings(); ui.status(blendIdx == MANUAL ? std::string("BLENDS MOVE ONLY BY HAND") : "BLENDS TAKE " + blendLabel(blendIdx), 2); }; ui.openDropdown(q); return; }
       if (i >= 5) i -= 2;
