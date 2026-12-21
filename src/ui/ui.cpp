@@ -96,7 +96,7 @@ bool Ui::connect(UiMod* a, int fp, UiMod* b, int tp) {
   if (tp == SWITCH_PORT && (a->m->def->outs[fp].type != PType::Trig || !hasSwitch(*b))) return false;
   if (tp == KEY_PORT && (a->m->def->outs[fp].name != "KEY" || !hasKey(*b))) { status("THE KEY SOCKET TAKES A KEY JOURNEY'S KEY", 3); return false; }
   for (auto& c : cables) if (c.from == a->m->id && c.fromPort == fp && c.to == b->m->id && c.toPort == tp) return false;
-  Cable c; c.from = a->m->id; c.fromPort = fp; c.to = b->m->id; c.toPort = tp; c.type = a->m->def->outs[fp].type; if (c.type == PType::Audio) c.g = 0;   // audio fades in
+  Cable c; c.from = a->m->id; c.fromPort = fp; c.to = b->m->id; c.toPort = tp; c.type = a->m->def->outs[fp].type; if (c.type == PType::Audio && !fullAtOnce) c.g = 0;   // audio fades in
   eng->connect(c);
   cables.push_back({c.from, fp, c.to, tp, -1, c.type}); return true;
 }
@@ -1712,7 +1712,7 @@ void Ui::insertInto(const UiCable& c0, int mid) { UiMod *a = byId(c0.from), *b =
       // its IN (or, with none, its first sound input: CROSSFADER's A, MIXER's 1) and its OUT (or its first sound output)
       const ModuleDef* md = m->m->def; int ii, oi;
       if (!soundThrough(md, ii, oi)) { status(md->name + " HAS NO SOUND IN AND OUT TO INSERT", 3); return; }
-      unplug(c0); connect(a, c0.fromPort, m, ii); connect(m, oi, b, c0.toPort);
+      unplug(c0); fullAtOnce = true; connect(a, c0.fromPort, m, ii); fullAtOnce = false; connect(m, oi, b, c0.toPort);   // (only its way out fades in, as the old cable fades out: no dip between)
       const int mi = md->paramIndex("mix"); if (mi >= 0) m->m->p[mi].store(0);   // fully dry, as the web version does, so nothing jumps out
       if (md->type == "mixer" && md->ins[ii].name == "1") m->m->p[md->paramIndex("l1")].store(1);   // MIXER: channel 1 at full, so the sound goes through as loud as it was
       if (md->type == "xfade") { m->m->p[md->paramIndex("fade")].store(0); m->m->p[md->paramIndex("move")].store(0); }   // CROSSFADER: all A and still, so nothing changes until B is plugged in

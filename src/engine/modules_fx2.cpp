@@ -159,8 +159,8 @@ static Reg rPhaser(new ModuleDef{"phaser", "MOVEMENT", Cat::Proc, {{"IN", PType:
 struct Tape : Module {
   enum { WOW, FLUTTER, SAT, TONE, HISS, MIX, TYPE, AGE };
   enum { CLASSIC, CASSETTE, REEL, DICTA };
-  DelayLine dry[2], wet[2]; Biquad lp, hp, bump, band, band2; Smooth base, toneS, satS, dropG; float p1 = 0, p2 = 0, p3 = 0, ph = 0, drT = 0, satK = -1, satN = 1, dropT = 1, dropLp[2] = {}, mag[2] = {}, xPrev[2] = {}, scrape = 0; int cnt = 0, cur = -1; DryWet dw;
-  void prepare() override { for (int c = 0; c < 2; c++) { dry[c].init(0.1f, sr); wet[c].init(0.1f, sr); } base.setTime(0.4f, sr); base.snap(0.012f); hp.set(Biquad::HP, 2500, 0.707f, sr); dw.init(sr, 1 - e[MIX], e[MIX]);
+  DelayLine dry[2], wet[2]; Biquad lp, hp, bump, band, band2; Smooth base, toneS, satS, dropG, dryD; bool quietIn = true; float p1 = 0, p2 = 0, p3 = 0, ph = 0, drT = 0, satK = -1, satN = 1, dropT = 1, dropLp[2] = {}, mag[2] = {}, xPrev[2] = {}, scrape = 0; int cnt = 0, cur = -1; DryWet dw;
+  void prepare() override { for (int c = 0; c < 2; c++) { dry[c].init(0.1f, sr); wet[c].init(0.1f, sr); } dryD.setTime(2.5f, sr); dryD.snap(0.012f);   /* (slowly: at most a tenth of a semitone of bend) */ base.setTime(0.4f, sr); base.snap(0.012f); hp.set(Biquad::HP, 2500, 0.707f, sr); dw.init(sr, 1 - e[MIX], e[MIX]);
     toneS.setTime(0.015f, sr); toneS.snap(e[TONE]); satS.setTime(0.015f, sr); satS.snap(e[SAT]); lp.set(Biquad::LP, e[TONE], 0.75f, sr); dropG.setTime(0.02f, sr); dropG.snap(1); cur = -1; }
   void setType(int ty) { cur = ty; bump.reset(); band.reset(); band2.reset();
     if (ty == CASSETTE) { bump.set(Biquad::PEAK, 90, 1.f, sr, 3); band.set(Biquad::HP, 30, 0.707f, sr); }
@@ -172,6 +172,11 @@ struct Tape : Module {
     const float wowK = ty == CASSETTE ? 1.3f : ty == DICTA ? 2.f : ty == REEL ? 0.4f : 1, flK = ty == CASSETTE ? 1.6f : ty == DICTA ? 3.f : ty == REEL ? 0.3f : 1, flHz = ty == CASSETTE ? 9.f : ty == DICTA ? 12.f : ty == REEL ? 5.f : 6.3f,
       wowHz = ty == CASSETTE ? 0.8f : ty == DICTA ? 1.4f : 0.55f, hissK = ty == CASSETTE ? 1.8f : ty == DICTA ? 2.5f : ty == REEL ? 0.4f : 1, topHz = ty == CASSETTE ? 12000.f : ty == DICTA ? 3400.f : 20000.f, satX = ty == DICTA ? 1.5f : 1;
     dw.target(1 - e[MIX], e[MIX]); toneS.t = std::min(e[TONE], topHz); satS.t = e[SAT] * satX;
+    // the dry sound waits as long as the tape's (so the two line up) only while some tape is heard: fully dry, it passes straight through,
+    // as if it weren't there (put into a cable, nothing shifts). A change glides, a slight bend, not a jump
+    dryD.t = Module::base(MIX) > 0.001f ? 0.012f : 0.f;   // (by the setting itself: its smoothed value only nears 0)
+    { float pk = 0; for (int c = 0; c < 2; c++) for (int i = a; i < b; i++) pk = std::max(pk, std::fabs(in[0][c][i]));
+      if (pk >= 1e-7f && quietIn) { dryD.snap(dryD.t); dw.d.snap(dw.d.t); dw.w.snap(dw.w.t); } quietIn = pk < 1e-7f; }   // the first sound after none (just made, or put into a cable): set at once, nothing glides
     const float hiss = e[HISS] * e[HISS] * 0.03f * hissK, dt = 1.f / sr, age = ty == CLASSIC ? 0.f : e[AGE];
     drT -= (b - a) * dt; if (drT <= 0) { drT = rng.range(0.4f, 1.5f); base.t = 0.012f + rng.bi() * e[WOW] * wowK * 0.0015f; }   // a slow random drift on top of the wow
     if (age > 0) { dropT -= (b - a) * dt; if (dropT <= 0) { const bool on = dropG.t > 0.99f; dropG.t = on ? 1 - age * rng.range(0.3f, 0.8f) : 1; dropT = on ? rng.range(0.02f, 0.12f) : rng.range(0.3f, 4.f) / (0.2f + age * 2); } }   // AGE: a dip now and then
@@ -180,7 +185,7 @@ struct Tape : Module {
       p1 += wowHz * dt; if (p1 >= 1) p1 -= 1; p2 += flHz * dt; if (p2 >= 1) p2 -= 1;
       if (ty == CASSETTE || ty == DICTA) scrape += 0.05f * (rng.bi() - scrape);   // scrape flutter: fast and irregular
       const float dl = (base.tick() + std::sin(TAU * p1) * e[WOW] * wowK * 0.0035f + (std::sin(TAU * p2) + scrape * 2) * e[FLUTTER] * flK * 0.00035f) * sr;
-      const float h = hp.run(rng.bi(), 0) * hiss, d = dw.d.tick(), w = dw.w.tick(), dg = dropG.tick();
+      const float h = hp.run(rng.bi(), 0) * hiss, d = dw.d.tick(), w = dw.w.tick(), dg = dropG.tick(); const float ddl = dryD.tick();
       const float tn = toneS.tick(), k = 1 + satS.tick() * 7, sN = 1.f / std::pow(k, 0.7f); if ((cnt++ & 3) == 0) lp.set(Biquad::LP, tn, 0.75f, sr);   // TONE and SATURATE glide (they jumped once a block)
       for (int c = 0; c < 2; c++) { const float x = in[0][c][i]; dry[c].write(x); float sx;
         if (ty == REEL) { float o = 0;   // twice the rate: the tape's memory (it follows rising and falling a little differently)
@@ -192,7 +197,8 @@ struct Tape : Module {
         wet[c].write(sx);
         float y = lp.run(wet[c].read(std::max(1.f, dl)), c);
         if (age > 0) { dropLp[c] += (0.15f + 0.85f * dg * dg) * (y - dropLp[c]); y = dropLp[c] * dg; }   // a dip is quieter and duller
-        out[0][c][i] = dry[c].read(0.012f * sr) * d + (y + h) * w; }
+        const float dd = ddl * sr, dx = dd >= 1 ? dry[c].read(dd) : x + (dry[c].read(1) - x) * dd;
+        out[0][c][i] = dx * d + (y + h) * w; }
     }
     ph += (b - a) * dt * 0.55f * (1 + std::cos(TAU * p1) * e[WOW] * 0.6f); ph -= std::floor(ph); disp[0].store(ph);   // the reels: wow makes them surge and lag
     disp[1].store(e[SAT]); disp[2].store(std::sin(TAU * p2) * e[FLUTTER]);

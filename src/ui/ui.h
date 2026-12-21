@@ -121,6 +121,7 @@ public:
    // put a module into a cable (as dropping it on one does, once you say yes)
   void removeGently(UiMod* u);   // the × button: bridges an effect's chain, lets its sound ring out
   bool connect(UiMod* a, int outPort, UiMod* b, int inPort);
+  bool fullAtOnce = false;   // the next audio cable starts at full (not faded in): inserting, so the two cables of the new route don't dip together
   bool connect(UiMod* a, const std::string& outPort, UiMod* b, const std::string& inPort);
   bool modulate(UiMod* src, UiMod* dst, int paramIndex, int port = -1);   // port: which of src's outputs (none: its MOD, or CC)
   void unplug(const UiCable& c);

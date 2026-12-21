@@ -811,6 +811,16 @@ int main(int argc, char** argv) {
   { ui.clearPatch(); ui.viewX = ui.viewY = 0; UiMod* m = ui.add("master", 20, 30); const int k = m->m->def->paramIndex("tilt"); ui.set(m, "tilt", 0.59f); ui.nudge(m, k, 1);
     Canvas c2; c2.fine = true; c2.resize(400, 300); c2.beginFrame(); ui.draw(c2, 0.016f); bool whole = false; for (auto& r : c2.runs) if (r.s.rfind("BRIGHTER 6", 0) == 0 && r.s.back() == '%') whole = true; if (!whole) for (auto& r : c2.runs) if (r.y > 30) std::printf("  run %s\n", r.s.c_str());
     if (!whole) fails++; std::printf("MASTER: BRIGHTER 60%% shown whole while it's moved%s\n", whole ? "" : "  WRONG"); }
+  // an effect put into a cable, fully dry, changes nothing: no dip as the cables cross over, no delay (TAPE held its dry sound back 12 ms)
+  { std::string bad; for (const char* ty : {"amp", "tape", "comp", "ducker"}) { std::vector<float> L[2], R[2];
+      for (int k = 0; k < 2; k++) { Engine e2; e2.setSampleRate(RATE); Ui u2(e2); UiMod* o = u2.add("out", 300, 20); UiMod* ck = u2.add("clock", 0, 20); u2.set(ck, "sync", 0); u2.set(ck, "bpm", 120);
+        UiMod* v = u2.add("analog", 50, 20); u2.connect(ck, "PULSE", v, "TRIG"); u2.connect(v, "OUT", o, "IN"); UiMod* fx = u2.add(ty, 150, 20);
+        std::vector<float> l(256), r(256); for (int b = 0; b < 200; b++) e2.render(l.data(), r.data(), 256);
+        if (k) { UiCable c0{}; for (auto& cb : u2.cables) if (cb.from == v->m->id && cb.to == o->m->id) c0 = cb; u2.insertInto(c0, fx->m->id); }
+        for (int b = 0; b < 400; b++) { e2.render(l.data(), r.data(), 256); L[k].insert(L[k].end(), l.begin(), l.end()); R[k].insert(R[k].end(), r.begin(), r.end()); } e2.collectGarbage(); }
+      double s0 = 0, df = 0; for (size_t i = 0; i < L[0].size(); i++) { s0 += L[0][i] * L[0][i] + R[0][i] * R[0][i]; df += (L[0][i] - L[1][i]) * (L[0][i] - L[1][i]) + (R[0][i] - R[1][i]) * (R[0][i] - R[1][i]); }
+      const double below = -10 * std::log10(df / (s0 + 1e-20) + 1e-30); if (below < 60) bad += std::string(" ") + ty + " (" + std::to_string((int)below) + " dB below)"; }
+    if (!bad.empty()) fails++; std::printf("inserted fully dry, nothing changes:%s\n", bad.empty() ? " DRIVE, TAPE, COMPRESSOR, DUCKER" : (bad + "  WRONG").c_str()); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }
