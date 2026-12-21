@@ -781,8 +781,14 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
     bool idle = (q.only == "free" && clocked) || (q.only == "clock" && !clocked) || (q.only == "own" && clocked);
     if (q.only == "side") { bool sp = false; for (auto& cb : cables) if (cb.to == u.m->id && cb.toPort == 2) sp = true; if (!sp) idle = true; }   // DUCKER: THRESHOLD is for SIDE
     std::string lab = d->type == "mi" ? statusLabel(u, q) : q.label;   // MI VOICES: the chosen model's own names for its three controls
-    if ((active || (u.valK == (int)j && u.valT > 0)) && q.opts.empty() && !q.stepper) lab = fmtParam(q, v, root);   // while it's dragged (or just after - or +): its value where its name was
-    c.text(lab.substr(0, 11), x + 3 + (jacksIn && modulatable(q) ? 7 : 0), ry + 1, active ? 4 : idle ? 21 : 18);
+    const bool showVal = (active || (u.valK == (int)j && u.valT > 0)) && q.opts.empty() && !q.stepper;
+    if (showVal) lab = fmtParam(q, v, root);   // while it's dragged (or just after - or +): its value where its name was
+    const int lx0 = x + 3 + (jacksIn && modulatable(q) ? 7 : 0);
+    if (showVal && lx0 + Canvas::tw(lab) > x + minusX(u, (int)j) - 2) {   // a value too long for the name's place (BRIGHTER 60%): across the row, for as long as it shows, the bar hidden
+      bool modded = false; for (auto& cb : cables) if (cb.type == PType::Mod && cb.to == u.m->id && cb.toParam == (int)j) modded = true;
+      if (modulatable(q)) drawJack(c, sockX(u) - viewX, ry + 3, PType::Mod, modded, false);
+      c.text(lab.substr(0, (size_t)std::max(4, (x + w - 9 - lx0) / 4)), lx0, ry + 1, active ? 4 : 18); c.text("+", x + w - 6, ry + 1, 9); continue; }
+    c.text(lab.substr(0, 11), lx0, ry + 1, active ? 4 : idle ? 21 : 18);
     bool modded = false; for (auto& cb : cables) if (cb.type == PType::Mod && cb.to == u.m->id && cb.toParam == (int)j) modded = true;
     if (modulatable(q)) drawJack(c, sockX(u) - viewX, ry + 3, PType::Mod, modded, false);   // its mod socket: filled when something moves it
     const int kIn = u.m->keyIn.load(), sIn = u.m->scaleIn.load(); const bool fromJ = kIn >= 0 && ((int)j == d->keyIdx || (int)j == d->scaleIdx);   // a KEY JOURNEY patched in: its key, in green

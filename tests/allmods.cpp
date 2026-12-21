@@ -807,6 +807,10 @@ int main(int argc, char** argv) {
       const int f0 = g->m->fires[0].load(); Event ev; ev.note = 60; ev.vel = 1; for (int i = 0; i < 20; i++) g->m->trig(-1, ev); got[k] = g->m->fires[0].load() - f0; }
     const bool ok = got[0] == 0 && got[1] == 0 && got[2] == 20 && got[3] == 20; if (!ok) fails++;
     std::printf("CHANCE: NOTE GRID and QWERTY MIDI at none play %d and %d of 20; at full, %d and %d%s\n", got[0], got[1], got[2], got[3], ok ? "" : "  WRONG"); }
+  // a value too long for its name's place (MASTER's BRIGHTER 60%) shows whole, across the row, while it's moved
+  { ui.clearPatch(); ui.viewX = ui.viewY = 0; UiMod* m = ui.add("master", 20, 30); const int k = m->m->def->paramIndex("tilt"); ui.set(m, "tilt", 0.59f); ui.nudge(m, k, 1);
+    Canvas c2; c2.fine = true; c2.resize(400, 300); c2.beginFrame(); ui.draw(c2, 0.016f); bool whole = false; for (auto& r : c2.runs) if (r.s.rfind("BRIGHTER 6", 0) == 0 && r.s.back() == '%') whole = true; if (!whole) for (auto& r : c2.runs) if (r.y > 30) std::printf("  run %s\n", r.s.c_str());
+    if (!whole) fails++; std::printf("MASTER: BRIGHTER 60%% shown whole while it's moved%s\n", whole ? "" : "  WRONG"); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }
