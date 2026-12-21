@@ -290,16 +290,16 @@ int main(int argc, char** argv) {
       std::string err; AudioBuf* b = decodeAudio(audioDir + sd.id + ".wav", 600, err, true); if (b) giveSound(u, b, false, k); else sd.missing = true; }
     ui.lastTouched = nid; ui.status("DUPLICATED " + src->m->def->name, 2); dirty = true; saveT = 0.5f; histDirty = true; histT = 0.1f;
   };
-  // ---- the app's own folder, in Documents: Documents / Timbient Modules, with recordings (RECORD on the Output, EXPORT WAV) and groups in it.
+  // ---- the app's own folder, in Documents: Documents / Timbient Modules, with Recordings (RECORD on the Output, EXPORT WAV) and Groups in it.
   // (Before 0.60.6 they were in Music / Timbient Modules: groups found there are moved over; recordings stay where they were made) ----
   const std::string docsDir = [&] { const char* dc = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS); return std::string(dc ? dc : store.dir.c_str()); }();
-  const std::string homeDir = docsDir + "Timbient Modules/", recDir = homeDir + "recordings/";
+  const std::string homeDir = docsDir + "Timbient Modules/", recDir = homeDir + "Recordings/";
   SDL_CreateDirectory(homeDir.c_str()); SDL_CreateDirectory(recDir.c_str());
   { const char* mu = SDL_GetUserFolder(SDL_FOLDER_MUSIC); const std::string oldHome = mu ? std::string(mu) + "Timbient Modules/" : std::string(), musicDir = mu ? mu : "";
     if (!oldHome.empty()) {
       std::vector<std::string> olds; const std::string og = oldHome + "groups/";
       SDL_EnumerateDirectory(og.c_str(), [](void* ud, const char*, const char* name) -> SDL_EnumerationResult { const std::string n = name; if (n.size() > 8 && n.substr(n.size() - 8) == ".tmgroup") ((std::vector<std::string>*)ud)->push_back(n); return SDL_ENUM_CONTINUE; }, &olds);
-      if (!olds.empty()) { const std::string ng = homeDir + "groups/"; SDL_CreateDirectory(ng.c_str());
+      if (!olds.empty()) { const std::string ng = homeDir + "Groups/"; SDL_CreateDirectory(ng.c_str());
         for (auto& n : olds) { SDL_PathInfo pi; if (SDL_GetPathInfo((ng + n).c_str(), &pi)) continue; if (!SDL_RenamePath((og + n).c_str(), (ng + n).c_str()) && SDL_CopyFile((og + n).c_str(), (ng + n).c_str())) SDL_RemovePath((og + n).c_str()); }  SDL_RemovePath(og.c_str()); SDL_RemovePath(oldHome.c_str()); }   // (the old folders go only if that left them empty)
       // where the browser and EXPORT WAV last were: forgotten if that was only the old default (Music, or the app's folder there)
       for (const char* k : {"browseDir", "exportDir"}) { std::string d = settings.str(k); while (!d.empty() && (d.back() == '/' || d.back() == '\\')) d.pop_back();
@@ -426,7 +426,7 @@ int main(int argc, char** argv) {
       if (!rec.on()) { std::time_t tt = std::time(nullptr); char nm[64]; std::strftime(nm, 64, "timbient-%Y%m%d-%H%M%S.wav", std::localtime(&tt));
         if (rec.start(*curEng, recDir + nm)) ui.status("RECORDING"); else ui.status("COULD NOT START A RECORDING IN " + recDir, 6); }
       else { const std::string p = rec.path; if (Engine* src = curEng->blending()) rec.pump(*src); const bool got = rec.stop(*curEng); if (Module* o = outMod()) o->disp[1].store(0);
-        if (got) { ui.status("RECORDING STOPPED: CHOOSE WHERE TO SAVE IT", 6);   // ask where it goes (it's safe in Documents / Timbient Modules / recordings meanwhile)
+        if (got) { ui.status("RECORDING STOPPED: CHOOSE WHERE TO SAVE IT", 6);   // ask where it goes (it's safe in Documents / Timbient Modules / Recordings meanwhile)
           SDL_ShowSaveFileDialog(onRecDialog, new std::string(p), win, WAV_FILTER, 1, p.c_str()); }
         else { std::remove(p.c_str()); ui.status("NOTHING RECORDED"); } }
       return true; }
@@ -502,7 +502,7 @@ int main(int argc, char** argv) {
   // them to whatever session is open, at the pointer; SAVE AS A GROUP keeps them as a file (with their sounds) in the groups folder,
   // and ADD > GROUPS lists those. OUTPUT is never copied, but cables into it are: pasted, they go into this session's OUTPUT ----
   static const bool isMac = std::string(SDL_GetPlatform()) == "macOS"; const std::string cmdKey = isMac ? "CMD" : "CTRL";
-  const std::string groupsDir = homeDir + "groups/";
+  const std::string groupsDir = homeDir + "Groups/";
   // the modules (positions from the group's top left corner) and the cables between them; x0, y0: where that corner was
   auto groupData = [&](const std::vector<int>& ids, int& x0, int& y0) -> Json { return groupOf(ui, ids, x0, y0); };
   // add a group's modules to the patch on screen, their top left corner at (wx, wy), as one change; they become the selection
@@ -1049,7 +1049,7 @@ int main(int argc, char** argv) {
     // files chosen in the system dialogs
     { std::vector<DialogResult> rs; { std::lock_guard<std::mutex> l(dlgMx); rs.swap(dlgResults); }
       for (auto& r : rs) {
-        if (r.recording) {   // a recording: moved where it was asked to go, or left in Documents / Timbient Modules / recordings
+        if (r.recording) {   // a recording: moved where it was asked to go, or left in Documents / Timbient Modules / Recordings
           std::string nm = r.recFrom.substr(r.recFrom.find_last_of("/\\") + 1); for (auto& ch : nm) ch = (char)std::toupper((unsigned char)ch);
           if (r.path.empty() || r.path == r.recFrom) { ui.status("KEPT " + nm + " IN DOCUMENTS / TIMBIENT MODULES / RECORDINGS", 6); continue; }
           std::string to = r.path; if (to.size() < 4 || (to.substr(to.size() - 4) != ".wav" && to.substr(to.size() - 4) != ".WAV")) to += ".wav";
