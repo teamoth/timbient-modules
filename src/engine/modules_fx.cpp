@@ -207,6 +207,6 @@ static std::vector<ParamDef> mixerParams() { std::vector<ParamDef> p;
 static Reg rMixer(new ModuleDef{"mixer", "MIXER", Cat::Proc,
   {{"1", PType::Audio}, {"2", PType::Audio}, {"3", PType::Audio}, {"4", PType::Audio}, {"5", PType::Audio}, {"6", PType::Audio}, {"7", PType::Audio}, {"8", PType::Audio}, {"SEND IN", PType::Audio}, {"RETURN", PType::Audio}},
   {{"OUT", PType::Audio}, {"SEND A", PType::Audio}, {"SEND B", PType::Audio}},
-  mixerParams(), 35, 68, false, [] { return new Mixer(); }});
+  mixerParams(), 35, 76, false, [] { return new Mixer(); }});
 
 }  // namespace tb

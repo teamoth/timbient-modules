@@ -598,13 +598,13 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
   } else if (ty == "mixer") {   // a meter for each channel showing (L and R, after its level and pan), its number over it, its M (mute) and S (solo) boxes under it, lit when on
     const int n = mixWide(u) ? 8 : 4, cw = (w - 2) / n; bool anySolo = false;
     for (int k = 0; k < n; k++) { const int si = m->def->paramIndex(("o" + std::to_string(k + 1)).c_str()); if (si >= 0 && m->p[si].load() > 0.5f) anySolo = true; }
-    for (int k = 0; k < n; k++) { const int cx = x + 1 + k * cw + (cw - 7) / 2; const float v = clampf((20 * std::log10(D(k) + 1e-6f) + 48) / 48, 0, 1), vr = clampf((20 * std::log10(D(8 + k) + 1e-6f) + 48) / 48, 0, 1);
+    for (int k = 0; k < n; k++) { const int cx = x + 1 + k * cw + (cw - 8) / 2; const float v = clampf((20 * std::log10(D(k) + 1e-6f) + 48) / 48, 0, 1), vr = clampf((20 * std::log10(D(8 + k) + 1e-6f) + 48) / 48, 0, 1);
       const int mk = m->def->paramIndex(("m" + std::to_string(k + 1)).c_str()), sk = m->def->paramIndex(("o" + std::to_string(k + 1)).c_str());
       const bool muted = mk >= 0 && m->p[mk].load() > 0.5f, solo = sk >= 0 && m->p[sk].load() > 0.5f, quiet = muted || (anySolo && !solo);
-      c.text(std::to_string(k + 1), cx + 1, y + 1, quiet ? 21 : 18);
-      for (int j = 0; j < 9; j++) for (int sd = 0; sd < 2; sd++) { const bool on = !quiet && j < (int)std::lround((sd ? vr : v) * 9); c.rect(cx + 1 + sd * 3, y + 15 - j, 2, 1, on ? (j > 7 ? 14 : j > 5 ? 12 : 9) : 21); }
+      c.text(std::to_string(k + 1), cx + 2, y + 1, quiet ? 21 : 18);
+      for (int j = 0; j < 9; j++) for (int sd = 0; sd < 2; sd++) { const bool on = !quiet && j < (int)std::lround((sd ? vr : v) * 9); c.rect(cx + 2 + sd * 3, y + 15 - j, 2, 1, on ? (j > 7 ? 14 : j > 5 ? 12 : 9) : 21); }
       for (int b = 0; b < 2; b++) { const bool lit = b ? solo : muted; const int by = y + 17 + b * 9; const char* t = b ? "S" : "M";
-        if (lit) c.rect(cx, by, 7, 8, 4); else c.frame(cx, by, 7, 8, 18); c.text(t, cx + 1, by + 1, lit ? 25 : 18); } }
+        if (lit) c.rect(cx, by, 8, 8, 4); else c.frame(cx, by, 8, 8, 18); c.text(t, cx + 2, by + 1, lit ? 25 : 18); } }   // (its letter in the middle)
   } else if (ty == "spectrum") {   // 64 bars, low on the left; behind them the shading (GUIDE); a mark over narrow peaks; the frequencies along the bottom
     if (u.spec.size() != 64) { u.spec.assign(64, -120.f); u.specPk.assign(64, -120.f); u.specPkT.assign(64, 0.f); u.specRing.assign(64, 0.f); }
     for (int k = 0; k < 64; k++) { const float v = D(k); u.spec[k] = v > u.spec[k] ? v : std::max(v, u.spec[k] - dt * 30);   // up at once, down 30 dB a second
