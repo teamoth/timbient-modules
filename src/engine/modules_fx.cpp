@@ -189,14 +189,14 @@ struct Mixer : Module {
 };
 static std::vector<ParamDef> mixerParams() { std::vector<ParamDef> p;
   auto chan = [&](int k) { const std::string n = std::to_string(k);
-    ParamDef l = pct("", "", 0.8f); l.key = "l" + n; l.label = "LEVEL " + n; p.push_back(l);
-    ParamDef q = pr("", "", -1, 1, 0); q.key = "p" + n; q.label = "PAN " + n; q.fmt = [](float v) { if (std::fabs(v) < 0.02f) return std::string("CENTRE"); return std::string(v < 0 ? "L " : "R ") + std::to_string((int)std::round(std::fabs(v) * 100)); };   // as every PAN
+    ParamDef l = pct("", "", 0.8f); l.key = "l" + n; l.label = n + " LEVEL"; p.push_back(l);
+    ParamDef q = pr("", "", -1, 1, 0); q.key = "p" + n; q.label = n + " PAN"; q.fmt = [](float v) { if (std::fabs(v) < 0.02f) return std::string("CENTRE"); return std::string(v < 0 ? "L " : "R ") + std::to_string((int)std::round(std::fabs(v) * 100)); };   // as every PAN
     p.push_back(q);
-    ParamDef s = pct("", "", 0); s.key = "s" + n; s.label = "SEND A " + n; p.push_back(s); };
+    ParamDef s = pct("", "", 0); s.key = "s" + n; s.label = n + " SEND A"; p.push_back(s); };
   for (int k = 1; k <= 4; k++) chan(k);   // (in the order they always were: sessions and MIDI find them by name anyway)
   for (int k = 5; k <= 8; k++) { chan(k); for (size_t j = p.size() - 3; j < p.size(); j++) p[j].only = "ch8"; }
-  for (int k = 1; k <= 8; k++) { ParamDef s = pct("", "", 0); s.key = "b" + std::to_string(k); s.label = "SEND B " + std::to_string(k); if (k > 4) s.only = "ch8"; p.push_back(s); }
-  for (int k = 1; k <= 8; k++) { ParamDef m = OP("", "", {"OFF", "ON"}, 0); m.tog = true; m.key = "m" + std::to_string(k); m.label = "MUTE " + std::to_string(k); m.only = "never"; p.push_back(m); }   // (the boxes under the meters)
+  for (int k = 1; k <= 8; k++) { ParamDef s = pct("", "", 0); s.key = "b" + std::to_string(k); s.label = std::to_string(k) + " SEND B"; if (k > 4) s.only = "ch8"; p.push_back(s); }
+  for (int k = 1; k <= 8; k++) { ParamDef m = OP("", "", {"OFF", "ON"}, 0); m.tog = true; m.key = "m" + std::to_string(k); m.label = std::to_string(k) + " MUTE"; m.only = "never"; p.push_back(m); }   // (the boxes under the meters)
   { ParamDef q = pct("", "", 0); q.key = "ina"; q.label = "IN TO A"; p.push_back(q); }
   { ParamDef q = pct("", "", 0); q.key = "inb"; q.label = "IN TO B"; p.push_back(q); }
   { ParamDef q = pct("", "", 0.8f); q.key = "ret"; q.label = "RETURN"; p.push_back(q); }

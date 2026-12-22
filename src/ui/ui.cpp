@@ -1418,7 +1418,7 @@ void Ui::contextAt(float sx, float sy) {
   std::vector<std::pair<std::string, std::function<void()>>> it; const ModuleDef* d = u->m->def; const Geom g = geom(*u);
   std::vector<std::pair<std::string, std::string>> rows; const int pj = paramAt(u, ly);
   if (d->type == "mixer" && pj < 0 && ly >= g.vy + 16 && ly < g.vy + g.vh) { const int n = mixWide(*u) ? 8 : 4, k = (lx - 1) / std::max(1, (g.w - 2) / n);   // a mute box
-    if (k >= 0 && k < n) rows.push_back({"m" + std::to_string(k + 1), "MUTE " + std::to_string(k + 1)}); }
+    if (k >= 0 && k < n) rows.push_back({"m" + std::to_string(k + 1), std::to_string(k + 1) + " MUTE"}); }
   else if (pj >= 0) rows.push_back({d->params[pj].key, d->params[pj].label});
 
   else if (!d->fixed && (ly < HEAD || ly >= g.h - FOOT)) { const bool onOff = d->cat == Cat::Trig || d->cat == Cat::Mod; rows.push_back({"#mute", onOff ? "ON/OFF" : "MUTE"});
