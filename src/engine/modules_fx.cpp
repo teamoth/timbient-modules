@@ -163,27 +163,48 @@ static Reg rAmp(new ModuleDef{"amp", "DRIVE", Cat::Proc, {{"IN", PType::Audio}},
    noMod(OP("type", "TYPE", {"CLEAN", "OVERDRIVE", "FUZZ", "RECTIFY", "FOLD", "BITCRUSH", "TUBE"}, 0)), only(pct("amt", "DRIVE", 0.4f), "v:1,2,3,4,5,6"), only(pct("tone", "TONE", 0.75f), "v:1,2,3,4,5,6"),
    only(pct("mix", "MIX", 1), "v:1,2,3,4,5,6"), only(pct("rate", "RATE", 0.f), "v:5")}, 13, 68, false, [] { return new Amp(); }});
 
-// ---------------- MIXER: four channels, each with level, pan and a send ----------------
+// ---------------- MIXER: four or eight channels (CHANNELS), each with level, pan, mute and two sends (taken before its level and pan);
+// SEND IN goes only to the sends (IN TO A, IN TO B), RETURN (an effect's output) into OUT at its own level ----
 struct Mixer : Module {
-  Smooth lv[4], pl[4], pr_[4], sd[4]; float pk[4] = {0, 0, 0, 0}, pkR[4] = {0, 0, 0, 0};
-  void prepare() override { for (int k = 0; k < 4; k++) { for (Smooth* s : {&lv[k], &pl[k], &pr_[k], &sd[k]}) s->setTime(0.012f, sr); } }
+  enum { NCH = 8 }; int iL[NCH], iP[NCH], iA[NCH], iB[NCH], iM[NCH], iInA = 0, iInB = 0, iRet = 0;
+  Smooth lv[NCH], pl[NCH], pr_[NCH], sa[NCH], sb[NCH], mu[NCH], ina, inb, ret; float pk[NCH] = {}, pkR[NCH] = {};
+  static int portOf(int k) { return k; }   // inputs 1 to 8 are ports 0 to 7; SEND IN 8, RETURN 9
+  void prepare() override {
+    for (int k = 0; k < NCH; k++) { const std::string n = std::to_string(k + 1); iL[k] = def->paramIndex(("l" + n).c_str()); iP[k] = def->paramIndex(("p" + n).c_str());
+      iA[k] = def->paramIndex(("s" + n).c_str()); iB[k] = def->paramIndex(("b" + n).c_str()); iM[k] = def->paramIndex(("m" + n).c_str());
+      for (Smooth* sm : {&lv[k], &pl[k], &pr_[k], &sa[k], &sb[k]}) sm->setTime(0.012f, sr); mu[k].setTime(0.01f, sr); mu[k].snap(1); }
+    iInA = def->paramIndex("ina"); iInB = def->paramIndex("inb"); iRet = def->paramIndex("ret"); for (Smooth* sm : {&ina, &inb, &ret}) sm->setTime(0.012f, sr); }
   void render(int a, int b) override {
-    for (int k = 0; k < 4; k++) { float l, r; panGains(e[k * 3 + 1], l, r); lv[k].t = e[k * 3]; pl[k].t = l * 1.414f; pr_[k].t = r * 1.414f; sd[k].t = e[k * 3 + 2]; }
+    for (int k = 0; k < NCH; k++) { float l, r; panGains(e[iP[k]], l, r); lv[k].t = e[iL[k]]; pl[k].t = l * 1.414f; pr_[k].t = r * 1.414f; sa[k].t = e[iA[k]]; sb[k].t = e[iB[k]]; mu[k].t = e[iM[k]] > 0.5f ? 0.f : 1.f; }
+    ina.t = e[iInA]; inb.t = e[iInB]; ret.t = e[iRet];
     for (int i = a; i < b; i++) {
-      float L = 0, R = 0, SL = 0, SR = 0;
-      for (int k = 0; k < 4; k++) { const float g = lv[k].tick(), gl = pl[k].tick(), gr = pr_[k].tick(), s = sd[k].tick(), xl = in[k][0][i], xr = in[k][1][i];
-        L += xl * g * gl; R += xr * g * gr; SL += xl * s; SR += xr * s; pk[k] = std::max(pk[k] * 0.9999f, std::fabs(xl * g * gl)); pkR[k] = std::max(pkR[k] * 0.9999f, std::fabs(xr * g * gr)); }   // after its pan
-      out[0][0][i] = L; out[0][1][i] = R; out[1][0][i] = SL; out[1][1][i] = SR;
-    }
-    for (int k = 0; k < 4; k++) { disp[k].store(pk[k]); disp[4 + k].store(pkR[k]); }
+      const float ga = ina.tick(), gb = inb.tick(), gr0 = ret.tick(), il = in[8][0][i], ir = in[8][1][i];
+      float L = in[9][0][i] * gr0, R = in[9][1][i] * gr0, AL = il * ga, AR = ir * ga, BL = il * gb, BR = ir * gb;
+      for (int k = 0; k < NCH; k++) { const float g = lv[k].tick(), gl = pl[k].tick(), gr = pr_[k].tick(), s1 = sa[k].tick(), s2 = sb[k].tick(), m = mu[k].tick(), xl = in[k][0][i] * m, xr = in[k][1][i] * m;
+        L += xl * g * gl; R += xr * g * gr; AL += xl * s1; AR += xr * s1; BL += xl * s2; BR += xr * s2;
+        pk[k] = std::max(pk[k] * 0.9999f, std::fabs(xl * g * gl)); pkR[k] = std::max(pkR[k] * 0.9999f, std::fabs(xr * g * gr)); }   // after its pan
+      out[0][0][i] = L; out[0][1][i] = R; out[1][0][i] = AL; out[1][1][i] = AR; out[2][0][i] = BL; out[2][1][i] = BR; }
+    for (int k = 0; k < NCH; k++) { disp[k].store(pk[k]); disp[NCH + k].store(pkR[k]); }
   }
 };
-static std::vector<ParamDef> mixerParams() { std::vector<ParamDef> p; for (int k = 1; k <= 4; k++) { std::string n = std::to_string(k);
+static std::vector<ParamDef> mixerParams() { std::vector<ParamDef> p;
+  auto chan = [&](int k) { const std::string n = std::to_string(k);
     ParamDef l = pct("", "", 0.8f); l.key = "l" + n; l.label = "LEVEL " + n; p.push_back(l);
-    ParamDef q = pr("", "", -1, 1, 0); q.key = "p" + n; q.label = "PAN " + n; q.fmt = [](float v) { if (std::fabs(v) < 0.02f) return std::string("CENTRE"); return std::string(v < 0 ? "L " : "R ") + std::to_string((int)std::round(std::fabs(v) * 100)); };;   // as every PAN
+    ParamDef q = pr("", "", -1, 1, 0); q.key = "p" + n; q.label = "PAN " + n; q.fmt = [](float v) { if (std::fabs(v) < 0.02f) return std::string("CENTRE"); return std::string(v < 0 ? "L " : "R ") + std::to_string((int)std::round(std::fabs(v) * 100)); };   // as every PAN
     p.push_back(q);
-    ParamDef s = pct("", "", 0); s.key = "s" + n; s.label = "SEND " + n; p.push_back(s); } return p; }
-static Reg rMixer(new ModuleDef{"mixer", "MIXER", Cat::Proc, {{"1", PType::Audio}, {"2", PType::Audio}, {"3", PType::Audio}, {"4", PType::Audio}}, {{"OUT", PType::Audio}, {"SEND", PType::Audio}},
-  mixerParams(), 8, 68, false, [] { return new Mixer(); }});
+    ParamDef s = pct("", "", 0); s.key = "s" + n; s.label = "SEND A " + n; p.push_back(s); };
+  for (int k = 1; k <= 4; k++) chan(k);   // (in the order they always were: sessions and MIDI find them by name anyway)
+  for (int k = 5; k <= 8; k++) { chan(k); for (size_t j = p.size() - 3; j < p.size(); j++) p[j].only = "ch8"; }
+  for (int k = 1; k <= 8; k++) { ParamDef s = pct("", "", 0); s.key = "b" + std::to_string(k); s.label = "SEND B " + std::to_string(k); if (k > 4) s.only = "ch8"; p.push_back(s); }
+  for (int k = 1; k <= 8; k++) { ParamDef m = OP("", "", {"OFF", "ON"}, 0); m.tog = true; m.key = "m" + std::to_string(k); m.label = "MUTE " + std::to_string(k); m.only = "never"; p.push_back(m); }   // (the boxes under the meters)
+  { ParamDef q = pct("", "", 0); q.key = "ina"; q.label = "IN TO A"; p.push_back(q); }
+  { ParamDef q = pct("", "", 0); q.key = "inb"; q.label = "IN TO B"; p.push_back(q); }
+  { ParamDef q = pct("", "", 0.8f); q.key = "ret"; q.label = "RETURN"; p.push_back(q); }
+  p.push_back(noMod(OP("chans", "CHANNELS", {"4", "8"}, 0)));
+  return p; }
+static Reg rMixer(new ModuleDef{"mixer", "MIXER", Cat::Proc,
+  {{"1", PType::Audio}, {"2", PType::Audio}, {"3", PType::Audio}, {"4", PType::Audio}, {"5", PType::Audio}, {"6", PType::Audio}, {"7", PType::Audio}, {"8", PType::Audio}, {"SEND IN", PType::Audio}, {"RETURN", PType::Audio}},
+  {{"OUT", PType::Audio}, {"SEND A", PType::Audio}, {"SEND B", PType::Audio}},
+  mixerParams(), 24, 68, false, [] { return new Mixer(); }});
 
 }  // namespace tb

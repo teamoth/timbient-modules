@@ -174,6 +174,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
+    {"mixer", {"chans", "|", "l1", "p1", "s1", "b1", "|", "l2", "p2", "s2", "b2", "|", "l3", "p3", "s3", "b3", "|", "l4", "p4", "s4", "b4", "|", "l5", "p5", "s5", "b5", "|", "l6", "p6", "s6", "b6", "|", "l7", "p7", "s7", "b7", "|", "l8", "p8", "s8", "b8", "|", "ina", "inb", "ret"}},
     {"keys", {"vel", "chance", "oct", "size"}},
     {"qwerty", {"vel", "chance", "oct", "reset"}},
     {"bursts", {"vel", "chance", "hits", "clump", "mutate", "len", "rest", "range", "oct"}},
@@ -215,6 +216,7 @@ static bool hiddenRow(const UiMod& u, int j, const std::vector<UiCable>* cables 
   if (q.only == "overdub" && P("recmode") < 0.5f) return true;          // SAMPLER: KEEP is for OVERDUB
   if (q.only == "adsr" && u.m->p[6].load() < 0.5f) return true;
   if (q.only == "never") return true;
+  if (q.only == "ch8" && d->type == "mixer" && P("chans") < 0.5f) { bool plugged = false; if (cables) for (auto& c : *cables) if (c.to == u.m->id && c.type != PType::Mod && c.toPort >= 4 && c.toPort <= 7) plugged = true; if (!plugged) return true; }   // MIXER: channels 5 to 8 only with CHANNELS 8 (or something plugged in)
   if (q.only == "touch" && !touchOn) return true;   // TOUCH CONTROLS only (a setting)   // kept with the session, but set somewhere else (the Tracker's RANDOM NOTE: on its column numbers)
   if (q.only.rfind("l:", 0) == 0) return std::to_string(std::lround(P("lane"))) != q.only.substr(2);   // EUCLID DRUMS: only the chosen LANE's settings
   if (q.only.rfind("v:", 0) == 0) {   // shown for some TYPEs only ("v:4,12": types 4 and 12)
@@ -269,8 +271,11 @@ static int scaleOf(const UiMod& u, const Engine& eng) { if (u.m->scaleIn.load() 
 void keysCell(const UiMod& u, int& cw, int& ch) { cw = 15; ch = 9; if (u.m->def->type != "keys") return; const int k = u.m->def->paramIndex("size"); const int z = k >= 0 ? (int)u.m->p[k].load() : 0;
   static const int W[3] = {15, 19, 24}, H[3] = {9, 11, 13}; cw = W[std::max(0, std::min(2, z))]; ch = H[std::max(0, std::min(2, z))]; }
 static float sixV(const UiMod& u, const char* k); static std::string sixSay(const UiMod& u, int st, const Engine& eng, int sc, int root);   // (SIXTEEN's, below)
+bool Ui::mixWide(const UiMod& u) const { const ModuleDef* d = u.m->def; if (d->type != "mixer") return true; const int c = d->paramIndex("chans"); if (c >= 0 && u.m->p[c].load() > 0.5f) return true;
+  for (auto& cb : cables) if (cb.to == u.m->id && cb.type != PType::Mod && cb.toPort >= 4 && cb.toPort <= 7) return true; return false; }
+int Ui::inRow(const UiMod& u, int k) const { if (u.m->def->type != "mixer" || mixWide(u)) return k; return k < 4 ? k : k >= 8 ? k - 4 : -1; }
 Ui::Geom Ui::geom(const UiMod& u) const {
-  const ModuleDef* d = u.m->def; const int jr = (int)std::max(d->ins.size(), outInHead(u) ? (size_t)0 : d->type == "tracker" ? std::min((size_t)2, d->outs.size()) : d->outs.size()),   /* (TRACKER: CHN 1 to 4 sit on its column numbers) */ np = u.fold ? 0 : (int)rowOrder(u).size();
+  const ModuleDef* d = u.m->def; const int jr = (int)std::max(d->type == "mixer" && !mixWide(u) ? d->ins.size() - 4 : d->ins.size(), outInHead(u) ? (size_t)0 : d->type == "tracker" ? std::min((size_t)2, d->outs.size()) : d->outs.size()),   /* (TRACKER: CHN 1 to 4 sit on its column numbers) */ np = u.fold ? 0 : (int)rowOrder(u).size();
   int cw = 15, ch = 9; keysCell(u, cw, ch);
   const int vh = d->type == "tracker" && d->vis ? trRows(u.m) * 6 + 1 + trHead(u.m) : d->type == "keys" ? ch * 4 : d->vis;
   Geom g; g.jr = jr; g.vh = vh; g.vy = HEAD + jr * ROW + (vh ? 1 : 0); g.py = HEAD + jr * ROW + (vh ? vh + 2 : 0); g.h = g.py + (np ? rowsHeight(u, rowOrder(u)) : 0) + (np ? 2 : 0) + FOOT;   // a little room under the last row (for the tails of g, p, y)
@@ -290,7 +295,7 @@ Ui::JackHit Ui::jackAt(int wx, int wy, int tol) {
       if (x >= o.x && x < o.x + g.w && y >= o.y && y < o.y + g.h) return true; } return false; };
   for (int i = (int)mods.size() - 1; i >= 0; i--) { UiMod& u = *mods[i]; const ModuleDef* d = u.m->def;
     if (covered(i, wx, wy)) continue;
-    for (size_t k = 0; k < d->ins.size(); k++) { const int jx = inJackX(u), jy = u.y + jackY((int)k); if (std::abs(wx - jx) <= tol && std::abs(wy - jy) <= tol && !covered(i, jx, jy)) return {&u, false, (int)k, d->ins[k].type, jx, jy}; }
+    for (size_t k = 0; k < d->ins.size(); k++) { if (inRow(u, (int)k) < 0) continue; const int jx = inJackX(u), jy = u.y + inY(u, (int)k); if (std::abs(wx - jx) <= tol && std::abs(wy - jy) <= tol && !covered(i, jx, jy)) return {&u, false, (int)k, d->ins[k].type, jx, jy}; }
     for (size_t k = 0; k < d->outs.size(); k++) { const int jx = outJackX(u, (int)k), jy = u.y + outJackY(u, (int)k); if (std::abs(wx - jx) <= tol && std::abs(wy - jy) <= tol && !covered(i, jx, jy)) return {&u, true, (int)k, d->outs[k].type, jx, jy}; }
     if (hasSwitch(u)) { const int jx = swX(u), jy = swY(u); if (std::abs(wx - jx) <= std::min(tol, 3) && std::abs(wy - jy) <= std::min(tol, 3) && !covered(i, jx, jy)) return {&u, false, SWITCH_PORT, PType::Trig, jx, jy}; }
     if (hasKey(u)) { const int jx = kyX(u), jy = swY(u); if (std::abs(wx - jx) <= std::min(tol, 3) && std::abs(wy - jy) <= std::min(tol, 3) && !covered(i, jx, jy)) return {&u, false, KEY_PORT, PType::Trig, jx, jy}; }
@@ -325,7 +330,7 @@ bool Ui::cableEnds(const UiCable& cb, float& ax, float& ay, float& bx, float& by
   if (cb.type == PType::Mod) { const Geom g = geom(*b); bx = (float)sockX(*b); by = (float)(b->y + (b->fold ? g.h - FOOT : g.py + rowPx(*b, cb.toParam) + 3)); }
   else if (cb.toPort == SWITCH_PORT) { bx = (float)swX(*b); by = (float)swY(*b); }
   else if (cb.toPort == KEY_PORT) { bx = (float)kyX(*b); by = (float)swY(*b); }
-  else { bx = (float)inJackX(*b); by = (float)(b->y + jackY(cb.toPort)); }
+  else { bx = (float)inJackX(*b); by = (float)(b->y + inY(*b, cb.toPort)); }
   return true;
 }
 int Ui::cableAt(int wx, int wy, float maxD, bool audioOnly) {   // the nearest cable within maxD pixels, or -1
@@ -590,10 +595,13 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
       u.lit[i] = std::max(0.f, u.lit[i] - dt);
       const bool lit = u.lit[i] > 0, isRoot = deg % n == 0;
       c.rect(x + cx, y + cy, kcw - 1, kch - 1, lit ? 4 : isRoot ? 24 : 21); const std::string t = noteName(note); c.text(t, x + cx + kcw / 2 - Canvas::tw(t) / 2, y + cy + (kch - 5) / 2, lit || isRoot ? 15 : 9); }
-  } else if (ty == "mixer") {
-    for (int k = 0; k < 4; k++) { const int cx = x + k * 13; const float v = clampf((20 * std::log10(D(k) + 1e-6f) + 48) / 48, 0, 1);
-      const float vr = clampf((20 * std::log10(D(4 + k) + 1e-6f) + 48) / 48, 0, 1);   // each channel: L and R
-      c.text(std::to_string(k + 1), cx, y + 1, 18); for (int j = 0; j < 7; j++) for (int sd = 0; sd < 2; sd++) { const bool on = j < (int)std::lround((sd ? vr : v) * 7); c.rect(cx + 5 + sd * 3, y + 6 - j, 2, 1, on ? (j > 5 ? 14 : j > 3 ? 12 : 48) : 21); } }
+  } else if (ty == "mixer") {   // a meter for each channel showing (L and R, after its level and pan), its number over it, its mute box under it (red: muted)
+    const int n = mixWide(u) ? 8 : 4, cw = (w - 2) / n;
+    for (int k = 0; k < n; k++) { const int cx = x + 1 + k * cw + (cw - 7) / 2; const float v = clampf((20 * std::log10(D(k) + 1e-6f) + 48) / 48, 0, 1), vr = clampf((20 * std::log10(D(8 + k) + 1e-6f) + 48) / 48, 0, 1);
+      const int mk = m->def->paramIndex(("m" + std::to_string(k + 1)).c_str()); const bool muted = mk >= 0 && m->p[mk].load() > 0.5f;
+      c.text(std::to_string(k + 1), cx + 1, y + 1, muted ? 21 : 18);
+      for (int j = 0; j < 9; j++) for (int sd = 0; sd < 2; sd++) { const bool on = !muted && j < (int)std::lround((sd ? vr : v) * 9); c.rect(cx + 1 + sd * 3, y + 15 - j, 2, 1, on ? (j > 7 ? 14 : j > 5 ? 12 : 9) : 21); }
+      if (muted) { c.rect(cx, y + 17, 7, 6, 14); c.text("M", cx + 1, y + 17, 15); } else c.frame(cx, y + 17, 7, 6, 9); }
   } else if (ty == "spectrum") {   // 64 bars, low on the left; behind them the shading (GUIDE); a mark over narrow peaks; the frequencies along the bottom
     if (u.spec.size() != 64) { u.spec.assign(64, -120.f); u.specPk.assign(64, -120.f); u.specPkT.assign(64, 0.f); u.specRing.assign(64, 0.f); }
     for (int k = 0; k < 64; k++) { const float v = D(k); u.spec[k] = v > u.spec[k] ? v : std::max(v, u.spec[k] - dt * 30);   // up at once, down 30 dB a second
@@ -738,8 +746,8 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
   c.ink = nullptr; const bool fl = false, mu = u.m->mute.load();
   c.rect(x, y, w, HEAD, fl ? 4 : mu ? 18 : catCol(d->cat)); c.text(d->name, x + 2, y + 2, 15); if (!d->fixed) c.text("x", x + w - 6 - (outInHead(u) && !jacksIn ? 4 : 0), y + 2, 15);   // out of the way of an OUT on the edge
   c.ink = inkTbl;
-  for (size_t k = 0; k < d->ins.size(); k++) { bool conn = false; for (auto& cb : cables) if (cb.to == u.m->id && cb.toPort == (int)k) conn = true;
-    drawJack(c, inJackX(u) - viewX, y + jackY((int)k), d->ins[k].type, conn, false); const int lx0 = x + 4 + (jacksIn ? 5 : 0), ly0 = y + jackY((int)k) - 2;
+  for (size_t k = 0; k < d->ins.size(); k++) { if (inRow(u, (int)k) < 0) continue; bool conn = false; for (auto& cb : cables) if (cb.to == u.m->id && cb.toPort == (int)k) conn = true;
+    drawJack(c, inJackX(u) - viewX, y + inY(u, (int)k), d->ins[k].type, conn, false); const int lx0 = x + 4 + (jacksIn ? 5 : 0), ly0 = y + inY(u, (int)k) - 2;
     if (d->type == "tombola" && d->ins[k].name == "SHAKE") {   // TOMBOLA: its SHAKE input's name is also the button (lit for a moment when tapped)
       const int bw = Canvas::tw("SHAKE") + 4; const bool lit = u.shakeT > 0; u.shakeT = std::max(0.f, u.shakeT - dt);
       if (lit) c.rect(lx0 - 2, ly0 - 1, bw, 8, 9); else c.frame(lx0 - 2, ly0 - 1, bw, 8, 9); c.text("SHAKE", lx0, ly0, lit ? 27 : 9); continue; }
@@ -926,7 +934,7 @@ void Ui::drawPatchLayer(Canvas& c, float dt) {
   if (drag.kind == D_CABLE) {
     drawCable(c, drag.from.x - viewX, drag.from.y - viewY, drag.wx - viewX, drag.wy - viewY, 4);
     for (auto& up : mods) { UiMod& u = *up; const auto& list = drag.rev ? u.m->def->outs : u.m->def->ins;
-      for (size_t k = 0; k < list.size(); k++) if (list[k].type == drag.from.type && &u != drag.from.u) drawJack(c, (drag.rev ? outJackX(u, (int)k) : inJackX(u)) - viewX, u.y + (drag.rev ? outJackY(u, (int)k) : jackY((int)k)) - viewY, list[k].type, true, true); }
+      for (size_t k = 0; k < list.size(); k++) if (list[k].type == drag.from.type && &u != drag.from.u && (drag.rev || inRow(u, (int)k) >= 0)) drawJack(c, (drag.rev ? outJackX(u, (int)k) : inJackX(u)) - viewX, u.y + (drag.rev ? outJackY(u, (int)k) : inY(u, (int)k)) - viewY, list[k].type, true, true); }
   }
 }
 
@@ -1409,7 +1417,10 @@ void Ui::contextAt(float sx, float sy) {
   // what it offers: MIDI LEARN for the row under the pointer (or, on the title or the foot, for M, B and S), FORGET MIDI if it has one, and DUPLICATE
   std::vector<std::pair<std::string, std::function<void()>>> it; const ModuleDef* d = u->m->def; const Geom g = geom(*u);
   std::vector<std::pair<std::string, std::string>> rows; const int pj = paramAt(u, ly);
-  if (pj >= 0) rows.push_back({d->params[pj].key, d->params[pj].label});
+  if (d->type == "mixer" && pj < 0 && ly >= g.vy + 16 && ly < g.vy + g.vh) { const int n = mixWide(*u) ? 8 : 4, k = (lx - 1) / std::max(1, (g.w - 2) / n);   // a mute box
+    if (k >= 0 && k < n) rows.push_back({"m" + std::to_string(k + 1), "MUTE " + std::to_string(k + 1)}); }
+  else if (pj >= 0) rows.push_back({d->params[pj].key, d->params[pj].label});
+
   else if (!d->fixed && (ly < HEAD || ly >= g.h - FOOT)) { const bool onOff = d->cat == Cat::Trig || d->cat == Cat::Mod; rows.push_back({"#mute", onOff ? "ON/OFF" : "MUTE"});
     if (bypassable(d)) rows.push_back({"#bypass", "BYPASS"}); if (d->cat == Cat::Voice) rows.push_back({"#solo", "SOLO"}); }
   for (auto& r : rows) { const std::string key = r.first, lab = r.second;
@@ -1533,6 +1544,10 @@ void Ui::pointerDown(float sx, float sy) {
   if (d->vis && ly >= g.vy && ly < g.vy + g.vh) {
     const int vx = lx - 3, vy = ly - g.vy;
     if (d->type == "keys") { keysPress(*u, vx, vy); return; }
+    if (d->type == "mixer" && vy >= 16 && !viewOnly) {   // MIXER: a mute box (on or off)
+      const int n = mixWide(*u) ? 8 : 4, cw = (g.w - 2) / n, k = (lx - 1) / std::max(1, cw); if (k < 0 || k >= n) return;
+      const int mk = d->paramIndex(("m" + std::to_string(k + 1)).c_str()); if (mk < 0) return; const bool on = u->m->p[mk].load() < 0.5f;
+      u->m->p[mk].store(on ? 1.f : 0.f); changed(); status(std::string(on ? "MUTED " : "UNMUTED ") + std::to_string(k + 1), 1.5f); return; }
     if (d->type == "sixteen") { sixPress(*u, vx, vy); return; }
     if (d->type == "journey" && vy < 17) {   // KEY JOURNEY: a step's key (top), or its own scale (below)
       const int N = std::max(1, std::min(8, (int)std::lround(u->m->p[0].load()))), sw = std::min(16, (g.w - 6 + 1) / N), i = vx / std::max(1, sw); if (i < 0 || i >= N) return;

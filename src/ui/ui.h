@@ -282,6 +282,9 @@ private:
   void drawCable(Canvas& c, int ax, int ay, int bx, int by, int col, int flowCol = -1, float flow = 0, float period = 9, float dash = 2, int tailCol = -1);
   void drawJack(Canvas& c, int x, int y, PType t, bool filled, bool lit);
   int jackY(int k) const { return 8 + k * 7 + 3; }
+  bool mixWide(const UiMod& u) const;   // MIXER: all eight channels showing (CHANNELS 8, or something plugged into 5 to 8)
+  int inRow(const UiMod& u, int k) const;   // which row an input's jack is on (MIXER at 4: SEND IN and RETURN move up under 4; 5 to 8 aren't shown, -1)
+  int inY(const UiMod& u, int k) const { return jackY(std::max(0, inRow(u, k))); }
 public:
   bool unplugSelected();   // Delete / Backspace, or the UNPLUG button
   void centreView(); bool centrePending = false; int lastH = 0;   // the view to the middle of the session (done at the next frame, when the screen's size is known)

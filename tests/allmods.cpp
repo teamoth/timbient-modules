@@ -821,6 +821,31 @@ int main(int argc, char** argv) {
       double s0 = 0, df = 0; for (size_t i = 0; i < L[0].size(); i++) { s0 += L[0][i] * L[0][i] + R[0][i] * R[0][i]; df += (L[0][i] - L[1][i]) * (L[0][i] - L[1][i]) + (R[0][i] - R[1][i]) * (R[0][i] - R[1][i]); }
       const double below = -10 * std::log10(df / (s0 + 1e-20) + 1e-30); if (below < 60) bad += std::string(" ") + ty + " (" + std::to_string((int)below) + " dB below)"; }
     if (!bad.empty()) fails++; std::printf("inserted fully dry, nothing changes:%s\n", bad.empty() ? " DRIVE, TAPE, COMPRESSOR, DUCKER" : (bad + "  WRONG").c_str()); }
+  // MIXER: eight channels (5 to 8 shown with CHANNELS 8, or when plugged), MUTE, SEND B, SEND IN (only to the sends), RETURN; sends before LEVEL;
+  // a session from before (one SEND) still finds its cable
+  { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };
+    double lv3[3]; auto meas = [&](UiMod* m) { std::vector<float> l(BLOCK), r(BLOCK); double q[3] = {0, 0, 0}; int n = 0;
+      for (int b = 0; b < 2000; b++) { eng.render(l.data(), r.data(), BLOCK); if (b < 200) continue; for (int p = 0; p < 3; p++) for (int i = 0; i < BLOCK; i++) q[p] += m->m->out[p][0][i] * m->m->out[p][0][i]; n += BLOCK; }
+      eng.collectGarbage(); for (int p = 0; p < 3; p++) lv3[p] = std::sqrt(q[p] / n); };
+    auto lvl = [&](UiMod* m, int port) { if (port == 0) meas(m); return lv3[port]; };
+    auto src = [&] { UiMod* ck = ui.add("clock", 0, 100); ui.set(ck, "sync", 0); ui.set(ck, "bpm", 240); UiMod* v = ui.add("pad", 0, 20); ui.set(v, "sus", 1); ui.set(v, "hold", 30); ui.connect(ck, "PULSE", v, "TRIG"); return v; };
+    auto frame = [&] { Canvas c3; c3.resize(400, 300); c3.beginFrame(); ui.draw(c3, 0.f); };
+    ui.clearPatch(); UiMod* o = ui.add("out", 300, 20); UiMod* mx = ui.add("mixer", 100, 20); UiMod* n = src(); ui.connect(mx, "OUT", o, "IN");
+    frame(); const Ui::Geom g4 = ui.geom(*mx); ui.connect(n, "OUT", mx, "6"); frame(); const Ui::Geom g8 = ui.geom(*mx); chk(g8.h > g4.h + 100, "something in 6 shows channels 5 to 8 (" + std::to_string(g4.h) + " to " + std::to_string(g8.h) + ")");
+    ui.set(mx, "l6", 0); ui.set(mx, "s6", 1); ui.set(mx, "b6", 0.5f);
+    chk(lvl(mx, 0) < 1e-4 && lvl(mx, 1) > 0.002 && std::fabs(lvl(mx, 2) / lvl(mx, 1) - 0.5) < 0.1, "LEVEL 6 at 0: only the sends, B half of A (" + std::to_string(lvl(mx, 0)) + " " + std::to_string(lvl(mx, 1)) + " " + std::to_string(lvl(mx, 2)) + ")");
+    ui.set(mx, "m6", 1); meas(mx); chk(lvl(mx, 1) < 1e-4 && lvl(mx, 2) < 1e-4, "MUTE 6 silences its sends");
+    ui.clearPatch(); o = ui.add("out", 300, 20); mx = ui.add("mixer", 100, 20); n = src(); ui.connect(n, "OUT", mx, "SEND IN"); ui.set(mx, "ina", 1);
+    chk(lvl(mx, 0) < 1e-4 && lvl(mx, 1) > 0.002 && lvl(mx, 2) < 1e-4, "SEND IN: only SEND A (IN TO A)");
+    ui.clearPatch(); o = ui.add("out", 300, 20); mx = ui.add("mixer", 100, 20); n = src(); ui.connect(n, "OUT", mx, "RETURN"); ui.set(mx, "ret", 1);
+    chk(lvl(mx, 0) > 0.002 && lvl(mx, 1) < 1e-4, "RETURN: into OUT, not the sends");
+    { Canvas c2; c2.resize(400, 300); c2.beginFrame(); ui.draw(c2, 0.f); const Ui::Geom g = ui.geom(*mx); const int vy = mx->y - ui.viewY + g.vy;
+      ui.pointerDown((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 2 + 4), (float)(vy + 19)); ui.pointerUp((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 2 + 4), (float)(vy + 19));
+      chk(mx->m->p[mx->m->def->paramIndex("m3")].load() > 0.5f, "a tap on the third box mutes 3"); }
+    { Json old; Json::parse(R"({"v":2,"bpm":90,"mods":[{"id":1,"type":"mixer","x":0,"y":0,"p":{"l1":0.5}},{"id":2,"type":"reverb","x":100,"y":0,"p":{}},{"id":3,"type":"out","x":200,"y":0,"p":{}}],
+        "cables":[{"f":1,"fp":"SEND","t":2,"tp":"IN"},{"f":1,"fp":"OUT","t":3,"tp":"IN"}]})", old); ui.clearPatch(); loadPatch(ui, old); bool sendA = false;
+      for (auto& cb : ui.cables) if (cb.fromPort == 1 && cb.type == PType::Audio) sendA = true; chk(sendA, "an old session's SEND cable comes from SEND A"); }
+    if (!ok) fails++; std::printf("MIXER: eight channels, mutes, two sends, SEND IN, RETURN:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }

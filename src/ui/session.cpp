@@ -42,6 +42,7 @@ static void readSeq(Module* m, const Json* p) {
 
 static int outIdx(const ModuleDef* d, const std::string& n) { const int i = d->outIndex(n); if (i >= 0) return i;
   if (d->type == "tracker" && n.size() == 1 && n[0] >= '1' && n[0] <= '4') return d->outIndex("CHN " + n);   // 0.27's names for them
+  if (d->type == "mixer" && n == "SEND") return d->outIndex("SEND A");   // before 0.61: MIXER had one send
   if (n == "NOTES" || n == "OUT") return d->outIndex("NOTES OUT");   // before 0.34: NOTES (MIDI IN, NOTE LOOPER), OUT (TRIG TOOLS)
   return -1; }
 static int inIdx(const ModuleDef* d, const std::string& n) { if (n == "SWITCH") return SWITCH_PORT; if (n == "KEY SOCKET") return KEY_PORT; const int i = d->inIndex(n); if (i >= 0) return i; if (n == "NOTES" || n == "IN") return d->inIndex("NOTES IN");   /* before 0.34 */
