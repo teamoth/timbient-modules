@@ -603,8 +603,8 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
       const bool muted = mk >= 0 && m->p[mk].load() > 0.5f, solo = sk >= 0 && m->p[sk].load() > 0.5f, quiet = muted || (anySolo && !solo);
       c.text(std::to_string(k + 1), cx + 1, y + 1, quiet ? 21 : 18);
       for (int j = 0; j < 9; j++) for (int sd = 0; sd < 2; sd++) { const bool on = !quiet && j < (int)std::lround((sd ? vr : v) * 9); c.rect(cx + 1 + sd * 3, y + 15 - j, 2, 1, on ? (j > 7 ? 14 : j > 5 ? 12 : 9) : 21); }
-      for (int b = 0; b < 2; b++) { const bool lit = b ? solo : muted; const int by = y + 17 + b * 7; const char* t = b ? "S" : "M";
-        if (lit) c.rect(cx, by - 1, 7, 7, 4); c.text(t, cx + 1, by, lit ? 25 : 18); } }
+      for (int b = 0; b < 2; b++) { const bool lit = b ? solo : muted; const int by = y + 17 + b * 9; const char* t = b ? "S" : "M";
+        if (lit) c.rect(cx, by, 7, 8, 4); else c.frame(cx, by, 7, 8, 18); c.text(t, cx + 1, by + 1, lit ? 25 : 18); } }
   } else if (ty == "spectrum") {   // 64 bars, low on the left; behind them the shading (GUIDE); a mark over narrow peaks; the frequencies along the bottom
     if (u.spec.size() != 64) { u.spec.assign(64, -120.f); u.specPk.assign(64, -120.f); u.specPkT.assign(64, 0.f); u.specRing.assign(64, 0.f); }
     for (int k = 0; k < 64; k++) { const float v = D(k); u.spec[k] = v > u.spec[k] ? v : std::max(v, u.spec[k] - dt * 30);   // up at once, down 30 dB a second
@@ -1421,7 +1421,7 @@ void Ui::contextAt(float sx, float sy) {
   std::vector<std::pair<std::string, std::function<void()>>> it; const ModuleDef* d = u->m->def; const Geom g = geom(*u);
   std::vector<std::pair<std::string, std::string>> rows; const int pj = paramAt(u, ly);
   if (d->type == "mixer" && pj < 0 && ly >= g.vy + 16 && ly < g.vy + g.vh) { const int n = mixWide(*u) ? 8 : 4, k = (lx - 1) / std::max(1, (g.w - 2) / n);   // a mute box
-    if (k >= 0 && k < n) { const bool so = ly >= g.vy + 23; rows.push_back({(so ? "o" : "m") + std::to_string(k + 1), std::to_string(k + 1) + (so ? " SOLO" : " MUTE")}); } }
+    if (k >= 0 && k < n) { const bool so = ly >= g.vy + 25; rows.push_back({(so ? "o" : "m") + std::to_string(k + 1), std::to_string(k + 1) + (so ? " SOLO" : " MUTE")}); } }
   else if (pj >= 0) rows.push_back({d->params[pj].key, d->params[pj].label});
 
   else if (!d->fixed && (ly < HEAD || ly >= g.h - FOOT)) { const bool onOff = d->cat == Cat::Trig || d->cat == Cat::Mod; rows.push_back({"#mute", onOff ? "ON/OFF" : "MUTE"});
@@ -1548,7 +1548,7 @@ void Ui::pointerDown(float sx, float sy) {
     const int vx = lx - 3, vy = ly - g.vy;
     if (d->type == "keys") { keysPress(*u, vx, vy); return; }
     if (d->type == "mixer" && vy >= 16 && !viewOnly) {   // MIXER: an M (mute) or S (solo) box, on or off
-      const int n = mixWide(*u) ? 8 : 4, cw = (g.w - 2) / n, k = (lx - 1) / std::max(1, cw); if (k < 0 || k >= n) return; const bool so = vy >= 23;
+      const int n = mixWide(*u) ? 8 : 4, cw = (g.w - 2) / n, k = (lx - 1) / std::max(1, cw); if (k < 0 || k >= n) return; const bool so = vy >= 25;
       const int mk = d->paramIndex(((so ? "o" : "m") + std::to_string(k + 1)).c_str()); if (mk < 0) return; const bool on = u->m->p[mk].load() < 0.5f;
       u->m->p[mk].store(on ? 1.f : 0.f); changed(); status(std::string(so ? (on ? "SOLO " : "SOLO OFF ") : (on ? "MUTED " : "UNMUTED ")) + std::to_string(k + 1), 1.5f); return; }
     if (d->type == "sixteen") { sixPress(*u, vx, vy); return; }

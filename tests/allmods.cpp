@@ -843,7 +843,7 @@ int main(int argc, char** argv) {
     chk(lvl(mx, 0) > 0.002 && lvl(mx, 1) < 1e-4, "RETURN: into OUT, not the sends");
     { Canvas c2; c2.resize(400, 300); c2.beginFrame(); ui.draw(c2, 0.f); const Ui::Geom g = ui.geom(*mx); const int vy = mx->y - ui.viewY + g.vy;
       ui.pointerDown((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 2 + 4), (float)(vy + 19)); ui.pointerUp((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 2 + 4), (float)(vy + 19));
-      ui.pointerDown((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 1 + 4), (float)(vy + 26)); ui.pointerUp((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 1 + 4), (float)(vy + 26));
+      ui.pointerDown((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 1 + 4), (float)(vy + 29)); ui.pointerUp((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 1 + 4), (float)(vy + 29));
       chk(mx->m->p[mx->m->def->paramIndex("o2")].load() > 0.5f, "a tap on the second S box solos 2");
       chk(mx->m->p[mx->m->def->paramIndex("m3")].load() > 0.5f, "a tap on the third box mutes 3"); }
     { Json old; Json::parse(R"({"v":2,"bpm":90,"mods":[{"id":1,"type":"mixer","x":0,"y":0,"p":{"l1":0.5}},{"id":2,"type":"reverb","x":100,"y":0,"p":{}},{"id":3,"type":"out","x":200,"y":0,"p":{}}],
