@@ -835,12 +835,16 @@ int main(int argc, char** argv) {
     ui.set(mx, "l6", 0); ui.set(mx, "s6", 1); ui.set(mx, "b6", 0.5f);
     chk(lvl(mx, 0) < 1e-4 && lvl(mx, 1) > 0.002 && std::fabs(lvl(mx, 2) / lvl(mx, 1) - 0.5) < 0.1, "LEVEL 6 at 0: only the sends, B half of A (" + std::to_string(lvl(mx, 0)) + " " + std::to_string(lvl(mx, 1)) + " " + std::to_string(lvl(mx, 2)) + ")");
     ui.set(mx, "m6", 1); meas(mx); chk(lvl(mx, 1) < 1e-4 && lvl(mx, 2) < 1e-4, "MUTE 6 silences its sends");
+    ui.set(mx, "m6", 0); ui.connect(n, "OUT", mx, "2"); ui.set(mx, "o2", 1); ui.set(mx, "s2", 0); meas(mx); chk(lvl(mx, 1) < 1e-4, "SOLO 2: 6 isn't heard, even in the sends");
+    ui.set(mx, "o2", 0); meas(mx); chk(lvl(mx, 1) > 0.002, "SOLO off: 6 back");
     ui.clearPatch(); o = ui.add("out", 300, 20); mx = ui.add("mixer", 100, 20); n = src(); ui.connect(n, "OUT", mx, "SEND IN"); ui.set(mx, "ina", 1);
     chk(lvl(mx, 0) < 1e-4 && lvl(mx, 1) > 0.002 && lvl(mx, 2) < 1e-4, "SEND IN: only SEND A (IN TO A)");
     ui.clearPatch(); o = ui.add("out", 300, 20); mx = ui.add("mixer", 100, 20); n = src(); ui.connect(n, "OUT", mx, "RETURN"); ui.set(mx, "ret", 1);
     chk(lvl(mx, 0) > 0.002 && lvl(mx, 1) < 1e-4, "RETURN: into OUT, not the sends");
     { Canvas c2; c2.resize(400, 300); c2.beginFrame(); ui.draw(c2, 0.f); const Ui::Geom g = ui.geom(*mx); const int vy = mx->y - ui.viewY + g.vy;
       ui.pointerDown((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 2 + 4), (float)(vy + 19)); ui.pointerUp((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 2 + 4), (float)(vy + 19));
+      ui.pointerDown((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 1 + 4), (float)(vy + 26)); ui.pointerUp((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 1 + 4), (float)(vy + 26));
+      chk(mx->m->p[mx->m->def->paramIndex("o2")].load() > 0.5f, "a tap on the second S box solos 2");
       chk(mx->m->p[mx->m->def->paramIndex("m3")].load() > 0.5f, "a tap on the third box mutes 3"); }
     { Json old; Json::parse(R"({"v":2,"bpm":90,"mods":[{"id":1,"type":"mixer","x":0,"y":0,"p":{"l1":0.5}},{"id":2,"type":"reverb","x":100,"y":0,"p":{}},{"id":3,"type":"out","x":200,"y":0,"p":{}}],
         "cables":[{"f":1,"fp":"SEND","t":2,"tp":"IN"},{"f":1,"fp":"OUT","t":3,"tp":"IN"}]})", old); ui.clearPatch(); loadPatch(ui, old); bool sendA = false;
