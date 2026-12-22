@@ -45,7 +45,7 @@ struct Resonator : Module {
   static constexpr int NS = 6, NM = 6;
   struct Str { DelayLine d; float len = 100, lp = 0, ap = 0, g = 0.99f, apc = 0; };
   struct Mode { float c1 = 0, c2 = 0, gin = 0, y1 = 0, y2 = 0; };
-  Str st[NS][2]; Mode md[NS][NM][2]; DryWet dw; float sig[9] = {-1}; int lastRoot = -1, lastScale = -1, cur = -1; Biquad hp[2]; RingsCore rings; float rin[2][64], rout[2][64];
+  Str st[NS][2]; Mode md[NS][NM][2]; DryWet dw; float sig[9] = {-1}; int lastRoot = -1, lastScale = -1, cur = -1; Biquad hp[2]; RingsCore rings; float rin[2][64], rout[2][64], pw[2] = {0, 0};
   void prepare() override { for (auto& sc : st) for (auto& s : sc) s.d.init(0.06f, sr); dw.init(sr, 1 - e[MIX], e[MIX]); for (auto& h : hp) h.set(Biquad::HP, 30, 0.707f, sr); rings.init(sr); cur = -1; }
   int type() const { return std::max(0, std::min(3, (int)std::lround(e[TYPE]))); }
   void tune() {
@@ -73,10 +73,18 @@ struct Resonator : Module {
     const int ty = type(); if (ty != cur) { cur = ty; for (auto& sc : st) for (auto& s : sc) { s.d.clear(); s.lp = s.ap = 0; } for (auto& a1 : md) for (auto& a2 : a1) for (auto& m : a2) m.y1 = m.y2 = 0; if (ty == RINGST) rings.clear(); sig[0] = -1; }
     tune(); dw.target(1 - e[MIX], e[MIX]); const int n = std::max(1, std::min(NS, (int)e[NOTES])); const float damp = 0.05f + e[DAMP] * 0.9f, gain = 0.6f / std::sqrt((float)n);
     if (ty == RINGST) {   // RINGS: the input excites it; it rings at the key's root at OCTAVE (CHORDS: STRUCTURE picks the chord)
-      rings.note(note((int)e[OCT], 0)); rings.set((int)std::lround(e[RMODEL]), std::min(4, n), e[RSTRUCT], 1 - e[DAMP] * 0.9f, std::log(e[DECAY] / 0.2f) / std::log(60.f), e[RPOS]);
+      // (one voice: with more, Rings sends each new note's voice to the other output in turn, and with no new notes here everything stayed on the left)
+      rings.note(note((int)e[OCT], 0)); rings.set((int)std::lround(e[RMODEL]), 1, e[RSTRUCT], 1 - e[DAMP] * 0.9f, std::log(e[DECAY] / 0.2f) / std::log(60.f), e[RPOS]);
       for (int i = a; i < b; i++) { rin[0][i] = hp[0].run(in[0][0][i], 0); rin[1][i] = hp[1].run(in[0][1][i], 0); }
       rings.process(rin[0] + a, rin[1] + a, rout[0] + a, rout[1] + a, b - a, false);
-      for (int i = a; i < b; i++) { const float d = dw.d.tick(), w = dw.w.tick(); for (int c = 0; c < 2; c++) out[0][c][i] = in[0][c][i] * d + sane(rout[c][i]) * w * 0.3f; }
+      // Rings' two outputs are its two halves (odd and even partials, or two pickups), not left and right: WIDTH sets how far apart they sit (0: both in the middle)
+      // and some models put far more in one than the other (MODAL: its even partials), so each is evened out to their average, slowly (no pumping)
+      const float wd = e[SPREAD], ek = 1 - std::exp(-1.f / (1.5f * sr));
+      for (int i = a; i < b; i++) { const float d = dw.d.tick(), w = dw.w.tick(), xl = sane(rout[0][i]), xr = sane(rout[1][i]);
+        pw[0] += ek * (xl * xl - pw[0]); pw[1] += ek * (xr * xr - pw[1]); const float avg = 0.5f * (pw[0] + pw[1]) + 1e-12f;
+        const float gl = std::max(0.3f, std::min(3.f, std::sqrt(avg / (pw[0] + 1e-12f)))), gr = std::max(0.3f, std::min(3.f, std::sqrt(avg / (pw[1] + 1e-12f))));
+        const float mid = 0.5f * (xl * gl + xr * gr), side = 0.5f * (xl * gl - xr * gr) * wd;
+        out[0][0][i] = in[0][0][i] * d + (mid + side) * w * 0.42f; out[0][1][i] = in[0][1][i] * d + (mid - side) * w * 0.42f; }
       return; }
     for (int i = a; i < b; i++) { const float d = dw.d.tick(), w = dw.w.tick();
       for (int c = 0; c < 2; c++) { const float x = hp[c].run(in[0][c][i], 0) * 0.25f; float acc = 0;

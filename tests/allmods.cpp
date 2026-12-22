@@ -850,6 +850,13 @@ int main(int argc, char** argv) {
         "cables":[{"f":1,"fp":"SEND","t":2,"tp":"IN"},{"f":1,"fp":"OUT","t":3,"tp":"IN"}]})", old); ui.clearPatch(); loadPatch(ui, old); bool sendA = false;
       for (auto& cb : ui.cables) if (cb.fromPort == 1 && cb.type == PType::Audio) sendA = true; chk(sendA, "an old session's SEND cable comes from SEND A"); }
     if (!ok) fails++; std::printf("MIXER: eight channels, mutes, two sends, SEND IN, RETURN:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
+  // RESONATOR's RINGS: every model in both channels, about as loud (it was all on the left: Rings' outputs are its two halves, not left and right)
+  { std::string bad; for (int md = 0; md < 6; md++) { Engine e2; e2.setSampleRate(RATE); Ui u2(e2); UiMod* o = u2.add("out", 300, 20); UiMod* ck = u2.add("clock", 0, 20); u2.set(ck, "sync", 0); u2.set(ck, "bpm", 120);
+      UiMod* v = u2.add("click", 50, 20); u2.connect(ck, "PULSE", v, "TRIG"); UiMod* r = u2.add("resonator", 150, 20); u2.set(r, "type", 3); u2.set(r, "rmodel", (float)md); u2.set(r, "mix", 1);
+      u2.connect(v, "OUT", r, "IN"); u2.connect(r, "OUT", o, "IN"); std::vector<float> L(BLOCK), R(BLOCK); double l = 0, rr = 0;
+      for (int b = 0; b < (int)(RATE * 4) / BLOCK; b++) { e2.render(L.data(), R.data(), BLOCK); for (int i = 0; i < BLOCK; i++) { l += r->m->out[0][0][i] * r->m->out[0][0][i]; rr += r->m->out[0][1][i] * r->m->out[0][1][i]; } }
+      e2.collectGarbage(); const double db = 10 * std::log10((rr + 1e-12) / (l + 1e-12)); if (std::fabs(db) > 2 || l < 1e-3) bad += " " + std::to_string(md) + " (" + std::to_string((int)std::lround(db)) + " dB)"; }
+    if (!bad.empty()) fails++; std::printf("RESONATOR RINGS: every model in both channels%s\n", bad.empty() ? "" : (bad + "  WRONG").c_str()); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }

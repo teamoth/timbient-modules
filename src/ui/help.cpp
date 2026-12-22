@@ -408,7 +408,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"resonator.oct", "Octave|Which octave the strings are tuned to."},
   {"resonator.decay", "Decay|How long the strings ring."},
   {"resonator.inharm", "Inharm|Pulls the overtones out of line: string-like towards bell-like. For MODAL, from a vibraphone's in-tune bar to a clanging bell."},
-  {"resonator.spread", "Width|How far the strings spread across left and right."},
+  {"resonator.spread", "Width|How far the strings spread across left and right. With RINGS: how far apart its two halves sit (its odd and even partials, or its two pickups); 0 puts it all in the middle."},
   // PHASER
   {"phaser.rate", "Rate|How fast it moves."},
   {"phaser.depth", "Depth|How far it moves: for CHORUS and VIBRATO, how much the pitch wavers."},
