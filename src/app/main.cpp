@@ -156,11 +156,26 @@ static const SDL_DialogFileFilter GROUP_FILTER[] = {{"Timbient group", "tmgroup"
 static void onFfmpegDialog(void*, const char* const* files, int) { if (files && files[0]) { std::lock_guard<std::mutex> l(dlgMx); DialogResult r{true, files[0]}; r.target = -4; dlgResults.push_back(r); } }   // RECORD STAGE: where FFmpeg is
 static void onGroupDialog(void*, const char* const* files, int) { if (files && files[0]) { std::lock_guard<std::mutex> l(dlgMx); DialogResult r{true, files[0]}; r.target = -3; dlgResults.push_back(r); } }   // ADD > GROUPS > OPEN A GROUP FILE
 // EXPORT WAV: where it goes (ud: the sound's file, and whether that was made just for this; a heap pair, freed here)
-static void onExportDialog(void* ud, const char* const* files, int) { auto* from = (std::pair<std::string, bool>*)ud; DialogResult r{false, files && files[0] ? files[0] : ""}; r.exporting = true; r.recFrom = from->first; r.temp = from->second; delete from;
-  std::lock_guard<std::mutex> l(dlgMx); dlgResults.push_back(r); }
-// where to save a recording that has just stopped: ud is the recording as it was made (a heap string, freed here)
-static void onRecDialog(void* ud, const char* const* files, int) { std::string* from = (std::string*)ud; DialogResult r{false, files && files[0] ? files[0] : ""}; r.recording = true; r.recFrom = *from; delete from;
-  std::lock_guard<std::mutex> l(dlgMx); dlgResults.push_back(r); }
+// Windows: when its newer dialog can't start, SDL answers "error" and then shows the older one, which answers again. So the two that carry
+// something to finish (an export, a recording) keep it here, by number, and take it only with a real answer: an error waits for the second.
+// (Before 0.61.1 the first answer freed it and the second used it freed: EXPORT WAV and a recording's SAVE AS closed the app on Windows)
+struct PendingSave { std::string from; bool temp = false; };
+static std::map<int, PendingSave> pendingExport, pendingRec; static int pendingNext = 1;
+static void* pendingAdd(std::map<int, PendingSave>& m, PendingSave p) { std::lock_guard<std::mutex> l(dlgMx); const int k = pendingNext++; m[k] = std::move(p); return (void*)(intptr_t)k; }
+static void onPendingDialog(std::map<int, PendingSave>& m, bool exporting, void* ud, const char* const* files) {
+  if (!files) return;   // an error: the older dialog follows
+  std::lock_guard<std::mutex> l(dlgMx); auto it = m.find((int)(intptr_t)ud); if (it == m.end()) return;   // (answered already)
+  DialogResult r{false, files[0] ? files[0] : ""}; r.exporting = exporting; r.recording = !exporting; r.recFrom = it->second.from; r.temp = it->second.temp; m.erase(it); dlgResults.push_back(r); }
+// EXPORT WAV: where it goes (the sound's file, and whether that was made just for this)
+static void onExportDialog(void* ud, const char* const* files, int) { onPendingDialog(pendingExport, true, ud, files); }
+// where to save a recording that has just stopped (the recording as it was made)
+static void onRecDialog(void* ud, const char* const* files, int) { onPendingDialog(pendingRec, false, ud, files); }
+// a starting place for a file dialog in the system's own spelling (Windows: backslashes; a forward one stops its newer dialog)
+static std::string dlgPath(std::string p) {
+#ifdef _WIN32
+  for (auto& c : p) if (c == '/') c = '\\';
+#endif
+  return p; }
 // a sound file chosen for a Sample or Grain Looper: ud carries the module id and the place (-1: fill the empty places, one per file)
 static void onAudioDialog(void* ud, const char* const* files, int) {
   if (!files) return; const intptr_t v = (intptr_t)ud; const int id = (int)(v >> 8), slot = (int)(v & 0xff) - 1; std::lock_guard<std::mutex> l(dlgMx);
@@ -342,7 +357,7 @@ int main(int argc, char** argv) {
     if (u->m->def->type == "sample") { const int ks = u->m->def->paramIndex("start"), kl = u->m->def->paramIndex("len"); if (ks >= 0) u->m->p[ks].store(0); if (kl >= 0) u->m->p[kl].store(1); }   // the whole of the new sound
     char t[48]; std::snprintf(t, 48, "KEPT: %.2fS", secs); ui.status(t, 4); histDirty = true; histT = 0.1f; dirty = true; saveT = 0.3f; };
   ui.onBrowseChanged = [&] { settings.set("autoPreview", Json::number(ui.br.autoPreview ? 1 : 0)); settings.set("browseWide", Json::number(ui.br.wide ? 1 : 0)); saveSettings(); };
-  ui.onBrowseFolder = [&]() { const std::string d = ui.br.dir; SDL_ShowOpenFolderDialog(onFolderDialog, nullptr, win, d.empty() ? nullptr : d.c_str(), false); };
+  ui.onBrowseFolder = [&]() { const std::string d = ui.br.dir; SDL_ShowOpenFolderDialog(onFolderDialog, nullptr, win, d.empty() ? nullptr : dlgPath(d).c_str(), false); };
   ui.onBrowseFile = [&](int id, int slot) { const UiMod* u = ui.byId(id); const bool many = slot < 0 && u && u->m->def->type == "sample";
     SDL_ShowOpenFileDialog(onAudioDialog, (void*)(((intptr_t)id << 8) | (intptr_t)(slot + 1)), win, AUDIO_FILTER, 1, nullptr, many); };
   // QWERTY MIDI: which computer key plays each of its 36 notes (C-0 to B-2), kept in the settings by name.
@@ -372,10 +387,10 @@ int main(int argc, char** argv) {
   // ---- EXPORT WAV: a module's sound (or the editor's, edits and all) to a WAV file, wherever you choose ----
   auto exportWav = [&](const std::string& from, std::string name, bool temp) {
     for (auto& ch : name) ch = (ch == '/' || ch == '\\' || ch == ':') ? ' ' : (char)std::tolower((unsigned char)ch);
-    if (name.size() > 4 && name.substr(name.size() - 4) == ".wav") name.resize(name.size() - 4); if (name.empty()) name = "sound";
+    { const size_t dot = name.rfind('.'); if (dot != std::string::npos && name.size() - dot <= 5) name.resize(dot); } if (name.empty()) name = "sound";   // (song.aif: song.wav)
     std::string dir = settings.str("exportDir"); if (dir.empty()) dir = recDir; if (dir.back() != '/' && dir.back() != '\\') dir += "/";
     const std::string start = dir + name + ".wav";
-    SDL_ShowSaveFileDialog(onExportDialog, new std::pair<std::string, bool>(from, temp), win, WAV_FILTER, 1, start.c_str()); };
+    SDL_ShowSaveFileDialog(onExportDialog, pendingAdd(pendingExport, {from, temp}), win, WAV_FILTER, 1, dlgPath(start).c_str()); };
   // ---- STAGE: a second window for a projector (the patch as you play, no menus, over a video) and the video folder ----
   std::string videoDir; { const char* vd = SDL_GetUserFolder(SDL_FOLDER_VIDEOS); videoDir = std::string(vd ? vd : store.dir.c_str()) + "Timbient Modules/"; }
   bool stageWant = false, recWant = false; StageRecorder stageRec; std::string ffmpegAt;
@@ -427,7 +442,7 @@ int main(int argc, char** argv) {
         if (rec.start(*curEng, recDir + nm)) ui.status("RECORDING"); else ui.status("COULD NOT START A RECORDING IN " + recDir, 6); }
       else { const std::string p = rec.path; if (Engine* src = curEng->blending()) rec.pump(*src); const bool got = rec.stop(*curEng); if (Module* o = outMod()) o->disp[1].store(0);
         if (got) { ui.status("RECORDING STOPPED: CHOOSE WHERE TO SAVE IT", 6);   // ask where it goes (it's safe in Documents / Timbient Modules / Recordings meanwhile)
-          SDL_ShowSaveFileDialog(onRecDialog, new std::string(p), win, WAV_FILTER, 1, p.c_str()); }
+          SDL_ShowSaveFileDialog(onRecDialog, pendingAdd(pendingRec, {p, false}), win, WAV_FILTER, 1, dlgPath(p).c_str()); }
         else { std::remove(p.c_str()); ui.status("NOTHING RECORDED"); } }
       return true; }
     if (ty == "midiout" && k == "pick") {   // MIDI OUT: choose the device
@@ -468,7 +483,7 @@ int main(int argc, char** argv) {
   ui.onSessionPick = [&](const std::string& path, bool blend) {   // as the system's window would have answered (the same way in, below)
     const size_t sl = path.find_last_of("/\\"); if (sl != std::string::npos) { settings.set("sessionDir", Json::string(path.substr(0, sl + 1))); saveSettings(); }
     std::lock_guard<std::mutex> l(dlgMx); DialogResult r{true, path}; if (blend) r.target = -2; dlgResults.push_back(r); };
-  ui.onSessionOther = [&](bool blend) { const std::string d = sessionsDir(); SDL_ShowOpenFileDialog(blend ? onBlendDialog : onOpenDialog, nullptr, win, JSON_FILTER, 1, d.c_str(), false); };
+  ui.onSessionOther = [&](bool blend) { const std::string d = sessionsDir(); SDL_ShowOpenFileDialog(blend ? onBlendDialog : onOpenDialog, nullptr, win, JSON_FILTER, 1, dlgPath(d).c_str(), false); };
   auto sessionChanged = [&] { return !markSaved && (savedSnap.empty() || (hpos >= 0 && hist[hpos] != savedSnap)); };   // (changed since it was opened, saved or started)
   auto autosaveData = [&] { Json j = serializePatch(ui); j.set("file", Json::string(curFile)); j.set("changed", Json::number(sessionChanged() ? 1 : 0)); return j; };
   auto soundPack = [&](const Json& data) {   // every sound a patch (or a group) uses, packed in base64 (to go inside its file)
@@ -494,7 +509,7 @@ int main(int argc, char** argv) {
       if (tag) fn = withKeyTag(fn, curEng->key.root.load(), curEng->key.scale.load(), curEng->tempo.bpm.load());   // "calm example (db_yo_72bpm)"
       if (fn.empty()) fn = "session"; saveName = fn + ".tmbnt";
       std::string start = saveName; if (!curFile.empty()) { const size_t sl = curFile.find_last_of("/\\"); if (sl != std::string::npos) start = curFile.substr(0, sl + 1) + saveName; }
-      SDL_ShowSaveFileDialog(onSaveDialog, nullptr, win, JSON_FILTER, 1, start.c_str()); });
+      SDL_ShowSaveFileDialog(onSaveDialog, nullptr, win, JSON_FILTER, 1, dlgPath(start).c_str()); });
     if (ui.ask) { ui.ask->check = settings.num("keyInName", 0) > 0.5 ? 1 : 0; ui.ask->checkLabel = "ADD KEY, SCALE AND BPM";
       if (!curFile.empty()) { std::string n = fileName(curFile); const size_t dot = n.rfind('.'); if (dot != std::string::npos && dot > 0) n.resize(dot); ui.ask->text = n; } } };   // a saved session: its own name to start from (NEW NAME: a random one)
   std::vector<std::string> dropLog;   // DROPOUT LOG (SETTINGS): the last dozen, newest last
@@ -548,7 +563,7 @@ int main(int argc, char** argv) {
     for (auto& n : names) { std::string s2 = n; for (auto& ch : s2) ch = (char)std::toupper((unsigned char)ch); q.items.push_back(s2); }
     const int nn = (int)names.size(); q.items.push_back("OPEN A GROUP FILE..."); q.items.push_back("SHOW THE GROUPS FOLDER");
     q.pick = [&, names, nn](int i) { if (i >= 1 && i <= nn) { addGroupFile(groupsDir + names[i - 1] + ".tmgroup"); return; }
-      if (i == nn + 1) { SDL_ShowOpenFileDialog(onGroupDialog, nullptr, win, GROUP_FILTER, 1, groupsDir.c_str(), false); return; }
+      if (i == nn + 1) { SDL_ShowOpenFileDialog(onGroupDialog, nullptr, win, GROUP_FILTER, 1, dlgPath(groupsDir).c_str(), false); return; }
       if (i == nn + 2) { SDL_CreateDirectory(groupsDir.c_str()); SDL_OpenURL(fileUrl(groupsDir).c_str()); ui.status("OPENING THE GROUPS FOLDER"); } };
     ui.openDropdown(q); };
   ui.onEditExport = [&](const std::string& name, const std::vector<float>& d, const std::vector<float>& r, float sr) {
