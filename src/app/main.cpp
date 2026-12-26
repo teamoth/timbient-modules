@@ -14,7 +14,7 @@
 #include "../engine/analyse.h"
 #include "midi.h"
 #include "stage.h"
-#include "engine/hitwatch.h"
+#include "../engine/hitwatch.h"
 #include <map>
 #include <cstdio>
 #include <fstream>
