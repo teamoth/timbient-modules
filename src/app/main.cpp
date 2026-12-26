@@ -26,7 +26,7 @@
 
 using namespace tb;
 
-static const char* VERSION = "0.61.2";
+static const char* VERSION = "0.62.0";
 static std::atomic<Engine*> gEngine{nullptr};   // the engine the sound card renders: the session on the screen (while blending, it plays the last one too)
 
 // ---------------- sound ----------------
