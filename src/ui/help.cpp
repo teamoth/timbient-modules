@@ -488,7 +488,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"lfo.sync", "Sync|Times the wave in beats of the session's tempo, so it moves in time."},
   {"out.rec", "Record|Records the whole session's sound to a WAV file. Tap again to stop: it asks where to save it (cancel, and it stays in Documents / Timbient Modules / Recordings)."},
   {"out.again", "Recordings|Opens Documents / Timbient Modules / Recordings, where recordings go unless you chose somewhere else."},
-  {"out.level", "Level|The main volume."},
+  {"out.level", "Level|The main volume. Past full scale, a safety limiter at the very end holds the peaks at -1 dB (only those: below that, nothing touches the sound). For squeezing it together, MASTER's GLUE."},
   {"out.low", "Low|More or less bass."},
   {"out.mid", "Mid|More or less middle."},
   {"out.high", "High|More or less treble."},

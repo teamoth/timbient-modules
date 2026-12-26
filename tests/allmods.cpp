@@ -310,7 +310,8 @@ int main(int argc, char** argv) {
   { ui.clearPatch(); UiMod* out = ui.add("out", 300, 20); UiMod* an = ui.add("analog", 0, 20); ui.connect(an, "OUT", out, "IN"); const int ak = an->m->def->paramIndex("atk"); const ParamDef& q = an->m->def->params[ak];
     const bool range = std::fabs(q.min - ATK_MIN) < 1e-7f && fmtParam(q, ATK_MIN, 0) == "0MS" && fmtParam(q, 0.0005f, 0) == "0.5MS" && fmtParam(q, 0.05f, 0) == "50MS";
     auto onset = [&](float atk, float& first, float& peak) { ui.set(an, "atk", atk); ui.set(an, "rel", 0.05f); run(eng, 1.5f); Event ev; ev.note = 48; ev.vel = 1; ev.len = 0.3f; eng.trigger(an->m->id, 0, ev);
-      std::vector<float> L(48), R(48); eng.render(L.data(), R.data(), 48); first = 0; peak = 0; for (int i = 0; i < 48; i++) { peak = std::max(peak, std::fabs(L[i])); if (i < 24) first += std::fabs(L[i]) / 24; } };
+      const int lat = eng.comp.win; std::vector<float> L(48 + lat), R(48 + lat); eng.render(L.data(), R.data(), 48 + lat); first = 0; peak = 0;   // (the master's limiter holds the sound back lat samples)
+      for (int i = 0; i < 48; i++) { peak = std::max(peak, std::fabs(L[lat + i])); if (i < 24) first += std::fabs(L[lat + i]) / 24; } };
     float f0, p0, f5, p5; onset(ATK_MIN, f0, p0); onset(0.0005f, f5, p5);
     const bool ok = range && p0 > 0.02f && f0 > f5 * 1.3f; if (!ok) fails++;
     std::printf("attack: least is 0 (%s); first samples at 0 %.3f of %.3f, at 0.5ms %.3f of %.3f%s\n", range ? "shown 0MS" : "NOT", f0, p0, f5, p5, ok ? "" : "  WRONG"); ui.clearPatch(); }
@@ -857,6 +858,13 @@ int main(int argc, char** argv) {
       for (int b = 0; b < (int)(RATE * 4) / BLOCK; b++) { e2.render(L.data(), R.data(), BLOCK); for (int i = 0; i < BLOCK; i++) { l += r->m->out[0][0][i] * r->m->out[0][0][i]; rr += r->m->out[0][1][i] * r->m->out[0][1][i]; } }
       e2.collectGarbage(); const double db = 10 * std::log10((rr + 1e-12) / (l + 1e-12)); if (std::fabs(db) > 2 || l < 1e-3) bad += " " + std::to_string(md) + " (" + std::to_string((int)std::lround(db)) + " dB)"; }
     if (!bad.empty()) fails++; std::printf("RESONATOR RINGS: every model in both channels%s\n", bad.empty() ? "" : (bad + "  WRONG").c_str()); }
+  // the master: a safety limiter at -1 dBFS (was a compressor from -18 dBFS that held a steady sound to about -8): quiet sounds pass untouched,
+  // loud ones reach the ceiling and stop there
+  { Compressor c; c.sr = 48000; std::string res; bool ok = true; const int N = 48000 * 2;
+    for (float db : {-12.f, 0.f, 12.f}) { std::vector<float> L(N), R(N); const float amp = std::pow(10.f, db / 20); for (int i = 0; i < N; i++) L[i] = R[i] = amp * std::sin(i * 0.0573f);
+      for (int b = 0; b < N; b += 256) c.process(&L[b], &R[b], std::min(256, N - b)); float pk = 0; for (int i = N / 2; i < N; i++) pk = std::max(pk, std::fabs(L[i]));
+      const float out = 20 * std::log10(pk), want = std::min(db, -1.f); if (std::fabs(out - want) > 0.2f) ok = false; char b[48]; std::snprintf(b, 48, " %+.0f->%+.1f", db, out); res += b; }
+    if (!ok) fails++; std::printf("master limiter (dBFS in->out):%s%s\n", res.c_str(), ok ? "" : "  WRONG"); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }

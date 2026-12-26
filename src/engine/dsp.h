@@ -138,19 +138,26 @@ struct Osc {
 inline void panGains(float p, float& l, float& r) { const float a = (clampf(p, -1, 1) + 1.f) * PI / 4.f; l = std::cos(a); r = std::sin(a); }
 
 // a gentle master compressor (like the web version's -18 dB / 3:1), with a soft safety limit after it
+// The master's safety limiter: leaves the sound alone until a peak would pass the ceiling (-1 dBFS), then turns just that down.
+// It looks 1.5 ms ahead (the sound waits that long), so the turning down is smooth and done by the time the peak arrives; it lets go
+// over about 150 ms. (Before 0.61.2 this was a compressor from -18 dBFS at 3:1 with nothing to make the level up again: a steady sound
+// could hardly pass -8 dBFS however far up OUTPUT went)
 struct Compressor {
-  float env = 0, sr = 48000, gainRed = 1;
+  enum { LA = 160 };   // room for the look-ahead (72 samples at 48 kHz, 144 at 96 kHz)
+  float sr = 48000, gainRed = 1, g = 1, env = 0;   // env: unused, kept so an engine's state can be copied as before
+  float dl[LA] = {}, dr[LA] = {}, req[LA], mins[LA]; double sum = 0; int pos = 0, win = 0;
+  void prime(int w) { win = w; for (int i = 0; i < LA; i++) { req[i] = 1; mins[i] = 1; } sum = win; g = 1; }
   void process(float* L, float* R, int n) {
-    const float thr = dbToGain(-18.f), ratio = 3.f, ka = 1.f - std::exp(-1.f / (0.02f * sr)), kr = 1.f - std::exp(-1.f / (0.4f * sr));
+    const int w = std::max(8, std::min((int)LA - 2, (int)std::lround(0.0015f * sr))); if (w != win) prime(w);
+    const float ceil = 0.891f, kr = 1.f - std::exp(-1.f / (0.15f * sr));   // -1 dBFS; letting go over ~150 ms
     for (int i = 0; i < n; i++) {
-      const float a = std::max(std::fabs(L[i]), std::fabs(R[i]));
-      env += (a - env) * (a > env ? ka : kr);
-      float g = 1.f;
-      if (env > thr) { const float over = 20.f * std::log10(env / thr); g = dbToGain(-over * (1.f - 1.f / ratio)); }
-      gainRed = g;
-      L[i] = std::tanh(sane(L[i]) * g * 0.95f) / 0.95f * 0.98f; R[i] = std::tanh(sane(R[i]) * g * 0.95f) / 0.95f * 0.98f;
-    }
-  }
+      const float xl = sane(L[i]), xr = sane(R[i]), a = std::max(std::fabs(xl), std::fabs(xr));
+      req[pos] = a > ceil ? ceil / a : 1.f;   // what this sample needs
+      float mn = 1.f; for (int k = 0; k <= win; k++) mn = std::min(mn, req[(pos + LA - k) % LA]);   // the least needed over the last win+1 samples
+      const int old = (pos + LA - win) % LA; sum += mn - mins[old]; mins[pos] = mn;   // smoothed over win samples: down to it when the sample comes out
+      const float t = std::min(1.f, (float)(sum / win)); g = t < g ? t : g + (t - g) * kr; gainRed = g;
+      const float ol = dl[old], orr = dr[old]; dl[pos] = xl; dr[pos] = xr; pos = (pos + 1) % LA;   // the sound, win samples late
+      L[i] = std::max(-1.f, std::min(1.f, ol * g)); R[i] = std::max(-1.f, std::min(1.f, orr * g)); } }   // (and never past full scale)
 };
 
 }  // namespace tb

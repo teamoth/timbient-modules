@@ -293,7 +293,7 @@ void Engine::block(float* L, float* R, int n) {
   // (an engine played inside another, as the one being left, doesn't blend itself: so CANCEL can turn a blend round seamlessly)
   if (Engine* src = nested ? nullptr : blendSrc.load(std::memory_order_acquire)) {
     if (!blendBegun) { blendBegun = true; src->recOn.store(false, std::memory_order_release);   // its recording carries on here,
-      comp.env = src->comp.env; comp.gainRed = src->comp.gainRed; }   // and its compressor, just as it was (so the switch itself changes nothing)
+      comp = src->comp; }   // and its limiter, just as it was, the sound it was holding back too (so the switch itself changes nothing)
     src->nested = true; src->block(blendL, blendR, n); src->nested = false;
     const double to = blendTo.exchange(-1); if (to >= 0) blendLen = blendPos + std::max(0.05, to) * sr;   // NOW
     const float set = blendSetTo.exchange(-1); if (set >= 0) blendAim = std::min(1.0, (double)set) * blendLen;   // by hand: glides there (a sweep end to end in 0.15 s at most), so no clicks
