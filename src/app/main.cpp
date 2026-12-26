@@ -924,7 +924,13 @@ int main(int argc, char** argv) {
     for (int j = 0; j < GH; j++) for (int i = 0; i < GW; i++) { const float v = (f->y[(size_t)((j * 2 + 1) * f->h / (GH * 2)) * f->w + (size_t)((i * 2 + 1) * f->w / (GW * 2))] - 16) / 219.f; g[(size_t)j * GW + i] = v; tot += v; }
     double mv = 0; if (R.small.size() == g.size()) for (size_t k = 0; k < g.size(); k++) mv += std::fabs(g[k] - R.small[k]);
     m->disp[10].store(clampf((float)(tot / g.size()), 0, 1)); m->disp[11].store(R.small.size() == g.size() ? clampf((float)(mv / g.size()) * 6, 0, 1) : 0.f); R.small.swap(g); };
-  auto stageSrc = [&](UiMod* u, float fdt) { StageSrc s = stageSrc0(u, fdt); measure(u->m, s.fr); return s; };
+  // MOSH: each STAGE's VIDEO and VIDEO B moshed (each its own), snapped clean by a trigger into MOSH
+  std::map<const Module*, std::pair<Mosher, Mosher>> moshers; std::map<const Module*, float> moshSeen;
+  auto stageSrc = [&](UiMod* u, float fdt) { StageSrc s = stageSrc0(u, fdt); measure(u->m, s.fr);
+    Module* m = u->m; const int mi = m->def->paramIndex("mosh"); const float amt = mi < 0 ? 0.f : clampf(m->eff[mi].load(std::memory_order_relaxed), 0, 1);
+    bool snap = false; { const float c = m->disp[12].load(); auto it = moshSeen.find(m); if (it == moshSeen.end()) moshSeen[m] = c; else if (it->second != c) { it->second = c; snap = true; } }
+    auto& M = moshers[m]; if (amt <= 0.001f) { M.first.reset(); M.second.reset(); return s; }
+    if (s.fr) s.fr = M.first.step(s.fr, amt, snap); if (s.frB) s.frB = M.second.step(s.frB, amt, snap); return s; };
   auto findStage = [](const std::vector<std::unique_ptr<UiMod>>& ms) -> UiMod* { for (auto& up : ms) if (up->m->def->type == "stage") return up.get(); return nullptr; };
   letterReport = [&]() -> std::string { char sc[16]; std::snprintf(sc, 16, "%.1fX", scale);
     if (letters == 2) return "THE CLASSIC LETTERS";

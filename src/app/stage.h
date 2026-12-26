@@ -14,6 +14,18 @@ namespace tb {
 // a frame: its brightness (w x h) and colour (cb, cr: cw x ch, half the size)
 struct VideoFrame { std::vector<uint8_t> y, cb, cr; int w = 0, h = 0, cw = 0, ch = 0; unsigned seq = 0; double t = 0; };
 
+// MOSH: datamoshing. Each new frame of the source moves what's already showing along the source's own movement (found square by square),
+// instead of being drawn fresh. amount 0: the source as it is. Up to 0.5 it drags and smears, fading back to the source; past 0.5 it
+// blooms: each square keeps drifting the way it last moved and the colour changes pile up and wrap round, as a video whose key frames
+// were dropped and whose in-between frames repeat. Works on a smaller copy (at most 320 across). snap: start again from the source
+struct Mosher {
+  const VideoFrame* step(const VideoFrame* in, float amount, bool snap);
+  void reset() { have = false; }
+ private:
+  VideoFrame out; std::vector<float> Y, U, V, Y2, U2, V2, pY, pU, pV, cY, cU, cV, vx, vy;
+  int W = 0, H = 0, sc = 1; unsigned lastSeq = 0, outSeq = 0; const VideoFrame* lastIn = nullptr; bool have = false;
+};
+
 // one clip, playing round and round. latest() copies the newest frame (seq goes up with each new one)
 struct VideoPlayer {
   explicit VideoPlayer(const std::string& path, float startAt = -1);   // startAt: where to begin (0-1 of the way through), or the start

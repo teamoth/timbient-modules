@@ -350,3 +350,47 @@ bool StageRecorder::stop() {
 }
 
 }  // namespace tb
+
+namespace tb {
+const VideoFrame* Mosher::step(const VideoFrame* in, float amount, bool snap) {
+  if (!in || in->w <= 0 || in->h <= 0 || in->y.empty() || amount <= 0.001f) { have = false; return in; }
+  if (have && !snap && in == lastIn && in->seq == lastSeq) return &out;   // no new frame: as it was
+  lastIn = in; lastSeq = in->seq;
+  const int s = std::max(1, (in->w + 319) / 320), w = std::max(8, in->w / s), h = std::max(8, in->h / s); const size_t n = (size_t)w * h;
+  if (w != W || h != H || s != sc) { W = w; H = h; sc = s; have = false; for (auto* v : {&Y, &U, &V, &Y2, &U2, &V2, &pY, &pU, &pV, &cY, &cU, &cV}) v->assign(n, 0.f); vx.assign((size_t)(W / 8 + 1) * (H / 8 + 1), 0.f); vy = vx; }
+  // the new frame, smaller: brightness, and colour (centred on 0)
+  const bool chroma = in->cw > 0 && (int)in->cb.size() == in->cw * in->ch;
+  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { const int sx = std::min(in->w - 1, x * s), sy = std::min(in->h - 1, y * s); const size_t i = (size_t)y * W + x;
+    cY[i] = in->y[(size_t)sy * in->w + sx];
+    if (chroma) { const size_t ci = (size_t)std::min(in->ch - 1, sy / 2) * in->cw + std::min(in->cw - 1, sx / 2); cU[i] = in->cb[ci] - 128.f; cV[i] = in->cr[ci] - 128.f; } else cU[i] = cV[i] = 0; }
+  if (!have || snap) { Y = cY; U = cU; V = cV; std::fill(vx.begin(), vx.end(), 0.f); std::fill(vy.begin(), vy.end(), 0.f); have = true; }
+  else {
+    const float MO = std::min(1.f, amount), bl = MO > 0.5f ? (MO - 0.5f) * 2 : 0.f, mo = MO < 0.5f ? MO * 2 * 0.96f : 0.96f + 0.04f * bl;   // mo: how much stays moved; bl: the bloom
+    double md = 0; for (size_t i = 0; i < n; i += 3) md += std::fabs(cY[i] - pY[i]); md /= (double)((n + 2) / 3);
+    const float rk = md > 30 ? 0.f : 0.35f + 0.65f * bl, g = 1.f + 1.6f * bl;   // a cut: nothing of its change carried in (the dropped key frame)
+    const int MB = 8, SR = 8, bw = W / MB + 1;
+    auto clampi = [](int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; };
+    for (int by = 0; by < H; by += MB) for (int bx = 0; bx < W; bx += MB) {
+      int bdx = 0, bdy = 0; float best = 1e30f;   // where this square was in the last frame
+      for (int dy = -SR; dy <= SR; dy += 2) for (int dx = -SR; dx <= SR; dx += 2) { float sad = 2.f * (std::abs(dx) + std::abs(dy));
+        for (int y = by; y < by + MB && y < H; y += 2) for (int x = bx; x < bx + MB && x < W; x += 2) sad += std::fabs(cY[(size_t)y * W + x] - pY[(size_t)clampi(y + dy, 0, H - 1) * W + clampi(x + dx, 0, W - 1)]);
+        if (sad < best) { best = sad; bdx = dx; bdy = dy; } }
+      const int bi = (by / MB) * bw + bx / MB; vx[bi] = vx[bi] * 0.85f * bl + bdx; vy[bi] = vy[bi] * 0.85f * bl + bdy;   // blooming: it keeps drifting the way it went
+      const int ddx = (int)std::lround(vx[bi]), ddy = (int)std::lround(vy[bi]);
+      float dU = 0, dV = 0; int nn = 0;   // the colour's change, for the whole square (coarse, as video's colour is)
+      for (int y = by; y < by + MB && y < H; y++) for (int x = bx; x < bx + MB && x < W; x++) { const size_t a = (size_t)y * W + x, b = (size_t)clampi(y + bdy, 0, H - 1) * W + clampi(x + bdx, 0, W - 1); dU += cU[a] - pU[b]; dV += cV[a] - pV[b]; nn++; }
+      dU /= std::max(1, nn); dV /= std::max(1, nn);
+      for (int y = by; y < by + MB && y < H; y++) for (int x = bx; x < bx + MB && x < W; x++) {
+        const size_t a = (size_t)y * W + x, from = (size_t)clampi(y + ddy, 0, H - 1) * W + clampi(x + ddx, 0, W - 1), was = (size_t)clampi(y + bdy, 0, H - 1) * W + clampi(x + bdx, 0, W - 1);
+        float yy = Y[from] + (cY[a] - pY[was]) * rk, uu = U[from] + (bl > 0 ? dU : cU[a] - pU[was]) * rk * g, vv = V[from] + (bl > 0 ? dV : cV[a] - pV[was]) * rk * g;
+        yy = yy * mo + cY[a] * (1 - mo); uu = uu * mo + cU[a] * (1 - mo); vv = vv * mo + cV[a] * (1 - mo);
+        Y2[a] = std::max(0.f, std::min(255.f, yy)); U2[a] = std::fmod(uu + 128.f + 2560.f, 256.f) - 128.f; V2[a] = std::fmod(vv + 128.f + 2560.f, 256.f) - 128.f; } }   // colour past its range wraps round
+    Y.swap(Y2); U.swap(U2); V.swap(V2); }
+  pY = cY; pU = cU; pV = cV;
+  // out, as a frame like the source's (colour at half size)
+  out.w = W; out.h = H; out.cw = (W + 1) / 2; out.ch = (H + 1) / 2; out.y.resize(n); out.cb.resize((size_t)out.cw * out.ch); out.cr.resize((size_t)out.cw * out.ch);
+  for (size_t i = 0; i < n; i++) out.y[i] = (uint8_t)std::lround(Y[i]);
+  for (int y = 0; y < out.ch; y++) for (int x = 0; x < out.cw; x++) { const size_t a = (size_t)std::min(H - 1, y * 2) * W + std::min(W - 1, x * 2);
+    out.cb[(size_t)y * out.cw + x] = (uint8_t)std::max(0.f, std::min(255.f, U[a] + 128.f)); out.cr[(size_t)y * out.cw + x] = (uint8_t)std::max(0.f, std::min(255.f, V[a] + 128.f)); }
+  out.seq = ++outSeq; out.t = in->t; return &out; }
+}  // namespace tb
