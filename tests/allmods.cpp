@@ -1,3 +1,4 @@
+#include "../src/engine/hitwatch.h"
 #include <set>
 #include <ctime>
 #include <thread>
@@ -865,6 +866,14 @@ int main(int argc, char** argv) {
       for (int b = 0; b < N; b += 256) c.process(&L[b], &R[b], std::min(256, N - b)); float pk = 0; for (int i = N / 2; i < N; i++) pk = std::max(pk, std::fabs(L[i]));
       const float out = 20 * std::log10(pk), want = std::min(db, -1.f); if (std::fabs(out - want) > 0.2f) ok = false; char b[48]; std::snprintf(b, 48, " %+.0f->%+.1f", db, out); res += b; }
     if (!ok) fails++; std::printf("master limiter (dBFS in->out):%s%s\n", res.c_str(), ok ? "" : "  WRONG"); }
+  // STAGE's HIT: a flare in one corner of a still picture is one hit; steady movement and HIT SENS 0 none; and each comes out of HIT as a trigger
+  { auto pic = [](float corner, float all) { std::vector<float> g(40 * 24, all); for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) g[(size_t)y * 40 + x] = corner; return g; };
+    int flare = 0, steady = 0, off = 0; { HitWatch h; for (int i = 0; i < 90; i++) if (h.look(pic(i >= 45 ? 0.8f : 0.2f, 0.2f), 1 / 30.f, 0.5f) > 0) flare++; }
+    { HitWatch h; for (int i = 0; i < 90; i++) if (h.look(pic(i & 1 ? 0.3f : 0.2f, i & 1 ? 0.3f : 0.2f), 1 / 30.f, 0.5f) > 0 && i > 30) steady++; }
+    { HitWatch h; for (int i = 0; i < 90; i++) if (h.look(pic(i >= 45 ? 1.f : 0.f, 0.f), 1 / 30.f, 0.f) > 0) off++; }
+    ui.clearPatch(); UiMod* st = ui.add("stage", 0, 20); run(eng, 0.05f); const int f0 = st->m->fires[2].load(); for (int i = 0; i < 3; i++) { st->m->disp[14].store(0.7f); st->m->disp[13].store(st->m->disp[13].load() + 1); run(eng, 0.05f); }
+    const int fired = st->m->fires[2].load() - f0; const bool ok = flare == 1 && steady == 0 && off == 0 && fired == 3; if (!ok) fails++;
+    std::printf("STAGE HIT: a flare %d, steady movement %d, sens 0 %d; triggers out %d of 3%s\n", flare, steady, off, fired, ok ? "" : "  WRONG"); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }

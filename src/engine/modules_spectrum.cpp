@@ -49,12 +49,15 @@ struct Stage : Module {
   void trig(int port, const Event&) override { if (port == 0) next(); else if (port == 1) disp[12].store(disp[12].load() + 1); }   // MOSH: the app sees disp[12] go up, and snaps the picture clean
   void action(const std::string& k) override { if (k == "next") next(); }
   // BRIGHT and MOVEMENT: how light the picture is and how much it's moving, as modulation (the app measures them: disp[10], disp[11])
-  float br = 0, mv = 0;
+  // HIT: a trigger when something in the picture jumps (the app spots it: disp[14] how hard, then disp[13] goes up)
+  float br = 0, mv = 0, hitSeen = -1;
   void render(int a, int b) override { modPorts = true; const float k = 1 - std::exp(-(b - a) / sr / 0.08f);
     br += (clampf(disp[10].load(std::memory_order_relaxed), 0, 1) - br) * k; mv += (clampf(disp[11].load(std::memory_order_relaxed), 0, 1) - mv) * k;
-    modOut[0] = br * 2 - 1; modOut[1] = mv * 2 - 1; }
+    modOut[0] = br * 2 - 1; modOut[1] = mv * 2 - 1;
+    const float h = disp[13].load(std::memory_order_acquire); if (hitSeen < 0) hitSeen = h;
+    if (h != hitSeen) { hitSeen = h; eng->pos = a; Event ev; ev.vel = clampf(disp[14].load(std::memory_order_relaxed), 0.3f, 1); emit(2, ev); } }
 };
-static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Trig}, {"MOSH", PType::Trig}}, {{"BRIGHT", PType::Mod}, {"MOVEMENT", PType::Mod}},
+static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Trig}, {"MOSH", PType::Trig}}, {{"BRIGHT", PType::Mod}, {"MOVEMENT", PType::Mod}, {"HIT", PType::Trig}},
   {ST("clip", "VIDEO", 1, 64, 1), stepper(ST("pix", "PIXEL SIZE", 1, 12, 3)), pct("fade", "FADE", 0.8f),
    fmt(pr("speed", "SPEED", 0, 2, 1), [](float v) { char b[16]; std::snprintf(b, 16, "X%.2f", v); return std::string(b); }),
    ACT("open", "STAGE WINDOW"), ACT("next", "NEXT VIDEO"), ACT("folder", "VIDEO FOLDER"),
@@ -65,6 +68,6 @@ static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Tr
    fmt(pr("contrast", "CONTRAST", 0, 2, 1), [](float v) { char b[16]; std::snprintf(b, 16, "%.0f%%", v * 100); return std::string(b); }),
    fmt(pr("dir", "DIRECTION", 0, 1, 0), [](float v) { return std::string(v < 0.5f ? "FORWARDS" : "BACKWARDS"); }),
    OP("startat", "START AT", {"START", "RANDOM"}, 1), OP("nextdoes", "ON NEXT", {"NEW CLIP", "SAME CLIP", "RANDOM"}, 2), OP("ends", "AT THE END", {"LOOP", "BOUNCE"}, 0),
-         fmt(ST("clipb", "VIDEO B", 0, 64, 0), [](float v) { char b[16]; if (v < 0.5f) return std::string("OFF"); std::snprintf(b, 16, "%.0f", v); return std::string(b); }), pct("mix", "MIX", 0), OP("source", "SOURCE", {"CLIPS", "CAMERA", "PIXELS"}, 0), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0), ACT("rec", "RECORD STAGE"), stepper(ST("pixb", "PIXELS B", 1, 12, 3)), pct("mosh", "MOSH", 0)}, 46, 68, false, [] { return new Stage(); }});
+         fmt(ST("clipb", "VIDEO B", 0, 64, 0), [](float v) { char b[16]; if (v < 0.5f) return std::string("OFF"); std::snprintf(b, 16, "%.0f", v); return std::string(b); }), pct("mix", "MIX", 0), OP("source", "SOURCE", {"CLIPS", "CAMERA", "PIXELS"}, 0), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0), ACT("rec", "RECORD STAGE"), stepper(ST("pixb", "PIXELS B", 1, 12, 3)), pct("mosh", "MOSH", 0), pct("hitsens", "HIT SENS", 0.5f)}, 46, 68, false, [] { return new Stage(); }});
 
 }  // namespace tb

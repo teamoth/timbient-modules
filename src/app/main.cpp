@@ -14,6 +14,7 @@
 #include "../engine/analyse.h"
 #include "midi.h"
 #include "stage.h"
+#include "engine/hitwatch.h"
 #include <map>
 #include <cstdio>
 #include <fstream>
@@ -875,7 +876,7 @@ int main(int argc, char** argv) {
   std::map<std::string, VSlot> vids; std::vector<std::string> clips; float clipsT = 0; std::map<const Module*, float> nextSeen;   // (each STAGE's count of NEXTs, as last seen)
   auto rand01 = [] { static uint32_t r = (uint32_t)SDL_GetTicksNS() | 1u; r ^= r << 13; r ^= r >> 17; r ^= r << 5; return (r >> 8) / 16777216.f; };
   struct StageSrc { const VideoFrame* fr = nullptr; const VideoFrame* frB = nullptr; int px = 3, pxB = 3; float fade = 0; StageLook look; StageFx fx; bool folded = false; std::string name, note; };
-  struct StageRun { int id = -1; float wander = 0, turn = 0, flowT = 0; unsigned seed = 1, lastSeq = 0; const VideoFrame* lastFr = nullptr; std::vector<float> small; };   // each STAGE's own goings-on: where DRIFT and SPIN have got to, and what BRIGHT and MOVEMENT last saw
+  struct StageRun { int id = -1; float wander = 0, turn = 0, flowT = 0; unsigned seed = 1, lastSeq = 0; const VideoFrame* lastFr = nullptr; std::vector<float> small; HitWatch hit; float sinceFrame = 0, nextAt = 0; };   // each STAGE's own goings-on: where DRIFT and SPIN have got to, and what BRIGHT and MOVEMENT last saw
   std::map<const Module*, StageRun> stageRuns; StageTrail trNew, trOld, trPrev, trNewB, trOldB, trPrevB;
   // the picture: VIDEO, and VIDEO B (each at its own PIXEL SIZE, each with its own effects' memory) dissolved into it by MIX
   std::vector<uint8_t> layerB;
@@ -918,15 +919,21 @@ int main(int argc, char** argv) {
       std::string nb = clips[(size_t)((cb - 1) % n)]; nb = nb.substr(0, nb.find_last_of('.')); for (auto& ch : nb) ch = (char)std::toupper((unsigned char)ch); s.name += " + " + nb; }   // (both names under the picture)
     return s; };
   // BRIGHT and MOVEMENT: how light the picture is, and how much it changed since the last frame (on a 40 x 24 grid), for STAGE's outputs
-  auto measure = [&](Module* m, const VideoFrame* f) { StageRun& R = stageRuns[m]; if (!f || f->w <= 0 || f->y.empty()) { m->disp[10].store(0); m->disp[11].store(0); R.small.clear(); return; }
-    if (f == R.lastFr && f->seq == R.lastSeq) return; R.lastFr = f; R.lastSeq = f->seq;
+  // and HIT: the moment something in it jumps. A change of clip isn't one (so HIT can be plugged into NEXT without running away)
+  auto measure = [&](Module* m, const VideoFrame* f, float fdt) { StageRun& R = stageRuns[m]; R.sinceFrame += fdt;
+    { const float nx = m->disp[0].load(); if (nx != R.nextAt) { R.nextAt = nx; R.hit.quiet = 0.4f; } }
+    if (!f || f->w <= 0 || f->y.empty()) { m->disp[10].store(0); m->disp[11].store(0); R.small.clear(); R.hit.restart(); return; }
+    if (f == R.lastFr && f->seq == R.lastSeq) return; const bool other = f != R.lastFr; R.lastFr = f; R.lastSeq = f->seq;
     const int GW = 40, GH = 24; std::vector<float> g((size_t)GW * GH); double tot = 0;
     for (int j = 0; j < GH; j++) for (int i = 0; i < GW; i++) { const float v = (f->y[(size_t)((j * 2 + 1) * f->h / (GH * 2)) * f->w + (size_t)((i * 2 + 1) * f->w / (GW * 2))] - 16) / 219.f; g[(size_t)j * GW + i] = v; tot += v; }
     double mv = 0; if (R.small.size() == g.size()) for (size_t k = 0; k < g.size(); k++) mv += std::fabs(g[k] - R.small[k]);
-    m->disp[10].store(clampf((float)(tot / g.size()), 0, 1)); m->disp[11].store(R.small.size() == g.size() ? clampf((float)(mv / g.size()) * 6, 0, 1) : 0.f); R.small.swap(g); };
+    m->disp[10].store(clampf((float)(tot / g.size()), 0, 1)); m->disp[11].store(R.small.size() == g.size() ? clampf((float)(mv / g.size()) * 6, 0, 1) : 0.f); 
+    if (other) R.hit.restart(); const int hk = m->def->paramIndex("hitsens"); const float hv = hk < 0 ? 0.f : R.hit.look(g, R.sinceFrame, clampf(m->eff[hk].load(std::memory_order_relaxed), 0, 1)); R.sinceFrame = 0;
+    if (hv > 0) { m->disp[14].store(hv); m->disp[13].store(m->disp[13].load() + 1, std::memory_order_release); }
+    R.small.swap(g); };
   // MOSH: each STAGE's VIDEO and VIDEO B moshed (each its own), snapped clean by a trigger into MOSH
   std::map<const Module*, std::pair<Mosher, Mosher>> moshers; std::map<const Module*, float> moshSeen;
-  auto stageSrc = [&](UiMod* u, float fdt) { StageSrc s = stageSrc0(u, fdt); measure(u->m, s.fr);
+  auto stageSrc = [&](UiMod* u, float fdt) { StageSrc s = stageSrc0(u, fdt); measure(u->m, s.fr, fdt);
     Module* m = u->m; const int mi = m->def->paramIndex("mosh"); const float amt = mi < 0 ? 0.f : clampf(m->eff[mi].load(std::memory_order_relaxed), 0, 1);
     bool snap = false; { const float c = m->disp[12].load(); auto it = moshSeen.find(m); if (it == moshSeen.end()) moshSeen[m] = c; else if (it->second != c) { it->second = c; snap = true; } }
     auto& M = moshers[m]; if (amt <= 0.001f) { M.first.reset(); M.second.reset(); return s; }
