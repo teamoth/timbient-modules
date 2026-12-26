@@ -921,7 +921,7 @@ int main(int argc, char** argv) {
   // BRIGHT and MOVEMENT: how light the picture is, and how much it changed since the last frame (on a 40 x 24 grid), for STAGE's outputs
   // and HIT: the moment something in it jumps. A change of clip isn't one (so HIT can be plugged into NEXT without running away)
   auto measure = [&](Module* m, const VideoFrame* f, float fdt) { StageRun& R = stageRuns[m]; R.sinceFrame += fdt;
-    { const float nx = m->disp[0].load(); if (nx != R.nextAt) { R.nextAt = nx; R.hit.quiet = 0.4f; } }
+    { const float nx = m->disp[0].load(); if (nx != R.nextAt) { R.nextAt = nx; R.hit.restart(); R.hit.quiet = 0.5f; } }
     if (!f || f->w <= 0 || f->y.empty()) { m->disp[10].store(0); m->disp[11].store(0); R.small.clear(); R.hit.restart(); return; }
     if (f == R.lastFr && f->seq == R.lastSeq) return; const bool other = f != R.lastFr; R.lastFr = f; R.lastSeq = f->seq;
     const int GW = 40, GH = 24; std::vector<float> g((size_t)GW * GH); double tot = 0;
