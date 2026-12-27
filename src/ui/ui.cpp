@@ -794,7 +794,7 @@ void Ui::lensTick(float dt, const LensBack& back) {
   const auto prevAt = stagePrevAt; const int vx = viewX, vy = viewY; std::vector<uint32_t> cols;
   for (auto& up : mods) { UiMod& u = *up; if (!u.lens || u.lens->num < 1) continue; LensUi& L = *u.lens; L.wait += dt; lensPlace(u);
     Module* m = u.m; const ModuleDef* d = m->def; auto P = [&](const char* k) { return m->p[d->paramIndex(k)].load(std::memory_order_relaxed); }; auto E = [&](const char* k) { return m->eff[d->paramIndex(k)].load(std::memory_order_relaxed); };
-    const int sees = (int)std::lround(P("sees")), W = L.ew, H = L.eh; const bool vid = sees != 0 && back.W > 0 && (int)back.px.size() == back.W * back.H;
+    const int sees = (int)std::lround(P("sees")), W = L.ew, H = L.eh; const bool vid = (sees == 1 || (sees == 2 && stageOpen)) && back.W > 0 && (int)back.px.size() == back.W * back.H;   // (BOTH: what is there to be seen, so no video unless the stage window is showing it)
     uint64_t sig = 1469598103934665603ull; auto mix = [&](int v) { sig = (sig ^ (uint64_t)(uint32_t)v) * 1099511628211ull; };
     for (int v : {sees, (int)vid, (int)cables.size(), (int)pal[25]}) mix(v); if (vid) for (int v : {vx, vy, back.W, back.H}) mix(v);
     if (sees != 1) for (auto& q : mods) { mix(q->m->id); mix(q->x); mix(q->y); mix(q->fold); mix(geom(*q).h); mix(geom(*q).w); }

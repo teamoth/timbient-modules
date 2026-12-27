@@ -945,6 +945,10 @@ int main(int argc, char** argv) {
         chk("frame on the stage", tab, tab == 1); chk("module", title, title == 0); le->stageHide = false; }
       ui.clearPatch(); le = ui.add("lens", 60, 60); UiMod* v2 = ui.add("pluck", 420, 60); ui.connect(le, 0, v2, 0); go(0.1f); le->lens->x = 200; le->lens->y = 50; le->lens->w = 160; le->lens->h = 80; go(1);
       const int own = go(3, [&](int i) { if (i % 15 == 0) { le->m->disp[16 + (le->lens->sent % 8) * 2].store(2); le->m->disp[17 + (le->lens->sent % 8) * 2].store(1); le->lens->sent++; le->m->disp[15].store((float)le->lens->sent); } }); chk("own cable, 6 sent:", own, own == 6); }
+    // the video: BOTH sees it only while the stage window is showing it; VIDEO always; PATCH never
+    { ui.clearPatch(); ui.viewX = ui.viewY = 0; UiMod* z = ui.add("lens", 20, 60); c.beginFrame(); ui.draw(c, 0.03f); z->lens->x = 300; z->lens->y = 200; auto& B = ui.lensBack; B.W = 700; B.H = 400; B.ox = B.oy = 0; B.px.assign(700 * 400, 130); const bool so = ui.stageOpen; std::string got;
+      for (int open = 0; open < 2; open++) for (int sees = 0; sees < 3; sees++) { ui.stageOpen = open; ui.set(z, "sees", (float)sees); c.beginFrame(); ui.draw(c, 0.03f); bool v = false; for (uint8_t q : z->lens->view) if (q == 130) v = true; got += v ? '1' : '0'; }
+      ui.stageOpen = so; B = Ui::LensBack(); if (got != "010011") ok = false; say += " | video seen (window off, on) " + got; }
     // the pointer: its number moves the frame, a corner sizes it; and what looking costs
     { ui.clearPatch(); ui.viewX = ui.viewY = 0; UiMod* z = ui.add("lens", 60, 60); c.beginFrame(); ui.draw(c, 0.03f); LensUi& F = *z->lens; F.x = 300; F.y = 200; F.w = 60; F.h = 40;
       auto dragIt = [&](int x0, int y0, int x1, int y1) { ui.pointerDown((float)x0, (float)y0); ui.pointerMove((float)x1, (float)y1); ui.pointerUp((float)x1, (float)y1); };

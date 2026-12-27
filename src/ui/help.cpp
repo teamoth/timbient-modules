@@ -582,7 +582,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"scenes.stag", "Stagger|0: every setting moves together. Higher: they set off and arrive at different times, so the change is harder to pin down."},
   {"scenes.movx", "Move X|Where the marker is, left to right. Turn it by hand or MIDI, or plug in something slow: an LFO, CHAOS, a LENS."},
   {"scenes.movy", "Move Y|Where the marker is, bottom to top."},
-  {"lens.sees", "Sees|What it looks at: the PATCH (cables and modules), the VIDEO behind it on the stage (seen here even with the stage window closed), or BOTH. Its own cables are left out, so it can't play itself."},
+  {"lens.sees", "Sees|What it looks at: the PATCH (cables and modules), the VIDEO behind the patch on the stage, or BOTH. With the stage window off there is no video behind the patch, so BOTH sees only the patch; VIDEO still sees it, as it would lie on the stage. Its own cables are left out, so it can't play itself."},
   {"lens.sens", "Sensitivity|How little movement it takes to play a note: low, only big movements; high, the smallest. 0: none."},
   {"lens.space", "Spacing|The least time between notes, however much is moving. Longer is calmer."},
   {"lens.size", "Size|How big its frame is, of the size you drew it, growing from its middle. Modulated, it breathes: a wide frame catches more, and what moves plays a different note as the rows stretch."},
