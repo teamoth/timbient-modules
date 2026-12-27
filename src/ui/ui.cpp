@@ -62,7 +62,7 @@ static int typeCol(PType t) { return t == PType::Audio ? 43 : t == PType::Trig ?
 // the ADD menu, in the web version's order (types not built yet are skipped)
 static const std::vector<std::pair<std::string, std::vector<std::string>>> MENU = {
   {"RHYTHM", {"clock", "tracker", "sixteen", "keys", "clump", "bursts", "orbits", "hops", "walker", "tombola", "tools", "nloop", "journey", "midi", "midiout", "qwerty"}},
-  {"VOICES", {"tone", "pluck", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "drone", "chaos", "noinput", "audioin"}},
+  {"VOICES", {"tone", "pluck", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "bow", "complex", "pulsar", "scan", "drone", "chaos", "radio", "noinput", "audioin"}},
   {"PROCESS", {"amp", "vca", "filter", "phaser", "echo", "reverb", "pitchshift", "stretch", "resonator", "ducker", "looper", "tape", "comp", "limit", "master", "mixer", "xfade", "level", "listen", "pitchnotes", "spectrum"}},
   {"MOD", {"lfo", "env", "rand", "follow"}},
   {"MISC", {"notes", "stage", "lens", "scenes"}}};
@@ -176,6 +176,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
     {"drone", {"tuning", "voices", "skey", "sscale", "|", "pitch", "glide", "oct", "detune", "|", "push", "edge", "tone", "swell", "echo", "|", "pan", "width", "level"}},
     {"chaos", {"fa", "fb", "ba", "bb", "loop", "|", "cut", "res", "sweep", "|", "skey", "sscale", "oct", "moddepth", "moddir", "|", "pan", "width", "level"}},
     {"scenes", {"save", "leave", "|", "drift", "then", "rest", "stag", "|", "movx", "movy"}},
+    {"radio", {"dial", "seek", "drift", "|", "stat", "whis", "crack", "hum", "|", "sig", "fading", "skey", "sscale", "|", "pan", "width", "level"}},
     {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
     {"lens", {"sees", "sens", "space", "|", "size", "movx", "movy", "|", "vel", "chance", "range", "oct", "|", "moddepth", "moddir"}},
     {"mixer", {"chans", "|", "l1", "p1", "s1", "b1", "|", "l2", "p2", "s2", "b2", "|", "l3", "p3", "s3", "b3", "|", "l4", "p4", "s4", "b4", "|", "l5", "p5", "s5", "b5", "|", "l6", "p6", "s6", "b6", "|", "l7", "p7", "s7", "b7", "|", "l8", "p8", "s8", "b8", "|", "ina", "inb", "ret"}},
@@ -191,7 +192,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   else {
     static const std::map<std::string, std::vector<std::string>> MODES = {
       {"looper", {"src", "freeze"}}, {"stretch", {"src", "freeze"}}, {"breaks", {"load", "edit", "export", "|", "sync", "bpm", "beats", "slices", "keep", "|", "chop", "stut", "rev", "|", "pitch", "gate", "|", "pan", "level"}}, {"filter", {"type", "cut", "res", "vowel", "shape", "drive"}}, {"amp", {"type", "gain", "amt", "rate", "tone", "mix"}}, {"phaser", {"type", "rate", "depth", "time", "centre", "stages", "fb"}}, {"pluck", {"type", "rmodel", "rstruct", "rpos", "body", "symp"}}, {"resonator", {"type", "rmodel", "rstruct", "rpos"}}, {"pad", {"type", "wave", "scan", "tilt", "even", "shim", "spread"}}, {"analog", {"type", "shape", "drive"}}, {"breath", {"type", "blow", "jet", "stiff"}}, {"formant", {"type", "size"}}, {"fold", {"type"}}, {"tape", {"type", "age"}}, {"comp", {"type", "colour"}}, {"mi", {"voice", "env"}}, {"clock", {"sync", "bpm"}}, {"tracker", {"sync", "bpm"}},
-      {"lfo", {"sync"}}, {"journey", {"steps", "order", "moves"}}, {"noinput", {"route", "pulse", "prate"}}, {"euclid", {"lane", "st1", "hi1", "ro1", "tu1", "de1", "ch1", "lv1", "st2", "hi2", "ro2", "tu2", "de2", "ch2", "lv2", "st3", "hi3", "ro3", "tu3", "de3", "ch3", "lv3", "st4", "hi4", "ro4", "tu4", "de4", "ch4", "lv4"}}, {"pitchshift", {"mode", "shift", "fine", "inkey", "sub", "sub2", "up", "detune", "h1", "h2", "h3"}}, {"echo", {"type", "wow", "drive", "age", "pattern", "shift", "bend", "sweep", "smear", "crush", "scatter", "density"}}, {"reverb", {"type", "shift", "amount", "fall", "spread", "blur", "tilt", "hold", "drive", "wow", "density", "scatter", "lowdec", "hidec", "freeze"}}};
+      {"lfo", {"sync"}}, {"bow", {"type"}}, {"journey", {"steps", "order", "moves"}}, {"noinput", {"route", "pulse", "prate"}}, {"euclid", {"lane", "st1", "hi1", "ro1", "tu1", "de1", "ch1", "lv1", "st2", "hi2", "ro2", "tu2", "de2", "ch2", "lv2", "st3", "hi3", "ro3", "tu3", "de3", "ch3", "lv3", "st4", "hi4", "ro4", "tu4", "de4", "ch4", "lv4"}}, {"pitchshift", {"mode", "shift", "fine", "inkey", "sub", "sub2", "up", "detune", "h1", "h2", "h3"}}, {"echo", {"type", "wow", "drive", "age", "pattern", "shift", "bend", "sweep", "smear", "crush", "scatter", "density"}}, {"reverb", {"type", "shift", "amount", "fall", "spread", "blur", "tilt", "hold", "drive", "wow", "density", "scatter", "lowdec", "hidec", "freeze"}}};
     const bool keyed = d->keyIdx >= 0;
     put(key("poly"), 0); for (int j = 0; j < n; j++) if (recButton(d, d->params[j])) put(j, 0);
     if (auto m = MODES.find(d->type); m != MODES.end()) for (auto& k : m->second) put(key(k.c_str()), 0);
@@ -544,6 +545,12 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     else { const int hx = X(D(0)); for (int j = 0; j < H; j++) c.px(hx, y + j, st == 2 ? 14 : 9);
       for (int e2 = 0; e2 < 2; e2++) { const int lx = std::min(x + w - 2, X(e2 ? S + L : S)), col = drag.kind == D_NLOOP && drag.m == &u && drag.dir == e2 ? 4 : 12;   // the start and end lines: drag them
         for (int j = 0; j < H; j += 2) c.px(lx, y + j, col); c.rect(lx - 1, y, 3, 3, col); c.rect(lx - 1, y + H - 3, 3, 3, col); } }
+  } else if (ty == "pulsar" || ty == "complex" || ty == "bow" || ty == "scan") {   // the wave it's making; SCAN: and how high up the picture it reads
+    const int iw = w - (ty == "scan" ? 9 : 4), mid = y + vh / 2; int py = mid; c.rect(x + 2, mid, iw, 1, 21); for (int i = 0; i < iw; i++) { const int v = mid - (int)std::lround(clampf(D(i * 60 / iw) * 0.9f, -1, 1) * (vh / 2 - 1)); const int a = std::min(v, py), b = std::max(v, py); c.rect(x + 2 + i, a, 1, b - a + 1, catCol(m->def->cat)); py = v; }
+    if (ty == "scan") { const int X = x + w - 6; c.frame(X, y, 5, vh, D(61) > 0.5f ? 14 : 21); c.rect(X + 1, y + 1 + (int)std::lround((1 - clampf(D(60), 0, 1)) * (vh - 4)), 3, 2, 14); }
+  } else if (ty == "radio") {   // the dial, its stations and the needle
+    const int iw = w - 6, ly = y + vh - 5; for (int i = 0; i <= 20; i++) c.rect(x + 3 + i * (iw - 1) / 20, ly, 1, i % 5 ? 2 : 4, 21); for (int k = 0; k < 8; k++) { const int X = x + 3 + (int)((0.06f + k * 0.126f) * (iw - 1)); const bool on = (int)D(2) == k && D(1) > 0.3f; c.rect(X - 1, ly - 5, 3, 3, on ? 14 : catCol(m->def->cat)); }
+    c.rect(x + 3 + (int)(clampf(D(0), 0, 1) * (iw - 1)), y, 1, vh - 1, 14);
   } else if (ty == "scenes") { drawScenes(c, u, x, y, w, vh);
   } else if (ty == "drone") {   // its oscillators: each a bar as tall as it's loud, shivering as the others push it
     const int bw = std::max(2, (w - 8) / 8), mid = y + vh / 2;

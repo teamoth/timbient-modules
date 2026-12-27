@@ -162,6 +162,8 @@ template <typename T, int N> struct SpscQueue {   // single producer, single con
 };
 
 struct Tempo { std::atomic<float> bpm{72}; };
+// the STAGE's latest picture as waves, for SCAN: 48 lines, each at six sizes; the last few pictures kept, so one being read isn't written over
+struct Picture { static constexpr int W = 512, R = 48, LV = 6, ROW = 2 * W - W / 32, SIZE = R * ROW, KEEP = 4; std::vector<std::atomic<float>> t; std::atomic<int> now{0}, count{0}; Picture() : t((size_t)SIZE * KEEP) { for (auto& x : t) x.store(0, std::memory_order_relaxed); } };
 // tempos go in tenths (72, 72.1, 72.2...); shown without the .0 when whole
 inline float roundBpm(float v) { return std::round(v * 10) / 10; }
 inline std::string bpmText(float v) { const long t = std::lround(v * 10); return std::to_string(t / 10) + (t % 10 ? "." + std::to_string(t % 10) : ""); }
@@ -182,6 +184,7 @@ public:
   Engine() { mods.reserve(512); cables.reserve(4096); order.reserve(512); ordState.reserve(512); }   // room made now, so modules arriving later (a blend's) don't make the sound thread find more
   float sr = 48000;
   Tempo tempo; Key key; AudioInput input;
+  Picture pic; void setPicture(const uint8_t* lum, int w, int h);   // (from the screen thread)
   std::atomic<bool> freeze{false};
   std::atomic<int> noteLimit{48};
   // what the screen reads back
