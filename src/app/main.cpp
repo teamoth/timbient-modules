@@ -1180,7 +1180,7 @@ int main(int argc, char** argv) {
     if (dirty) { saveT -= ldt; if (saveT <= 0) { store.writeAutosave(autosaveData()); dirty = false; } }
     if (histDirty) { histT -= ldt; if (histT <= 0) { snapshot(); histDirty = false; } }
     // draw only when it's time: never while the window can't be seen; at the chosen rate when idle; at full speed while you work
-    { const bool lensOn = ui.hasLens(), stageOn = lensOn || stWin != nullptr || findStage(ui.mods) != nullptr;   // a video playing (in the stage window or a STAGE module): at least 30 times a second, even with this window hidden
+    { const bool lensOn = ui.hasLens() || ui.hasScenes(), stageOn = lensOn || stWin != nullptr || findStage(ui.mods) != nullptr;   // a video playing (in the stage window or a STAGE module): at least 30 times a second, even with this window hidden
       const float every = hidden && !stWin ? (lensOn ? 1.f / 30 : 1e9f) : (busyT > 0 || held || ui.typing()) ? 0.f : stageOn ? std::min(1.f / 30, 1.f / FPS[fpsIdx]) : 1.f / FPS[fpsIdx], since = (SDL_GetTicksNS() - last) / 1e9f;
       if (since < every) { SDL_WaitEventTimeout(nullptr, (Sint32)std::max(1.f, std::min(100.f, (every - since) * 1000))); continue; } }
     const Uint64 now = SDL_GetTicksNS(); const float dt = std::min(0.1f, (now - last) / 1e9f); last = now;

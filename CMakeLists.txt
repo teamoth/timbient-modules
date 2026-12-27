@@ -35,7 +35,7 @@ set(ENGINE_SOURCES
   src/engine/modules_noinput.cpp src/engine/modules_exp.cpp
   src/engine/modules_pitch.cpp
   src/engine/modules_euclid.cpp src/engine/modules_mix.cpp src/engine/modules_spectrum.cpp)
-set(UI_SOURCES src/ui/ui.cpp src/ui/session.cpp src/ui/browser.cpp src/ui/editor.cpp src/ui/help.cpp)
+set(UI_SOURCES src/ui/ui.cpp src/ui/session.cpp src/ui/browser.cpp src/ui/editor.cpp src/ui/help.cpp src/ui/scenes.cpp)
 
 # Mutable Instruments' Plaits and Rings (MIT licence, see third_party/mutable/LICENSE): the MI VOICES module, and the RINGS types of PLUCK and RESONATOR
 file(GLOB_RECURSE MUTABLE_SOURCES third_party/mutable/plaits/*.cc third_party/mutable/rings/*.cc third_party/mutable/stmlib/*.cc)

@@ -91,6 +91,7 @@ public:
   float modv = 0;                  // this module's MOD output (-1..1)
   float modOut[8] = {}; bool modPorts = false;   // or, for a module with more than one (STAGE): each output's own, by port
   std::atomic<bool> mute{false}, solo{false};
+  std::atomic<float> sceneGain{1}; float sceneNow = 1;   // SCENES: how far this module has faded in (1: all the way)
   std::atomic<float> flash{0};     // lights the header when it fires (shown on screen)
   std::atomic<unsigned> fires[8] = {};
   float panNow = 0;   // PAN as last applied (the engine ramps from it)

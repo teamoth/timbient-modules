@@ -65,7 +65,7 @@ static const std::vector<std::pair<std::string, std::vector<std::string>>> MENU 
   {"VOICES", {"tone", "pluck", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "drone", "chaos", "noinput", "audioin"}},
   {"PROCESS", {"amp", "vca", "filter", "phaser", "echo", "reverb", "pitchshift", "stretch", "resonator", "ducker", "looper", "tape", "comp", "limit", "master", "mixer", "xfade", "level", "listen", "pitchnotes", "spectrum"}},
   {"MOD", {"lfo", "env", "rand", "follow"}},
-  {"MISC", {"notes", "stage", "lens"}}};
+  {"MISC", {"notes", "stage", "lens", "scenes"}}};
 
 // ---------------- building ----------------
 UiMod* Ui::add(const std::string& type, int x, int y, int id) {
@@ -175,6 +175,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"drone", {"tuning", "voices", "skey", "sscale", "|", "pitch", "glide", "oct", "detune", "|", "push", "edge", "tone", "swell", "echo", "|", "pan", "width", "level"}},
     {"chaos", {"fa", "fb", "ba", "bb", "loop", "|", "cut", "res", "sweep", "|", "skey", "sscale", "oct", "moddepth", "moddir", "|", "pan", "width", "level"}},
+    {"scenes", {"save", "leave", "|", "drift", "then", "rest", "stag", "|", "movx", "movy"}},
     {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
     {"lens", {"sees", "sens", "space", "|", "size", "movx", "movy", "|", "vel", "chance", "range", "oct", "|", "moddepth", "moddir"}},
     {"mixer", {"chans", "|", "l1", "p1", "s1", "b1", "|", "l2", "p2", "s2", "b2", "|", "l3", "p3", "s3", "b3", "|", "l4", "p4", "s4", "b4", "|", "l5", "p5", "s5", "b5", "|", "l6", "p6", "s6", "b6", "|", "l7", "p7", "s7", "b7", "|", "l8", "p8", "s8", "b8", "|", "ina", "inb", "ret"}},
@@ -543,6 +544,7 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     else { const int hx = X(D(0)); for (int j = 0; j < H; j++) c.px(hx, y + j, st == 2 ? 14 : 9);
       for (int e2 = 0; e2 < 2; e2++) { const int lx = std::min(x + w - 2, X(e2 ? S + L : S)), col = drag.kind == D_NLOOP && drag.m == &u && drag.dir == e2 ? 4 : 12;   // the start and end lines: drag them
         for (int j = 0; j < H; j += 2) c.px(lx, y + j, col); c.rect(lx - 1, y, 3, 3, col); c.rect(lx - 1, y + H - 3, 3, 3, col); } }
+  } else if (ty == "scenes") { drawScenes(c, u, x, y, w, vh);
   } else if (ty == "drone") {   // its oscillators: each a bar as tall as it's loud, shivering as the others push it
     const int bw = std::max(2, (w - 8) / 8), mid = y + vh / 2;
     for (int k = 0; k < 8; k++) { const float lv = clampf(D(k), 0, 1.2f), sh = D(k + 8); const int h = (int)std::lround(lv * (vh / 2 - 2)), X = x + 4 + k * bw, off = (int)std::lround(sh * lv * 1.6f);
@@ -958,7 +960,7 @@ void Ui::draw(Canvas& c, float dt) {
   const bool two = patchCv && !patchOnly;   // the patch on a canvas of its own (at the zoom's scale), the rest on this one
   Canvas& P = two ? *patchCv : c;
   if (!patchOnly) { lastW = c.W; lastH = c.H; pW = P.W; pH = P.H; }
-  if (!patchOnly) { fixLenses(); lensTick(dt, lensBack); }
+  if (!patchOnly) { scenesTick(dt); fixLenses(); lensTick(dt, lensBack); }
   drawPatchLayer(P, dt);
   if (patchOnly) return;
   if (onPatchDrawn) onPatchDrawn(P);
@@ -1511,6 +1513,7 @@ void Ui::contextAt(float sx, float sy) {
   // what it offers: MIDI LEARN for the row under the pointer (or, on the title or the foot, for M, B and S), FORGET MIDI if it has one, and DUPLICATE
   std::vector<std::pair<std::string, std::function<void()>>> it; const ModuleDef* d = u->m->def; const Geom g = geom(*u);
   std::vector<std::pair<std::string, std::string>> rows; const int pj = paramAt(u, ly);
+  if (d->type == "scenes") { const int k = sceneAt(*u, lx, ly); if (k >= 0) { sceneMenu(*u, k, it); rows.push_back({"go" + std::to_string(k + 1), "SCENE " + std::to_string(k + 1)}); } }
   if (u->lens) it.push_back({"BRING FRAME HERE", [this, id] { if (UiMod* m = byId(id)) { lensHere(*m); changed(); } }});
   if (d->type == "mixer" && pj < 0 && ly >= g.vy + 16 && ly < g.vy + g.vh) { const int n = mixWide(*u) ? 8 : 4, k = (lx - 1) / std::max(1, (g.w - 2) / n);   // a mute box
     if (k >= 0 && k < n) { const bool so = ly >= g.vy + 25; rows.push_back({(so ? "o" : "m") + std::to_string(k + 1), std::to_string(k + 1) + (so ? " SOLO" : " MUTE")}); } }
@@ -1640,6 +1643,7 @@ void Ui::pointerDown(float sx, float sy) {
   if (d->vis && ly >= g.vy && ly < g.vy + g.vh) {
     const int vx = lx - 3, vy = ly - g.vy;
     if (d->type == "keys") { keysPress(*u, vx, vy); return; }
+    if (d->type == "scenes" && !viewOnly && scenePress(*u, lx, ly)) return;
     if (d->type == "mixer" && vy >= 16 && !viewOnly) {   // MIXER: an M (mute) or S (solo) box, on or off
       const int n = mixWide(*u) ? 8 : 4, cw = (g.w - 2) / n, k = (lx - 1) / std::max(1, cw); if (k < 0 || k >= n) return; const bool so = vy >= 25;
       const int mk = d->paramIndex(((so ? "o" : "m") + std::to_string(k + 1)).c_str()); if (mk < 0) return; const bool on = u->m->p[mk].load() < 0.5f;
@@ -1709,7 +1713,7 @@ void Ui::pointerDown(float sx, float sy) {
       if (d->type == "sixteen" && q.key == "learn") { startSixLearn(u); return; }
       if (q.key == "clear" && u->clearAsk <= 0) { u->clearAsk = 2.5f; status(d->name + ": TAP CLEAR AGAIN TO CLEAR", 2.5f); return; }   // it wipes things: a second tap
       if (q.key == "clear") { u->clearAsk = 0; status(d->name + " CLEARED", 1.5f); }
-      if (onAction && onAction(u, q.key)) return;
+      if (sceneAct(u, q.key)) return; if (onAction && onAction(u, q.key)) return;
       eng->action(u->m->id, q.key); return; }
     if (!q.opts.empty()) {
       if (q.opts.size() == 2 && (q.play || q.tog || q.opts[0] == "OFF")) { const float v = u->m->p[pj].load() > 0.5f ? 0.f : 1.f; u->m->p[pj].store(v); status(d->name + "  " + q.label + "  " + q.opts[(int)v]); changed(); return; }
@@ -1764,6 +1768,7 @@ void Ui::pointerMove(float sx, float sy) {
   else if (drag.kind == D_NOTESEL && drag.m) {   // dragging in a note: the selection follows (the cursor at the pointer)
     const bool isPad = drag.m == pad.get(); const float ox = isPad ? (float)padX : (float)(drag.m->x - viewX), oy = isPad ? (float)padY : (float)(drag.m->y - viewY);
     noteCur = notePosAt(*drag.m, (int)std::lround(sx - ox), (int)std::lround(sy - oy), drag.vy0); noteFollow = true; }
+  else if (drag.kind == D_SCENE) { if (std::fabs(sx - drag.sx) + std::fabs(sy - drag.sy) > 2.5f) drag.moved = true; if (drag.moved) sceneDrag(wx, wy, false); }
   else if (drag.kind == D_LENS && drag.m && drag.m->lens) { LensUi& L = *drag.m->lens; const float dz = drag.k == 0 ? 1.f : std::max(0.25f, L.ez); const int dx = (int)std::lround((wx - drag.vx0) / dz), dy = (int)std::lround((wy - drag.vy0) / dz); if (dx || dy) drag.moved = true;
     auto lim = [](int v, int lo, int hi) { return std::max(lo, std::min(hi, v)); }; const int top = viewY + pTop() + 9;
     if (drag.k == 0) { L.x = drag.ox + dx; L.y = L.ey == L.y ? std::max(top, drag.oy + dy) : drag.oy + dy; }
@@ -1852,6 +1857,7 @@ void Ui::pointerUp(float sx, float sy) {
     q.pick = [this, id, k, b](int i) { UiMod* t = byId(id); if (!t || i < 0) return; const float v = (float)(b ? i : i + 1); t->m->p[k].store(v); changed(); };
     q.stay = true; openDropdown(q); return; }
   if (d.kind == D_PARAM && !d.moved && !d.held && d.m) { tapRow(d.m, d.k); }   // a tap that didn't drag: three or more in rhythm set a speed row
+  if (d.kind == D_SCENE) { drag = d; sceneDrag(wx, wy, true); drag = Drag(); return; }
   if (d.kind == D_LENS) { if (d.moved) changed(); else if (d.m && d.m->lens) status("THIS FRAME IS LENS " + std::to_string(d.m->lens->num) + "'S: DRAG ITS NUMBER TO MOVE IT, A CORNER TO SIZE IT", 4); return; }
   if (d.kind == D_NLOOP) { changed(); return; }
   if (d.kind == D_BROWSE) { if (!d.moved) browserPick(d.k); return; }
@@ -1997,7 +2003,7 @@ void Ui::mapApply(MidiMap& m, float v, int delta, int press) {
     if (q.key == "clear") u->clearAsk = 0;
     if (d->type == "tracker" && q.key == "clear") return;   // (that one only from the screen: it wipes every step)
     if (d->type == "sixteen" && q.key == "learn") { startSixLearn(u); done(); return; }
-    if (onAction && onAction(u, q.key)) { done(); return; } eng->action(u->m->id, q.key); status(d->name + "  " + q.label, 1.2f); done(); return; }
+    if (sceneAct(u, q.key)) { done(); return; } if (onAction && onAction(u, q.key)) { done(); return; } eng->action(u->m->id, q.key); status(d->name + "  " + q.label, 1.2f); done(); return; }
   if (!q.opts.empty()) { const int n = (int)q.opts.size(); int i = (int)std::lround(v0);
     if (m.kind == 1 || (press == 1 && v < 0)) { if (press != 1) return; i = n == 2 ? 1 - i : (i + 1) % n; }   // a button: on/off, or the next one round
     else if (delta) { m.acc += delta; while (m.acc >= 2) { i++; m.acc -= 2; } while (m.acc <= -2) { i--; m.acc += 2; } i = std::max(0, std::min(n - 1, i)); }   // a turn: two clicks a step

@@ -275,6 +275,8 @@ void Engine::block(float* L, float* R, int n) {
         for (auto& o : m->out) { float* L = o[0].data(); float* R = o[1].data();
           for (int i = 0; i < n; i++) { const float pp = p0 + (p1 - p0) * (i + 1) / n, a = std::fabs(pp), l = L[i], r = R[i];
             if (pp > 0) { L[i] = l * (1 - a); R[i] = voice ? r + l * a * 0.5f : r; } else { R[i] = r * (1 - a); L[i] = voice ? l + r * a * 0.5f : l; } } } } }
+    { const float g1 = m->sceneGain.load(std::memory_order_relaxed); if (g1 < 0.9999f || m->sceneNow < 0.9999f) { const float k = 1 - std::exp(-1.f / (0.03f * sr)); float g = m->sceneNow;   // SCENES: faded part way
+      for (int i = 0; i < n; i++) { g += (g1 - g) * k; for (auto& o : m->out) { o[0][i] *= g; o[1][i] *= g; } } m->sceneNow = g > 0.9999f && g1 >= 0.9999f ? 1.f : g; } }
     for (size_t op = 0; op < d->outs.size() && op < 8; op++) if (d->outs[op].type == PType::Audio && op < m->out.size()) {
       float pk = 0; for (int ch = 0; ch < 2; ch++) { const float* o = m->out[op][ch].data(); for (int i = 0; i < n; i += 4) pk = std::max(pk, std::fabs(o[i])); }
       const float was = m->outLev[op].load(std::memory_order_relaxed); m->outLev[op].store(std::max(pk, was * 0.97f), std::memory_order_relaxed); }

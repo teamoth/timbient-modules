@@ -7,6 +7,7 @@
 #include "canvas.h"
 #include "json.h"
 #include <functional>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -16,6 +17,9 @@ namespace tb {
 
 struct UiMod; struct UiCable;
 // LENS: its number, its frame on the patch, and what it last saw there (as colours of the palette)
+struct SceneRun;   // SCENES: up to eight ways the patch can be, each a spot on a map
+struct SceneUi { struct Mod { const ModuleDef* def = nullptr; bool on = true; std::vector<float> p; }; struct Scene { bool on = false; float x = 0.5f, y = 0.5f; std::map<int, Mod> mods; } s[8]; std::set<int> out;   // out: modules it never touches
+  std::shared_ptr<SceneRun> run; bool loaded = false, going = false; float markX = 0.5f, markY = 0.5f, left = 0, restLeft = -1; int to = -1, nearest = -1; };
 struct LensUi { int num = 0, x = 0, y = 0, w = 56, h = 36;   // the frame, as put
   int ex = 0, ey = 0, ew = 56, eh = 36; float ez = 1;   // and as it is now, with SIZE, MOVE X and MOVE Y
   std::vector<uint8_t> view; int vw = 0, vh = 0; LensWatch watch; float wait = 0; uint64_t sig = 0; int sent = 0; };
@@ -38,6 +42,7 @@ struct UiMod {
   std::string dev;                                                       // MIDI OUT: the device chosen (empty: the first one there)
   std::vector<std::pair<float, float>> dots; int hopSeen = 0;            // Random Hops: recent hops (age, height); Tombola uses dots too
   std::shared_ptr<LensUi> lens;   // LENS only
+  std::shared_ptr<SceneUi> scn;   // SCENES only
   std::string text; int noteW = 98, noteH = 40; float noteScroll = 0;    // NOTES: what's typed, the box's size (it can be dragged bigger), how far it's scrolled
 };
 struct UiCable { int from, fromPort, to, toPort, toParam; PType type; unsigned seen = 0; std::vector<float> pulses; float flow = 0, lastV = 0, rate = 0; };   // flow: how far its moving pattern has gone   // pulses: triggers on their way along it (0 at the output, 1 at the input)
@@ -157,6 +162,11 @@ public:
   void drawPatch(Canvas& c, bool folded);
   // ---- LENS ----  the video behind the patch, for lenses to see: px is W x H, the patch's top left at ox, oy in it (W 0: none)
   struct LensBack { std::vector<uint8_t> px; int W = 0, H = 0, ox = 0, oy = 0; }; LensBack lensBack, lensBackOld;
+  // ---- SCENES ----  (scenes.cpp)
+  bool hasScenes() const { for (auto& u : mods) if (u->m->def->type == "scenes") return true; return false; }
+  SceneUi& scenesOf(UiMod& u); static int sceneCount(const UiMod& u); void scenesTick(float dt);
+  void sceneGo(UiMod& u, float x, float y, float secs = -1); void sceneNext(UiMod& u); bool sceneAct(UiMod* u, const std::string& key); int sceneAt(const UiMod& u, int lx, int ly) const; void sceneMap(const UiMod& u, int& x, int& y, int& w, int& h) const;
+  void sceneMenu(UiMod& u, int k, std::vector<std::pair<std::string, std::function<void()>>>& it); void drawScenes(Canvas& c, UiMod& u, int x, int y, int w, int vh); bool scenePress(UiMod& u, int lx, int ly); void sceneDrag(int wx, int wy, bool up);
   bool hasLens() const { for (auto& u : mods) if (u->m->def->type == "lens") return true; return false; }
   void fixLenses();                                   // every lens its own number and a frame
   void lensTick(float dt, const LensBack& back);      // what's moved in each frame since the last look: notes and modulation
@@ -357,7 +367,7 @@ private:
   struct Drag { int kind = 0; UiMod* m = nullptr; int ox = 0, oy = 0, k = -1; float sx = 0, sy = 0, n0 = 0; int vx0 = 0, vy0 = 0;
     JackHit from; bool rev = false; int wx = 0, wy = 0; bool moved = false, held = false; float holdT = 0, holdSum = 0; int dir = 0; UiCable grab{}; int splice = -1; int lw = 0, lh = 0; bool hasOrig = false; UiCable orig{}; bool patch = false;
     struct At { int id, x, y; }; std::vector<At> group; } drag;   // group: the selection being moved, where each started
-  enum { D_NONE, D_PAN, D_MOVE, D_PARAM, D_CABLE, D_XFADE, D_MENU, D_SCROLL, D_GRAB, D_TEMPO, D_STEP, D_BROWSE, D_PULL, D_EDIT, D_NLOOP, D_WANDER, D_EUCLID, D_BLEND, D_NOTESIZE, D_PADMOVE, D_NOTESEL, D_BOX, D_SIX, D_TRVEL, D_BRBAR, D_LENS };
+  enum { D_NONE, D_PAN, D_MOVE, D_PARAM, D_CABLE, D_XFADE, D_MENU, D_SCROLL, D_GRAB, D_TEMPO, D_STEP, D_BROWSE, D_PULL, D_EDIT, D_NLOOP, D_WANDER, D_EUCLID, D_BLEND, D_NOTESIZE, D_PADMOVE, D_NOTESEL, D_BOX, D_SIX, D_TRVEL, D_BRBAR, D_LENS, D_SCENE };
   UiMod* tapM = nullptr; int tapK = -1; std::vector<double> tapTimes;   // TAP on speed rows
   // cables as curves you can touch
  public:

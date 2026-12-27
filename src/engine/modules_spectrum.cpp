@@ -92,4 +92,13 @@ static Reg rLens(new ModuleDef{"lens", "LENS", Cat::Trig, {}, {{"TRIG", PType::T
    fmt(prExp("size", "SIZE", 0.25f, 4, 1), [](float v) { return std::to_string((int)std::lround(v * 100)) + "%"; }), fmt(pr("movx", "MOVE X", -1, 1, 0), lensMove), fmt(pr("movy", "MOVE Y", -1, 1, 0), lensMove)},
   44, 68, false, [] { return new Lens(); }});
 
+// ---------------- SCENES: the patch drifting between ways it has been ----------------
+// The screen does it all (src/ui/scenes.cpp): NEXTs are counted in disp[0] for it, and its arrivals come back in disp[1]
+struct Scenes : Module { int seen = -1; void trig(int, const Event& ev) override { if (ev.vel > 0) disp[0].store(disp[0].load(std::memory_order_relaxed) + 1, std::memory_order_release); }
+  void render(int a, int) override { const int n = (int)disp[1].load(std::memory_order_acquire); if (seen >= 0 && n > seen) { Event ev; ev.note = 60; ev.vel = 1; eng->pos = a; emit(0, ev); } seen = n; } };
+static std::string longTime(float v) { char b[24]; if (v < 60) return fmtSecs(v); const float m = v / 60; std::snprintf(b, 24, m < 9.95f ? "%.1f MIN" : "%.0f MIN", m); return b; }
+static std::vector<ParamDef> sceneParams() { std::vector<ParamDef> p = {ACT("save", "SAVE SCENE"), fmt(T("drift", "DRIFT", 0.5f, 3600, 60), longTime), OP("then", "THEN", {"WAIT", "GO ON", "WANDER"}, 0), fmt(T("rest", "REST", 0.5f, 3600, 30), longTime), pct("stag", "STAGGER", 0.5f), pct("movx", "MOVE X", 0.5f), pct("movy", "MOVE Y", 0.5f), ACT("leave", "LEAVE OUT")};
+  for (int k = 1; k <= 8; k++) p.push_back(only(ACT(k == 1 ? "go1" : k == 2 ? "go2" : k == 3 ? "go3" : k == 4 ? "go4" : k == 5 ? "go5" : k == 6 ? "go6" : k == 7 ? "go7" : "go8", "GO"), "never")); return p; }   // (GO: for MIDI, learnt on the map)
+static Reg rScenes(new ModuleDef{"scenes", "SCENES", Cat::Trig, {{"NEXT", PType::Trig}}, {{"ARRIVED", PType::Trig}}, sceneParams(), 70, 84, false, [] { return new Scenes(); }});
+
 }  // namespace tb
