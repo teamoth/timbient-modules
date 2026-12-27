@@ -549,7 +549,7 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     const int iw = w - (ty == "scan" ? 9 : 4), mid = y + vh / 2; int py = mid; c.rect(x + 2, mid, iw, 1, 21); for (int i = 0; i < iw; i++) { const int v = mid - (int)std::lround(clampf(D(i * 60 / iw) * 0.9f, -1, 1) * (vh / 2 - 1)); const int a = std::min(v, py), b = std::max(v, py); c.rect(x + 2 + i, a, 1, b - a + 1, catCol(m->def->cat)); py = v; }
     if (ty == "scan") { const int X = x + w - 6; c.frame(X, y, 5, vh, D(61) > 0.5f ? 14 : 21); c.rect(X + 1, y + 1 + (int)std::lround((1 - clampf(D(60), 0, 1)) * (vh - 4)), 3, 2, 14); }
   } else if (ty == "radio") {   // the dial, its stations and the needle
-    const int iw = w - 6, ly = y + vh - 5; for (int i = 0; i <= 20; i++) c.rect(x + 3 + i * (iw - 1) / 20, ly, 1, i % 5 ? 2 : 4, 21); for (int k = 0; k < 8; k++) { const int X = x + 3 + (int)((0.06f + k * 0.126f) * (iw - 1)); const bool on = (int)D(2) == k && D(1) > 0.3f; c.rect(X - 1, ly - 5, 3, 3, on ? 14 : catCol(m->def->cat)); }
+    const int iw = w - 6, ly = y + vh - 5; for (int i = 0; i <= 20; i++) c.rect(x + 3 + i * (iw - 1) / 20, ly, 1, i % 5 ? 2 : 4, 21); static const float AT[6] = {0.186f, 0.312f, 0.438f, 0.69f, 0.816f, 0.942f}; for (int k = 0; k < 6; k++) { const int X = x + 3 + (int)(AT[k] * (iw - 1)); const bool on = (int)D(2) == k && D(1) > 0.3f; c.rect(X - 1, ly - 5, 3, 3, on ? 14 : catCol(m->def->cat)); }
     c.rect(x + 3 + (int)(clampf(D(0), 0, 1) * (iw - 1)), y, 1, vh - 1, 14);
   } else if (ty == "scenes") { drawScenes(c, u, x, y, w, vh);
   } else if (ty == "drone") {   // its oscillators: each a bar as tall as it's loud, shivering as the others push it
