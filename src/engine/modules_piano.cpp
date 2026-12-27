@@ -1,0 +1,55 @@
+// Timbient native: E-PIANO. ELECTRIC: tines swinging past magnets. FELT: soft hammers on strings. PREPARED: those strings with things on them
+#include "voice.h"
+
+namespace tb {
+namespace {
+inline float softTanh(float x) { x = std::max(-3.f, std::min(3.f, x)); const float x2 = x * x; return x * (27 + x2) / (27 + 9 * x2); }
+inline float sinT(float p) { p -= (float)(int)(p + (p < 0 ? -0.5f : 0.5f)); float x = p * 2; const float a = std::fabs(x); x = 4 * x * (1 - a); return x * (0.775f + 0.225f * std::fabs(x)); }
+// something about key n that never changes (0 to 1): so each key is its own, as on a real one
+float ofKey(int n, int what) { uint32_t h = (uint32_t)n * 2654435761u ^ (uint32_t)(what + 7) * 40503u; h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return (h & 0xffff) / 65535.f; }
+}
+struct PianoV : VoiceBase { static constexpr int MM = 48; int kn = 60, n = 0, ty = 0, prep = 0; float t = 0, vol = 1;
+  // ELECTRIC
+  float p = 0, pb = 0, p2 = 0, p3 = 0, e1 = 1, e2 = 1, e3 = 1, e4 = 1, k1 = 1, k2 = 1, k3 = 1, k4 = 1, r2 = 7, r3 = 18, swing = 1, off = 0.36f, hi2 = 0, hi3 = 0, pv = 0, hp = 0, lp = 0, th = 0, th2 = 0, ta = 0, tk = 1, det = 1, wph = 0, wob = 1, grit = 0, on = 0, dc = 0; int cnt = 0;
+  // strings: every partial its own little wheel, turning and slowing (re, im); the even ones are one string's, the odd the other's
+  float re[MM], im[MM], cr[MM], ci[MM]; float bz = 0, bh = 0, ba = 0, am = 0; };
+struct Piano : Poly<PianoV> { enum { PITCHK, TONEK, BARK, BELL, FELT, OBJ, AMT, KEYS, SHUF, WEAR, TREM, TRATE, HOLDK, RELK }; int iType = -1; float tph = 0; int ty = 0; float lpk = 0.4f, onk = 0.01f, hpk = 0.001f; Piano() { gainScale = 0.45f; }
+  void prepare() override { Poly<PianoV>::prepare(); iType = pi("type"); onk = 1 - std::exp(-1 / (0.0016f * sr)); hpk = 0.0012f * 48000 / sr; }
+  void voicePrep() override { ty = std::max(0, std::min(2, (int)std::lround(e[iType]))); lpk = 1 - std::exp(-(600 * std::pow(40.f, e[TONEK])) / sr * TAU * 0.98f);
+    for (auto& x : v) { x.env.atk = 0.0001f; x.env.dec = 0.1f; x.env.sus = 1; x.env.hold = e[HOLDK]; x.env.rel = e[RELK]; } }
+  void start(PianoV& x) override { const float hz = x.f, wear = e[WEAR]; x.kn = (int)std::lround(69 + 12 * std::log2(std::max(8.f, hz) / 440)); x.ty = ty; x.t = 0; x.cnt = 0; x.on = 0; x.wph = rng.uni(); x.wob = 1; x.grit = x.dc = 0; const int kn = x.kn;
+    x.det = std::exp2(((ofKey(kn, 1) - 0.5f) * (0.03f + 0.62f * wear)) / 12); x.vol = 1 - wear * 0.45f * ofKey(kn, 8); x.th = x.th2 = 0; x.ta = 0.8f * x.vel * (1 + 1.6f * wear); x.tk = std::exp(-1 / ((0.012f + 0.01f * wear) * sr)); x.hp = x.lp = 0; const float dull = 1 - wear * 0.75f * std::pow(ofKey(kn, 9), 2.f);   // WEAR: out of tune with its neighbours, some quieter, a few nearly dead
+    if (ty == 0) electric(x, hz, dull); else strings(x, hz, dull); }
+  void electric(PianoV& x, float f, float dull) { const int kn = x.kn; const float v = x.vel * (0.92f + 0.16f * ofKey(kn, 3)), dec = 4.2f * std::pow(196 / f, 0.42f) * (0.85f + 0.3f * ofKey(kn, 2)) * dull; auto k = [&](float s) { return std::exp(-1 / (std::max(0.01f, s) * sr)); };
+    x.p = x.pb = x.p2 = x.p3 = 0; x.e1 = 0.86f; x.e2 = 0.14f; x.k1 = k(dec); x.k2 = k(dec * 1.7f); x.k3 = k(0.5f * std::sqrt(196 / f)); x.k4 = k(0.09f); x.r2 = 6.7f + 0.7f * ofKey(kn, 5); x.r3 = 17.9f + 1.5f * ofKey(kn, 6); const float bl = e[BELL] * 2.4f * v; x.e3 = f * x.r2 < 0.25f * sr ? 0.03f * bl : 0; x.e4 = f * x.r3 < 0.25f * sr ? 0.016f * bl : 0;
+    x.swing = (0.16f + 0.95f * std::pow(v, 1.4f)) * std::pow(196 / f, 0.22f); x.off = 0.36f * (0.85f + 0.3f * ofKey(kn, 4)); x.pv = -1; }
+  void add(PianoV& x, float f, float amp, float dec, int str) { if (f > 0.42f * sr || f < 8 || amp < 1e-4f) return; int j = -1; for (int k = str; k < PianoV::MM; k += 2) if (k >= x.n || x.re[k] == 0) { if (k >= x.n) { for (int q = x.n; q <= k; q++) { x.re[q] = x.im[q] = 0; x.cr[q] = 1; x.ci[q] = 0; } x.n = k + 1; } j = k; break; } if (j < 0) return;
+    const float d = std::exp(-1 / (dec * sr)), w = TAU * f / sr; x.re[j] = amp; x.im[j] = 0; x.cr[j] = d * std::cos(w); x.ci[j] = d * std::sin(w); }
+  void strings(PianoV& x, float hz, float dull) { x.n = 0; const int kn = x.kn, sh = std::max(1, (int)std::lround(e[SHUF])) * 131; const float felt = e[FELT], wear = e[WEAR], v = x.vel, B = 0.00011f * std::pow(2.f, (kn - 48) / 14.f), tn = 0.35f + 1.3f * e[TONEK]; float f0 = hz * x.det / std::sqrt(1 + B * 7);   // (its upper partials are a little sharp, as on any piano: tuned so the whole sounds right)
+    x.prep = 0; float dep = 0, pos = 0.13f + 0.3f * ofKey(kn, 9 + sh); if (ty == 2 && ofKey(kn, 20 + sh) < e[KEYS]) { const int o = (int)std::lround(e[OBJ]); x.prep = o < 3 ? o + 1 : 1 + (int)(ofKey(kn, 21 + sh) * 2.99f); dep = e[AMT] * (o < 3 ? 1.f : 0.6f + 0.4f * ofKey(kn, 22 + sh)); if (dep < 0.01f) x.prep = 0; }   // PREPARED: whether this key has something on it, what, and where along the string
+    const float bright = (900 + 5200 * v * v) * (1 - 0.75f * felt) * tn; if (x.prep == 1) f0 *= std::exp2((ofKey(kn, 1 + sh) - 0.5f) * 0.09f * dep);
+    for (int n = 1; n < 30; n++) { float f = f0 * n * std::sqrt(1 + B * n * n); if (f > 14000) break; float a = std::fabs(std::sin(PI * n * 0.121f)) * std::exp(-f / bright) / std::pow((float)n, 0.6f), dec = 4.5f * std::pow(220 / f0, 0.45f) / (1 + 0.00042f * f + 0.1f * n) * dull; const float s = std::sin(PI * n * pos), touch = s * s;
+      if (x.prep == 1) { f *= 1 + dep * touch * (0.035f + 0.11f * ofKey(kn * 41 + n, 2 + sh)); dec *= 1 - 0.55f * touch * dep; a *= 0.5f + 1.3f * touch; } if (x.prep == 2) { dec /= 1 + 26 * dep * touch + 5 * dep; a *= 1 - 0.3f * touch; }
+      a *= 0.3f + 0.7f * v; if (a < 0.0006f) continue; const float sp = 0.0005f * (1 + ofKey(kn, 5)) * (1 + 7 * wear); if (n <= 9) { add(x, f * (1 - sp), a * 0.55f, dec * 0.75f, 0); add(x, f * (1 + sp), a * 0.45f, dec * 1.9f, 1); } else add(x, f, a, dec, n & 1); }
+    if (x.prep == 1) for (int k = 0; k < 6; k++) { const float f = f0 * (2.3f + k * 1.9f + 1.7f * ofKey(kn * 13 + k, 3 + sh)); if (f < 9000) add(x, f, 0.16f * v * dep / (1 + 0.4f * k), 0.35f + 0.9f * ofKey(kn * 17 + k, 4 + sh), k & 1); }   // the bolt's own ring
+    add(x, 95 + 0.3f * kn, 0.1f * v * (x.prep == 2 ? 2 : 1), 0.05f, 0); x.ta = v * (x.prep == 2 ? 1.7f : 0.7f) * (1 + 1.6f * wear); x.tk = std::exp(-1 / ((x.prep == 2 ? 0.02f : 0.011f) * sr)); x.am = dep; x.bz = x.bh = x.ba = 0; }
+  void voice(PianoV& x, float& l, float& r) override { const float wear = e[WEAR]; x.on += (1 - x.on) * onk; if ((x.cnt++ & 63) == 0) { x.wph += 64 * 0.9f / sr; x.wob = 1 + wear * 0.0045f * (sinT(x.wph) + 0.6f * sinT(x.wph * 2.71f)); if (x.ty == 0 && x.e1 + x.e2 < 2e-4f && x.env.st != NoteEnv::REL) x.env.fadeOut(); }
+    if (x.ta > 1e-5f) { x.th += (rng.bi() - x.th) * (0.018f + 0.03f * (1 - e[FELT])); x.th2 += (x.th - x.th2) * 0.03f; x.ta *= x.tk; }   // the hammer, and the key itself
+    const float knock = x.ta > 1e-5f ? (x.th - x.th2) * x.ta * x.on : 0; float a, b;
+    if (x.ty == 0) { const float i = x.f * x.det * x.wob / sr; x.p += i; x.pb += i * 1.0016f; x.p2 += i * x.r2; x.p3 += i * x.r3; x.p -= (int)x.p; x.pb -= (int)x.pb; x.p2 -= (int)x.p2; x.p3 -= (int)x.p3; x.e1 *= x.k1; x.e2 *= x.k2; x.e3 *= x.k3; x.e4 *= x.k4;
+      const float near = 0.5f - 0.36f * e[BARK], z = (sinT(x.p) * x.e1 + sinT(x.pb) * x.e2) * x.swing * x.on - x.off + (sinT(x.p2) * x.e3 + sinT(x.p3) * x.e4) * x.on, fl = 1 / (near + z * z); if (x.pv < 0) x.pv = fl; float y = (fl - x.pv) / (TAU * i) * near; x.pv = fl; x.hp += (y - x.hp) * hpk; y -= x.hp; a = b = y * 1.15f + knock; }
+    else { float sa = 0, sb = 0; const int n = x.n; for (int j = 0; j < n; j++) { const float q = x.re[j] * x.cr[j] - x.im[j] * x.ci[j]; x.im[j] = x.re[j] * x.ci[j] + x.im[j] * x.cr[j]; x.re[j] = q; } for (int j = 0; j + 1 < n; j += 2) { sa += x.im[j]; sb += x.im[j + 1]; } if (n & 1) sa += x.im[n - 1];
+      if ((x.cnt & 511) == 0) { while (x.n > 0 && x.re[x.n - 1] * x.re[x.n - 1] + x.im[x.n - 1] * x.im[x.n - 1] < 1e-9f) x.n--; for (int j = 0; j < x.n; j++) if (x.re[j] * x.re[j] + x.im[j] * x.im[j] < 1e-9f) x.re[j] = x.im[j] = 0; if (!x.n && x.env.st != NoteEnv::REL) x.env.fadeOut(); }   // partials that have died away cost nothing more
+      sa *= x.on; sb *= x.on;
+      if (x.prep == 3) { const float s = sa + sb, th = 0.11f * (1.1f - x.am); if (s > th && rng.uni() > 0.4f) x.bz += (s - th) * 0.55f * (1 + 0.5f * rng.bi()); x.bz *= 0.86f; const float y = x.bz * (0.6f + 0.6f * rng.bi()); x.bh += (y - x.bh) * 0.25f; x.ba += ((y - x.bh) * 0.9f * x.am - x.ba) * 0.7f; sa += x.ba * 0.6f; sb += x.ba * 0.6f; }   // something loose: it buzzes while the string swings far enough to hit it
+      const float w = 0.24f; a = (sa * (1 + w) + sb * (1 - w) + knock) * 1.25f; b = (sa * (1 - w) + sb * (1 + w) + knock) * 1.25f; }
+    if (wear > 0.001f) { x.grit += (rng.bi() - x.grit) * 0.2f; const float dr = 1 + 2.6f * wear, m = 1 + x.grit * wear * 0.55f; auto amp = [&](float y) { return (softTanh(y * dr * m + 0.22f * wear) - softTanh(0.22f * wear)) / (0.45f + 0.55f * dr) * (1 + 0.3f * wear); }; a = amp(a); b = amp(b); x.dc += (0.5f * (a + b) - x.dc) * 0.0015f; a -= x.dc; b -= x.dc; }   // a tired amplifier, and contacts that crackle with the note
+    if (x.ty == 0) { x.lp += (a - x.lp) * lpk; a = b = x.lp; } l = a * x.vol; r = b * x.vol; if (x.age == stamp) { if (x.cnt == 1) sc.turn(x.f, sr); sc.put(*this, (l + r) * 0.8f); } }
+  void render(int a, int b) override { Poly<PianoV>::render(a, b); const float d = e[TREM] * 0.5f; if (d > 0.001f) for (int i = a; i < b; i++) { tph += e[TRATE] / sr; if (tph >= 1) tph -= 1; const float s = sinT(tph) * d, m = 0.5f * (out[0][0][i] + out[0][1][i]); out[0][0][i] = out[0][0][i] * (1 - d) + m * d + m * s * 1.4f; out[0][1][i] = out[0][1][i] * (1 - d) + m * d - m * s * 1.4f; } }   // from side to side
+  struct Scope { int at = 60, wait = 0, skip = 1, n = 0; void put(Module& m, float x) { if (at >= 60) { if (--wait <= 0) { at = 0; n = 0; } return; } if (++n >= skip) { n = 0; m.disp[at++].store(x, std::memory_order_relaxed); if (at >= 60) wait = (int)(m.sr * 0.05f); } } void turn(float f, float sr) { skip = std::max(1, (int)(2 * sr / std::max(20.f, f) / 60)); } } sc;
+};
+static Reg rPiano(new ModuleDef{"epiano", "E-PIANO", Cat::Voice, {{"TRIG", PType::Trig}}, {{"OUT", PType::Audio}},
+  {PITCH(), pct("tone", "TONE", 0.6f), only(pct("bark", "BARK", 0.3f), "v:0"), only(pct("bell", "BELL", 0.45f), "v:0"), only(pct("felt", "SOFTNESS", 0.6f), "v:1,2"), only(noMod(OP("obj", "OBJECT", {"BOLTS", "RUBBER", "LOOSE", "MIXED"}, 3)), "v:2"), only(pct("amt", "AMOUNT", 0.8f), "v:2"), only(pct("keys", "KEYS", 0.75f), "v:2"), only(ST("shuf", "SHUFFLE", 1, 99, 1), "v:2"),
+   pct("wear", "WEAR", 0), pct("trem", "TREMOLO", 0), prHz("trate", "TREM RATE", 0.1f, 12, 3.2f), T("hold", "HOLD", 0.05f, 30, 3), T("rel", "RELEASE", 0.03f, 10, 0.35f), pct("vsens", "VEL SENS", 1), pct("width", "WIDTH", 0.25f), LEVEL(), noMod(OP("type", "TYPE", {"ELECTRIC", "FELT", "PREPARED"}, 0))},
+  16, 68, false, [] { return new Piano(); }});
+}  // namespace tb

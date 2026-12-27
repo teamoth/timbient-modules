@@ -62,7 +62,7 @@ static int typeCol(PType t) { return t == PType::Audio ? 43 : t == PType::Trig ?
 // the ADD menu, in the web version's order (types not built yet are skipped)
 static const std::vector<std::pair<std::string, std::vector<std::string>>> MENU = {
   {"RHYTHM", {"clock", "tracker", "sixteen", "keys", "clump", "bursts", "orbits", "hops", "walker", "tombola", "tools", "nloop", "journey", "midi", "midiout", "qwerty"}},
-  {"VOICES", {"tone", "pluck", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "bow", "complex", "pulsar", "drone", "chaos", "radio", "noinput", "audioin"}},
+  {"VOICES", {"tone", "pluck", "epiano", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "bow", "complex", "pulsar", "drone", "chaos", "radio", "noinput", "audioin"}},
   {"PROCESS", {"amp", "vca", "filter", "phaser", "echo", "reverb", "pitchshift", "stretch", "resonator", "ducker", "looper", "tape", "comp", "limit", "master", "mixer", "xfade", "level", "listen", "pitchnotes", "spectrum"}},
   {"MOD", {"lfo", "env", "rand", "follow"}},
   {"MISC", {"notes", "stage", "lens", "scenes"}}};
@@ -177,6 +177,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
     {"chaos", {"fa", "fb", "ba", "bb", "loop", "|", "cut", "res", "sweep", "|", "chance", "range", "oct", "skey", "sscale", "|", "moddepth", "moddir", "|", "pan", "width", "level"}},
     {"scenes", {"save", "leave", "|", "drift", "then", "rest", "stag", "|", "movx", "movy"}},
     {"radio", {"dial", "seek", "drift", "|", "stat", "whis", "crack", "hum", "|", "sig", "fading", "skey", "sscale", "|", "pan", "width", "level"}},
+    {"epiano", {"poly", "type", "|", "pitch", "glide", "|", "tone", "bark", "bell", "felt", "obj", "amt", "keys", "shuf", "|", "wear", "trem", "trate", "|", "hold", "rel", "vsens", "|", "pan", "width", "level"}},
     {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
     {"lens", {"sees", "sens", "space", "|", "size", "movx", "movy", "|", "vel", "chance", "range", "oct", "|", "moddepth", "moddir"}},
     {"mixer", {"chans", "|", "l1", "p1", "s1", "b1", "|", "l2", "p2", "s2", "b2", "|", "l3", "p3", "s3", "b3", "|", "l4", "p4", "s4", "b4", "|", "l5", "p5", "s5", "b5", "|", "l6", "p6", "s6", "b6", "|", "l7", "p7", "s7", "b7", "|", "l8", "p8", "s8", "b8", "|", "ina", "inb", "ret"}},
@@ -545,7 +546,7 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     else { const int hx = X(D(0)); for (int j = 0; j < H; j++) c.px(hx, y + j, st == 2 ? 14 : 9);
       for (int e2 = 0; e2 < 2; e2++) { const int lx = std::min(x + w - 2, X(e2 ? S + L : S)), col = drag.kind == D_NLOOP && drag.m == &u && drag.dir == e2 ? 4 : 12;   // the start and end lines: drag them
         for (int j = 0; j < H; j += 2) c.px(lx, y + j, col); c.rect(lx - 1, y, 3, 3, col); c.rect(lx - 1, y + H - 3, 3, 3, col); } }
-  } else if (ty == "pulsar" || ty == "complex" || ty == "bow") {   // the wave it's making
+  } else if (ty == "pulsar" || ty == "complex" || ty == "bow" || ty == "epiano") {   // the wave it's making
     const int iw = w - 4, mid = y + vh / 2; int py = mid; c.rect(x + 2, mid, iw, 1, 21); for (int i = 0; i < iw; i++) { const int v = mid - (int)std::lround(clampf(D(i * 60 / iw) * 0.9f, -1, 1) * (vh / 2 - 1)); const int a = std::min(v, py), b = std::max(v, py); c.rect(x + 2 + i, a, 1, b - a + 1, catCol(m->def->cat)); py = v; }
   } else if (ty == "radio") {   // the dial, its stations and the needle
     const int iw = w - 6, ly = y + vh - 5; for (int i = 0; i <= 20; i++) c.rect(x + 3 + i * (iw - 1) / 20, ly, 1, i % 5 ? 2 : 4, 21); for (int k = 0; k < 8; k++) { const int X = x + 3 + (int)((0.06f + k * 0.126f) * (iw - 1)); const bool on = (int)D(2) == k && D(1) > 0.3f; c.rect(X - 1, ly - 5, 3, 3, on ? 14 : catCol(m->def->cat)); }
