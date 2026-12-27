@@ -62,7 +62,7 @@ static int typeCol(PType t) { return t == PType::Audio ? 43 : t == PType::Trig ?
 // the ADD menu, in the web version's order (types not built yet are skipped)
 static const std::vector<std::pair<std::string, std::vector<std::string>>> MENU = {
   {"RHYTHM", {"clock", "tracker", "sixteen", "keys", "clump", "bursts", "orbits", "hops", "walker", "tombola", "tools", "nloop", "journey", "midi", "midiout", "qwerty"}},
-  {"VOICES", {"tone", "pluck", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "noinput", "audioin"}},
+  {"VOICES", {"tone", "pluck", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "drone", "chaos", "noinput", "audioin"}},
   {"PROCESS", {"amp", "vca", "filter", "phaser", "echo", "reverb", "pitchshift", "stretch", "resonator", "ducker", "looper", "tape", "comp", "limit", "master", "mixer", "xfade", "level", "listen", "pitchnotes", "spectrum"}},
   {"MOD", {"lfo", "env", "rand", "follow"}},
   {"MISC", {"notes", "stage", "lens"}}};
@@ -173,6 +173,8 @@ static const Layout& layoutOf(const ModuleDef* d) {
   auto key = [&](const char* k) { return d->paramIndex(k); };
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
+    {"drone", {"tuning", "voices", "skey", "sscale", "|", "pitch", "glide", "oct", "detune", "|", "push", "edge", "tone", "swell", "echo", "|", "pan", "width", "level"}},
+    {"chaos", {"fa", "fb", "ba", "bb", "loop", "|", "cut", "res", "sweep", "|", "skey", "sscale", "oct", "moddepth", "moddir", "|", "pan", "width", "level"}},
     {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
     {"lens", {"sees", "sens", "space", "|", "size", "movx", "movy", "|", "vel", "chance", "range", "oct", "|", "moddepth", "moddir"}},
     {"mixer", {"chans", "|", "l1", "p1", "s1", "b1", "|", "l2", "p2", "s2", "b2", "|", "l3", "p3", "s3", "b3", "|", "l4", "p4", "s4", "b4", "|", "l5", "p5", "s5", "b5", "|", "l6", "p6", "s6", "b6", "|", "l7", "p7", "s7", "b7", "|", "l8", "p8", "s8", "b8", "|", "ina", "inb", "ret"}},
@@ -541,6 +543,14 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     else { const int hx = X(D(0)); for (int j = 0; j < H; j++) c.px(hx, y + j, st == 2 ? 14 : 9);
       for (int e2 = 0; e2 < 2; e2++) { const int lx = std::min(x + w - 2, X(e2 ? S + L : S)), col = drag.kind == D_NLOOP && drag.m == &u && drag.dir == e2 ? 4 : 12;   // the start and end lines: drag them
         for (int j = 0; j < H; j += 2) c.px(lx, y + j, col); c.rect(lx - 1, y, 3, 3, col); c.rect(lx - 1, y + H - 3, 3, 3, col); } }
+  } else if (ty == "drone") {   // its oscillators: each a bar as tall as it's loud, shivering as the others push it
+    const int bw = std::max(2, (w - 8) / 8), mid = y + vh / 2;
+    for (int k = 0; k < 8; k++) { const float lv = clampf(D(k), 0, 1.2f), sh = D(k + 8); const int h = (int)std::lround(lv * (vh / 2 - 2)), X = x + 4 + k * bw, off = (int)std::lround(sh * lv * 1.6f);
+      if (lv < 0.02f) { c.px(X + bw / 2 - 1, mid, 21); continue; } c.rect(X, mid - h + off, bw - 2, std::max(1, h * 2), catCol(m->def->cat)); c.rect(X, mid - h + off, bw - 2, 1, 4); }
+  } else if (ty == "chaos") {   // the register's eight bits, moving along; and the steps they make
+    const int reg = (int)D(0), bw = std::max(3, (w - 6) / 8); u.ht += dt; if (u.ht > 0.05f) { u.ht = 0; u.hist[u.hi] = D(1); u.hi = (u.hi + 1) % 48; }
+    for (int k = 0; k < 8; k++) c.rect(x + 3 + k * bw, y + 1, bw - 1, 4, (reg >> k) & 1 ? 14 : 21);
+    for (int i = 0; i < w - 6; i++) { const float v = u.hist[(u.hi + i * 48 / (w - 6)) % 48]; c.px(x + 3 + i, y + 7 + (int)std::lround((1 - v) * 0.5f * (vh - 9)), 4); }
   } else if (ty == "lens") {   // what its frame sees, as big as fits; the cells that just played, and the rows (each a note) down the right
     if (u.lens && u.lens->vw > 0 && u.lens->vh > 0) { const LensUi& L = *u.lens; const int bw = w - 5, bh = vh - 2; const float z = std::min(bw / (float)L.vw, bh / (float)L.vh);
       const int dw = std::max(1, (int)(L.vw * z)), dh = std::max(1, (int)(L.vh * z)), x0 = x + (bw - dw) / 2, y0 = y + (bh - dh) / 2; const uint8_t* ik = c.ink; c.ink = nullptr;

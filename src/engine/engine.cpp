@@ -48,7 +48,7 @@ KeyMatch matchKey(const float chroma[12], const float* bass) {
 std::vector<const ModuleDef*>& allDefs() { static std::vector<const ModuleDef*> v; return v; }
 void registerDef(ModuleDef* d) {
   d->width += 8;   // room for the - and + beside every slider
-  static const char* KEYED[] = {"clump", "orbits", "hops", "keys", "bursts", "walker", "tools", "sixteen", "lens"};   // sequencers that pick notes from a key
+  static const char* KEYED[] = {"clump", "orbits", "hops", "keys", "bursts", "walker", "tools", "sixteen", "lens", "drone", "chaos"};   // sequencers that pick notes from a key
   for (const char* k : KEYED) if (d->type == k) {
     std::vector<std::string> keys = {"GLOBAL"}; for (int i = 0; i < 12; i++) keys.push_back(KEY_NAMES[i]);
     std::vector<std::string> sc = {"GLOBAL"}; for (auto& x : scales()) sc.push_back(x.name);
@@ -58,7 +58,7 @@ void registerDef(ModuleDef* d) {
   for (const char* k : CHANNELLED) if (d->type == k) d->params.push_back(OP("chan", "CHANNELS", {"MONO", "STEREO"}, 1));
   static const char* LOWPASSED[] = {"looper", "stretch", "click", "fold"};
   for (const char* k : LOWPASSED) if (d->type == k) { d->lpCut = (int)d->params.size(); d->params.push_back(prHz("cut", "CUTOFF", 40, 20000, d->type == "fold" ? 6000.f : 20000.f)); d->lpRes = (int)d->params.size(); d->params.push_back(pct("res", "RES", 0)); }
-  if (d->cat == Cat::Voice && d->type != "euclid" && d->type != "acid" && d->type != "breaks") {   /* (ACID: one note at a time, and its SLIDE is its glide; BREAKS plays slices, not notes) */   // VOICES: POLY (up to 12 notes at once) or MONO (one: a new note fades the last out); GLIDE slides from note to note (MONO or POLY)
+  if (d->cat == Cat::Voice && d->type != "euclid" && d->type != "acid" && d->type != "breaks" && d->type != "drone" && d->type != "chaos") {   /* (DRONE and CHAOS play themselves; ACID: one note at a time, and its SLIDE is its glide; BREAKS plays slices, not notes) */   // VOICES: POLY (up to 12 notes at once) or MONO (one: a new note fades the last out); GLIDE slides from note to note (MONO or POLY)
     d->params.push_back(OP("poly", "VOICES", {"POLY", "MONO"}, 0));    // TONE has a GLIDE of its own; FORMANT's "glide" is its vowel's MOVE TO, so its pitch glide has another key
     if (d->type != "sample" && d->type != "tone") { d->params.push_back(fmt(T(d->type == "formant" ? "pglide" : "glide", "GLIDE", 0.001f, 2, 0.001f), [](float v) { return v < 0.0015f ? std::string("OFF") : fmtSecs(v); })); if (d->type == "pluck") d->params.back().only = "v:0,1,2,3,4"; } }   // (PLUCK's RINGS has no glide)   // GLIDE all the way left: OFF (a time slider can't start at 0)
   bool audio = false; for (auto& o : d->outs) if (o.type == PType::Audio) audio = true;

@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     if (d->type == "out" || d->type == "keys" || d->type == "qwerty" || d->type == "midi" || d->type == "midiout") continue;   // these need a device or a hand
     ui.clearPatch(); UiMod* out = ui.add("out", 300, 20); UiMod* clk = ui.add("clock", 0, 20); ui.set(clk, "sync", 0); ui.set(clk, "bpm", 100);
     UiMod* m = ui.add(d->type, 100, 20);
-    if (d->cat == Cat::Voice) { ui.connect(clk, "PULSE", m, "TRIG"); ui.connect(m, "OUT", out, "IN"); }
+    if (d->cat == Cat::Voice) { ui.connect(clk, "PULSE", m, d->ins[0].name); ui.connect(m, "OUT", out, "IN"); }
     else if (d->cat == Cat::Proc) { UiMod* v = ui.add("pluck", 50, 20); ui.connect(clk, "PULSE", v, "TRIG"); ui.connect(v, "OUT", m, d->ins[0].name); ui.connect(m, "OUT", out, "IN");
       if (d->inIndex("TRIG") >= 0) ui.connect(clk, "PULSE", m, "TRIG"); if (d->inIndex("KEY") >= 0) ui.connect(clk, "BAR", m, "KEY"); }
     else if (d->cat == Cat::Mod) { UiMod* v = ui.add("pluck", 50, 20); UiMod* f = ui.add("filter", 150, 20); ui.connect(clk, "PULSE", v, "TRIG"); ui.connect(v, "OUT", f, "IN"); ui.connect(f, "OUT", out, "IN");
@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
   }
   // every voice must follow the note it's given: its sound should repeat at the note's period (or a whole multiple of it)
   for (const ModuleDef* d : allDefs()) {
-    if (d->cat != Cat::Voice || d->type == "sample" || d->type == "click" || d->type == "grains" || d->type == "euclid" || d->type == "breaks") continue;   // noise bursts, grain clouds and drums don't follow a note
+    if (d->cat != Cat::Voice || d->type == "sample" || d->type == "click" || d->type == "grains" || d->type == "euclid" || d->type == "breaks" || d->type == "drone" || d->type == "chaos") continue;   // noise bursts, grain clouds and drums don't follow a note
     bool ok = true; char msg[160] = ""; int lags[2] = {0, 0}, li = 0;
     for (float nt : {57.f, 69.f}) { Engine e2; e2.setSampleRate(RATE); Ui u2(e2); UiMod* o = u2.add("out", 0, 0); UiMod* v = u2.add(d->type, 0, 0); u2.connect(v, "OUT", o, "IN");
       if (d->paramIndex("env") >= 0) u2.set(v, "env", 1);
@@ -313,7 +313,7 @@ int main(int argc, char** argv) {
     auto onset = [&](float atk, float& first, float& peak) { ui.set(an, "atk", atk); ui.set(an, "rel", 0.05f); run(eng, 1.5f); Event ev; ev.note = 48; ev.vel = 1; ev.len = 0.3f; eng.trigger(an->m->id, 0, ev);
       const int lat = eng.comp.win; std::vector<float> L(48 + lat), R(48 + lat); eng.render(L.data(), R.data(), 48 + lat); first = 0; peak = 0;   // (the master's limiter holds the sound back lat samples)
       for (int i = 0; i < 48; i++) { peak = std::max(peak, std::fabs(L[lat + i])); if (i < 24) first += std::fabs(L[lat + i]) / 24; } };
-    float f0, p0, f5, p5; onset(ATK_MIN, f0, p0); onset(0.0005f, f5, p5);
+    float f0 = 0, p0 = 0, f5 = 0, p5 = 0; for (int i = 0; i < 8; i++) { float f, p; onset(ATK_MIN, f, p); f0 += f / 8; p0 += p / 8; onset(0.0005f, f, p); f5 += f / 8; p5 += p / 8; }   // (its wave starts anywhere: so, the average of a few)
     const bool ok = range && p0 > 0.02f && f0 > f5 * 1.3f; if (!ok) fails++;
     std::printf("attack: least is 0 (%s); first samples at 0 %.3f of %.3f, at 0.5ms %.3f of %.3f%s\n", range ? "shown 0MS" : "NOT", f0, p0, f5, p5, ok ? "" : "  WRONG"); ui.clearPatch(); }
   // STAGE: BRIGHT and MOVEMENT go out as modulation, each from its own socket: MOVEMENT plugged into a REVERB's MIX moves it, BRIGHT's level doesn't
@@ -874,6 +874,17 @@ int main(int argc, char** argv) {
     ui.clearPatch(); UiMod* st = ui.add("stage", 0, 20); run(eng, 0.05f); const int f0 = st->m->fires[2].load(); for (int i = 0; i < 3; i++) { st->m->disp[14].store(0.7f); st->m->disp[13].store(st->m->disp[13].load() + 1); run(eng, 0.05f); }
     const int fired = st->m->fires[2].load() - f0; const bool ok = flare == 1 && steady == 0 && off == 0 && fired == 3; if (!ok) fails++;
     std::printf("STAGE HIT: a flare %d, steady movement %d, sens 0 %d; triggers out %d of 3%s\n", flare, steady, off, fired, ok ? "" : "  WRONG"); }
+  // DRONE: goes by itself, moves to a note and stays, goes back when unplugged. CHAOS: LOOP repeats every 8 steps; a CLOCK steps it; its notes are in the key
+  { bool ok = true; std::string say; char b[160]; auto pitchOf = [&](UiMod* d) { std::vector<float> L(256), R(256), x; (void)d; for (int i = 0; i < 180; i++) { eng.render(L.data(), R.data(), 256); x.insert(x.end(), L.begin(), L.end()); } double bv = 0; int bl = 0; std::vector<double> ac(1600, 0.0); for (int lag = 60; lag < 1600; lag++) { for (size_t i = 0; i + lag < x.size(); i += 2) ac[lag] += x[i] * x[i + lag]; bv = std::max(bv, ac[lag]); } for (int lag = 61; lag < 1599 && !bl; lag++) if (ac[lag] > 0.93 * bv && ac[lag] >= ac[lag - 1] && ac[lag] >= ac[lag + 1]) bl = lag; return RATE / (float)std::max(1, bl); };
+    ui.clearPatch(); UiMod* out = ui.add("out", 300, 20); UiMod* dr = ui.add("drone", 0, 20); ui.connect(dr, "OUT", out, "IN"); for (const char* k : {"push", "detune", "swell", "echo"}) ui.set(dr, k, 0); ui.set(dr, "voices", 1); ui.set(dr, "glide", 0.001f); ui.set(dr, "tuning", 0); run(eng, 2);
+    const float root = mtof(dr->m->note(2, 0)), h0 = pitchOf(dr); UiMod* t = ui.add("tracker", 0, 200); ui.connect(t, "TRIG", dr, "TRIG"); run(eng, 0.1f); Event ev; ev.note = 57; ev.vel = 1; eng.trigger(dr->m->id, 0, ev); run(eng, 1); const float h1 = pitchOf(dr); ui.remove(t); run(eng, 1); const float h2 = pitchOf(dr);
+    auto near = [](float a, float w) { return std::fabs(12 * std::log2(a / w)) < 0.4f; }; if (!near(h0, root) || !near(h1, 220) || !near(h2, root)) ok = false; std::snprintf(b, 160, "root %.0f Hz (wants %.0f), a note %.0f (220), unplugged %.0f", h0, root, h1, h2); say += b;
+    ui.clearPatch(); UiMod* ch = ui.add("chaos", 0, 20); UiMod* o2 = ui.add("out", 300, 20); ui.connect(ch, "OUT", o2, "IN"); ui.set(ch, "loop", 1); ui.set(ch, "bb", 0); ui.set(ch, "fb", 8); run(eng, 1); std::vector<int> regs; int lastR = -1; std::vector<float> L(64), R(64); for (int i = 0; i < (int)(6 * RATE / 64); i++) { eng.render(L.data(), R.data(), 64); const int r = (int)ch->m->disp[0].load(); if (r != lastR) { regs.push_back(r); lastR = r; } }
+    bool loops = regs.size() > 24; for (size_t i = 8; i + 1 < regs.size(); i++) if (regs[i] != regs[i - 8]) loops = false; std::set<int> kinds; ui.set(ch, "loop", 0); for (int i = 0; i < (int)(12 * RATE / 64); i++) { eng.render(L.data(), R.data(), 64); kinds.insert((int)ch->m->disp[0].load()); }
+    UiMod* ck = ui.add("clock", 0, 200); ui.connect(ck, 0, ch, 0); run(eng, 0.3f); const unsigned c0 = ck->m->fires[0].load(), n0 = ch->m->fires[1].load(); run(eng, 8); const int pulses = ck->m->fires[0].load() - c0, notes = ch->m->fires[1].load() - n0;
+    UiMod* rv = ui.add("reverb", 100, 20); const int mk = rv->m->def->paramIndex("mix"); ui.set(rv, "mix", 0.5f); const bool made = ui.modulate(ch, rv, mk, 2); float lo = 9, hi = -9; for (int i = 0; i < 400; i++) { eng.render(L.data(), R.data(), 64); run(eng, 0.02f); lo = std::min(lo, rv->m->eff[mk].load()); hi = std::max(hi, rv->m->eff[mk].load()); }
+    if (!loops || kinds.size() < 12 || std::abs(pulses - notes) > 1 || pulses < 4 || !made || hi - lo < 0.2f) ok = false; std::snprintf(b, 160, "; chaos: LOOP repeats %d, without it %zu patterns in 12 s, %d pulses %d notes, STEPS moves a setting %.2f to %.2f", loops, kinds.size(), pulses, notes, lo, hi); say += b;
+    if (!ok) fails++; std::printf("DRONE: %s%s\n", say.c_str(), ok ? "" : "  WRONG"); ui.clearPatch(); }
   // LENS: pulses along a cable under its frame play notes; a still patch, scrolling, dragging the module under it and its own cable don't
   { Canvas c; c.fine = true; c.resize(700, 400); bool ok = true; std::string say; ui.clearPatch(); ui.viewX = ui.viewY = 0;
     UiMod* ck = ui.add("clock", 10, 30); UiMod* vo = ui.add("pluck", 420, 30); UiMod* le = ui.add("lens", 150, 200); ui.connect(ck, 0, vo, 0);
