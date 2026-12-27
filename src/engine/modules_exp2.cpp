@@ -5,7 +5,7 @@ namespace tb {
 namespace {
 inline float softTanh(float x) { x = std::max(-3.f, std::min(3.f, x)); const float x2 = x * x; return x * (27 + x2) / (27 + 9 * x2); }
 // a sine from its phase in turns (any number): quick, and as good as true (within 0.0002)
-inline float sinT(float p) { p -= std::floor(p + 0.5f); float x = p * 2; const float a = std::fabs(x); x = 4 * x * (1 - a); return x * (0.775f + 0.225f * std::fabs(x)); }
+inline float sinT(float p) { p -= (float)(int)(p + (p < 0 ? -0.5f : 0.5f)); float x = p * 2; const float a = std::fabs(x); x = 4 * x * (1 - a); return x * (0.775f + 0.225f * std::fabs(x)); }
 struct Svf { float s1 = 0, s2 = 0, g = 0, k = 1, d = 1; void set(float f, float q, float sr) { g = std::tan(PI * clampf(f, 15, 0.45f * sr) / sr); k = 1 / q; d = 1 / (1 + g * (g + k)); }
   float lp = 0, bp = 0; inline void run(float x) { bp = d * (s1 + g * (x - s2)); lp = s2 + g * bp; s1 = sane(2 * bp - s1); s2 = sane(2 * lp - s2); } };
 std::vector<ParamDef> with(std::vector<ParamDef> p, std::vector<ParamDef> env, float width) { for (auto& q : env) p.push_back(q); p.push_back(pct("vsens", "VEL SENS", 1)); p.push_back(pct("width", "WIDTH", width)); p.push_back(LEVEL()); return p; }
@@ -34,15 +34,17 @@ static Reg rPulsar(new ModuleDef{"pulsar", "PULSAR", Cat::Voice, {{"TRIG", PType
     envP(0.01f, 0.5f, 1, 2, 2), 0.7f), 16, 68, false, [] { return new Pulsar(); }});
 
 // ---------------- COMPLEX: one oscillator bends another, the result folded over on itself, through a gate that shuts slowly ----------------
-struct ComplexV : VoiceBase { float p = 0, m = 0, g = 1, l1 = 0, l2 = 0, sl = 0; int cnt = 0; float kc = 0.5f; };
+struct ComplexV : VoiceBase { float p = 0, m = 0, g = 1, l1 = 0, l2 = 0, sl = 0; int cnt = 0, os = 4; float kc = 0.5f; };
 struct Complex : Poly<ComplexV> { enum { PITCHK, RATIO, BEND, FOLD, AMK, LEAN, GATE, CLOSE }; Scope sc; float dk = 0; Complex() { gainScale = 0.22f; }
   void voicePrep() override { dk = std::exp(-1.f / (std::max(0.01f, e[CLOSE]) * 0.35f * sr)); }
   void start(ComplexV& x) override { x.p = x.m = 0; x.g = 1; x.l1 = x.l2 = 0; x.cnt = 0; }
   void voice(ComplexV& x, float& l, float& r) override { x.g *= dk; const float op = 1 - e[GATE] + e[GATE] * x.g * (0.4f + 0.6f * x.vel);
     if ((x.cnt++ & 15) == 0) { x.kc = 1 - std::exp(-TAU * std::min(0.4f * sr, 70 + 15000 * op * op) / sr); sc.turn(x.f, sr); }
-    const float bend = e[BEND] * e[BEND] * 0.9f * (0.25f + 0.75f * op), fold = 0.25f + e[FOLD] * 1.1f * (0.15f + 0.85f * op), am = e[AMK], lean = e[LEAN] * 0.25f, ip = x.f / (sr * 4), im = std::min(0.12f, ip * e[RATIO]); float s = 0;
-    for (int o = 0; o < 4; o++) { x.m += im; if (x.m >= 1) x.m -= 1; x.p += ip; if (x.p >= 1) x.p -= 1; const float m = sinT(x.m); s += sinT(fold * sinT(x.p + bend * m) + lean) * (1 - am * 0.5f + am * 0.5f * m); }   // four times the rate inside, so FOLD stays clean
-    s *= 0.25f; x.l1 += (s - x.l1) * x.kc; x.l2 += (x.l1 - x.l2) * x.kc; x.sl += (x.l2 - x.sl) * 0.0012f; l = r = (x.l2 - x.sl) * std::min(1.f, op * 1.5f); if (x.age == stamp) sc.put(*this, l); }
+    const float bend = e[BEND] * e[BEND] * 0.9f * (0.25f + 0.75f * op), fold = 0.25f + e[FOLD] * 1.1f * (0.15f + 0.85f * op), am = e[AMK], lean = e[LEAN] * 0.25f;
+    if ((x.cnt & 15) == 1) { const float top = (TAU * fold + 1.5f) * (x.f + TAU * bend * x.f * e[RATIO]) + x.f * e[RATIO]; x.os = top < 0.1f * sr ? 1 : top < 0.25f * sr ? 2 : 4; }   // how high it reaches: a plain or low note needs no extra care, a bright one is worked out at four times the rate, so FOLD stays clean
+    const int os = x.os; const float ip = x.f / (sr * os), im = std::min(0.48f / os, ip * e[RATIO]); float s = 0;
+    for (int o = 0; o < os; o++) { x.m += im; if (x.m >= 1) x.m -= 1; x.p += ip; if (x.p >= 1) x.p -= 1; const float m = sinT(x.m); s += sinT(fold * sinT(x.p + bend * m) + lean) * (1 - am * 0.5f + am * 0.5f * m); }
+    s /= (float)os; x.l1 += (s - x.l1) * x.kc; x.l2 += (x.l1 - x.l2) * x.kc; x.sl += (x.l2 - x.sl) * 0.0012f; l = r = (x.l2 - x.sl) * std::min(1.f, op * 1.5f); if (x.age == stamp) sc.put(*this, l); }
 };
 static Reg rComplex(new ModuleDef{"complex", "COMPLEX", Cat::Voice, {{"TRIG", PType::Trig}}, {{"OUT", PType::Audio}},
   with({PITCH(), fmt(prExp("ratio", "RATIO", 0.25f, 8, 1.5f), [](float v) { char b[16]; std::snprintf(b, 16, "%.2f", v); return std::string(b); }), pct("bend", "BEND", 0.25f), pct("fold", "FOLD", 0.4f), pct("am", "TREMBLE", 0), pct("lean", "LEAN", 0.2f), pct("gate", "GATE", 0.85f), T("close", "CLOSE", 0.03f, 12, 1.2f)},
@@ -121,12 +123,15 @@ void Engine::setPicture(const uint8_t* lum, int w, int h) { if (!lum || w < 2 ||
 struct ScanV : VoiceBase { float ph[2] = {}, rowAt = 0, lph = 0, lv = 0; int cnt = 0, L = 0; bool own = false; float row = 0, dt[2] = {1, 1}; Svf f1, f2; };
 struct Scan : Poly<ScanV> { enum { PITCHK, ROWK, ROAM, DETAIL, SPREADK, HOLDP, CUT }; std::vector<float> A, B; int seen = -1; float mixv = 1, quietT = 9, ct = 0; int loadAt = Picture::R; bool video = false; int from = 0; Scope sc; float cwait = 0; Scan() { gainScale = 0.3f; selfPan = true; }
   void prepare() override { Poly<ScanV>::prepare(); A.assign(Picture::SIZE, 0); B.assign(Picture::SIZE, 0); for (int r = 0; r < Picture::R; r++) clouds(r, B); A = B; }
-  void clouds(int r, std::vector<float>& T) { size_t o = (size_t)r * Picture::ROW; int n = Picture::W; const float y = r / (float)Picture::R; for (int l = 0; l < Picture::LV; l++) { for (int i = 0; i < n; i++) { const float x = i / (float)n; float s = 0; static const int HN[6] = {1, 2, 3, 5, 8, 13}; for (int q = 0; q < 6; q++) if (HN[q] * 4 <= n) s += sinT(HN[q] * x + 0.4f * sinT(ct * (0.031f + q * 0.013f) + y * (1 + q * 0.7f))) * (0.55f + 0.45f * sinT(ct * (0.047f + 0.011f * q) + y * 2.3f + q * 0.37f)) / std::sqrt((float)HN[q]); T[o + i] = s * 0.42f; } o += n; n /= 2; } }
+  // one line of them: six harmonics, each slowly turning and coming and going (the waves themselves worked out once)
+  void clouds(int r, std::vector<float>& T) { static const int HN[6] = {1, 2, 3, 5, 8, 13}; static const std::vector<float> SC = [] { std::vector<float> t(6 * 2 * Picture::W); for (int q = 0; q < 6; q++) for (int i = 0; i < Picture::W; i++) { const double a = 6.283185307179586 * HN[q] * i / Picture::W; t[(size_t)(q * 2) * Picture::W + i] = (float)std::sin(a); t[(size_t)(q * 2 + 1) * Picture::W + i] = (float)std::cos(a); } return t; }();
+    const size_t o0 = (size_t)r * Picture::ROW; const float y = r / (float)Picture::R; float ca[6], cb[6]; for (int q = 0; q < 6; q++) { const float ph = 0.4f * sinT(ct * (0.031f + q * 0.013f) + y * (1 + q * 0.7f)), am = 0.42f * (0.55f + 0.45f * sinT(ct * (0.047f + 0.011f * q) + y * 2.3f + q * 0.37f)) / std::sqrt((float)HN[q]); ca[q] = am * sinT(ph + 0.25f); cb[q] = am * sinT(ph); }
+    size_t o = o0; int n = Picture::W, st = 1; for (int l = 0; l < Picture::LV; l++) { if (l && HN[5] * 4 <= n) for (int i = 0; i < n; i++) T[o + i] = T[o0 + (size_t)i * st]; else { for (int i = 0; i < n; i++) T[o + i] = 0; for (int q = 0; q < 6; q++) if (HN[q] * 4 <= n) { const float *S = &SC[(size_t)(q * 2) * Picture::W], *C = S + Picture::W; for (int i = 0; i < n; i++) T[o + i] += S[i * st] * ca[q] + C[i * st] * cb[q]; } } o += n; n /= 2; st *= 2; } }
   void voicePrep() override { if (skipPrep) return; const bool in = patched(0); bool own = false; for (auto& x : v) if (x.env.active() && x.own) { own = true; if (in && x.fadeK == 0) x.fadeK = 1.f / (0.3f * sr); }
     if (!in && !own) { Event ev; ev.note = note(2, 0); ev.vel = 1; ev.len = 1e9f; trig(0, ev); ScanV* nw = &v[0]; for (auto& x : v) if (x.age > nw->age) nw = &x; nw->own = true; nw->glLen = 0; } if (!in) for (auto& x : v) if (x.own) x.f = mtof(note(2, 0) + e[PITCHK]);
     // a new picture: a few lines a block into B, then over from A to B
     const float dt = BLOCK / sr; ct += dt; quietT += dt; cwait -= dt; const int n = eng->pic.count.load(std::memory_order_acquire); const bool hold = e[HOLDP] > 0.5f; if (seen < 0) seen = n; if (n != seen) { quietT = 0; }
-    if (loadAt >= Picture::R && mixv >= 1 && !hold) { if (n != seen) { seen = n; from = eng->pic.now.load(std::memory_order_acquire); video = true; A.swap(B); mixv = 0; loadAt = 0; } else if (quietT > 1.5f && cwait <= 0) { video = false; cwait = 0.2f; A.swap(B); mixv = 0; loadAt = 0; } }
+    if (loadAt >= Picture::R && mixv >= 1 && !hold) { if (n != seen) { seen = n; from = eng->pic.now.load(std::memory_order_acquire); video = true; A.swap(B); mixv = 0; loadAt = 0; } else if (quietT > 1.5f && cwait <= 0 && [this] { for (auto& x : v) if (x.env.active()) return true; return false; }()) { video = false; cwait = 0.2f; A.swap(B); mixv = 0; loadAt = 0; } }
     if (loadAt < Picture::R) { for (int k = 0; k < (video ? 6 : 1) && loadAt < Picture::R; k++, loadAt++) { if (video) { const std::atomic<float>* s = eng->pic.t.data() + (size_t)from * Picture::SIZE + (size_t)loadAt * Picture::ROW; float* d = &B[(size_t)loadAt * Picture::ROW]; for (int i = 0; i < Picture::ROW; i++) d[i] = s[i].load(std::memory_order_relaxed); } else clouds(loadAt, B); } } }
   void start(ScanV& x) override { x.ph[0] = 0; x.ph[1] = 0.5f; x.lph = rng.uni(); x.cnt = 0; x.own = false; x.f1 = x.f2 = Svf(); x.row = clampf(e[ROWK], 0, 1); }
   void voice(ScanV& x, float& l, float& r) override {
