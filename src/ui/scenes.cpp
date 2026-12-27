@@ -12,7 +12,7 @@ namespace {
 struct Setting { float px = 0.5f, py = 0.5f, sx = 0.5f, sy = 0.5f, ax = -9, ay = -9, off = 0, last = 0; int win = -1; bool rel = false; };   // where this one has got to on the map, where it set off from, where it last took its value; how far it was from the scenes' mix; what it was last set to
 float rough(int id, int k) { uint32_t h = (uint32_t)id * 2654435761u ^ (uint32_t)(k + 77) * 40503u; h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return (h & 0xffff) / 65535.f; }   // each setting's own place in the order they set off in
 bool takesPart(const ModuleDef* d) { return d->type != "scenes" && d->type != "out" && d->type != "notes"; }
-bool settingIn(const ParamDef& q) { return !q.act && q.key != "rec" && q.key != "open" && q.key != "mon" && q.key != "lane"; }   // not buttons, recording, or what's only on show
+bool settingIn(const ParamDef& q) { return !q.act && q.key != "rec" && q.key != "open" && q.key != "mon" && q.key != "lane" && q.key != "sign"; }   // not buttons, recording, or what's only on show
 bool sounds(const ModuleDef* d) { for (auto& o : d->outs) if (o.type == PType::Audio) return true; return false; }
 constexpr float NEAR = 0.0015f;
 }
