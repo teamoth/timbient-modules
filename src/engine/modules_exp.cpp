@@ -44,13 +44,14 @@ static Reg rDrone(new ModuleDef{"drone", "DRONE", Cat::Voice, {{"TRIG", PType::T
 // B's every turn moves the register on a place and lets in one new bit: whether A was high just then (mixed with the bit falling
 // out of the far end). The register's bits, read as numbers, bend A, B and the filter: so what comes next hangs on what just happened
 struct Chaos : Module {
-  enum { FA, FB, BA, BB, LOOP, CUT, RES, SWEEP, WIDTH, LEVELK, OCT }; float pa = 0, pb = 0, r1 = 0, r2 = 0, s1 = 0, s2 = 0, gap = 0; int reg = 0xb2; Svf f1, f2; Smooth lev, cut, res, swp; bool was = false; int cnt = 0; float moved = 0; double dc[2] = {};
+  enum { FA, FB, BA, BB, LOOP, CUT, RES, SWEEP, WIDTH, LEVELK, OCT, MDEPTH, MDIR, RANGE, CHANCE }; float pa = 0, pb = 0, r1 = 0, r2 = 0, s1 = 0, s2 = 0, gap = 0; int reg = 0xb2; Svf f1, f2; Smooth lev, cut, res, swp; bool was = false; int cnt = 0; float moved = 0; double dc[2] = {};
   void prepare() override { modPorts = true; reg = 1 + (int)(rng.uni() * 254); for (Smooth* s : {&lev, &cut, &res, &swp}) s->setTime(0.02f, sr); lev.snap(e[LEVELK]); cut.snap(std::log(e[CUT])); res.snap(e[RES]); swp.snap(e[SWEEP]); read(); }
 
   void read() { auto b = [&](int k) { return (reg >> k) & 1; }; r1 = (b(7) * 4 + b(5) * 2 + b(2)) / 3.5f - 1; r2 = (b(6) * 4 + b(4) * 2 + b(1)) / 3.5f - 1; }
   void step(int i) { const int far = (reg >> 7) & 1; int bit = far ^ (pa < 0.5f); if (rng.uni() < e[LOOP]) bit = far;   // LOOP: the bit that fell out comes straight back, so the pattern goes round unchanged
     reg = ((reg << 1) | bit) & 255; if ((reg == 0 || reg == 255) && e[LOOP] < 0.999f) reg ^= 1; read(); moved += 1;
-    if (gap <= 0) { gap = 0.045f; const int s = (int)std::lround((r1 + 1) * 3.5f); Event ev; ev.note = note((int)e[OCT], s); ev.vel = 0.55f + 0.45f * ((reg >> 3) & 1); eng->pos = i; emit(1, ev); } }   // (at audio speeds: no more than about 20 notes a second)
+    if (gap <= 0 && rng.uni() < e[CHANCE]) { gap = 0.045f; const int v = (int)std::lround((r1 + 1) * 3.5f) * 8 + (int)std::lround((r2 + 1) * 3.5f), s = v * std::max(1, (int)std::lround(e[RANGE])) / 64;   // (RANGE 8: the same eight levels as STEPS; wider, the other bits fill in between)
+      Event ev; ev.note = note((int)e[OCT], s); ev.vel = 0.55f + 0.45f * ((reg >> 3) & 1); disp[2].store(ev.note, std::memory_order_relaxed); eng->pos = i; emit(1, ev); } }   // (at audio speeds: no more than about 20 notes a second)
   void trig(int, const Event& ev) override { if (ev.vel > 0) step(eng->pos); }
   void render(int a, int b) override { const bool ck = patched(0); lev.t = e[LEVELK]; cut.t = std::log(std::max(20.f, e[CUT])); res.t = e[RES]; swp.t = e[SWEEP]; const float w = e[WIDTH]; const int OS = 4; gap = std::max(0.f, gap - (b - a) / sr);
     float ia = 0, ib = 0; auto inc = [&] { ia = std::min(0.24f, e[FA] * std::exp2(e[BA] * 4.5f * r1) / (sr * OS)); ib = std::min(0.24f, e[FB] * std::exp2(e[BB] * 3.5f * r2) / (sr * OS)); }; inc(); const float k0 = 1 - std::exp(-1.f / (0.006f * sr));
@@ -67,7 +68,7 @@ struct Chaos : Module {
 static std::string hzText(float v) { char b[16]; std::snprintf(b, 16, v < 10 ? "%.2fHZ" : v < 1000 ? "%.0fHZ" : "%.1fK", v < 1000 ? v : v / 1000); return b; }
 static Reg rChaos(new ModuleDef{"chaos", "CHAOS", Cat::Voice, {{"CLOCK", PType::Trig}}, {{"OUT", PType::Audio}, {"NOTES", PType::Trig}, {"STEPS", PType::Mod}},
   {fmt(prExp("fa", "SPEED A", 0.1f, 2000, 3), hzText), fmt(prExp("fb", "SPEED B", 0.1f, 2000, 6), hzText), pct("ba", "BEND A", 0.6f), pct("bb", "BEND B", 0.4f), pct("loop", "LOOP", 0), prHz("cut", "CUTOFF", 40, 20000, 700), pct("res", "RES", 0.7f), pct("sweep", "SWEEP", 0.6f),
-   pct("width", "WIDTH", 0.6f), LEVEL(), OCTP("oct", 1, 8, 4), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0)},
+   pct("width", "WIDTH", 0.6f), LEVEL(), OCTP("oct", 1, 8, 4), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0), ST("range", "RANGE", 1, 16, 8), pct("chance", "CHANCE", 1)},
   18, 68, false, [] { return new Chaos(); }});
 
 }  // namespace tb

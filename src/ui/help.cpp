@@ -359,6 +359,8 @@ static const std::map<std::string, std::string> PARAMS = {
   {"chaos.sweep", "Sweep|How far the pattern moves the filter."},
   {"chaos.res", "Res|How much the filter rings: high, each step sings."},
   {"chaos.oct", "Octave|The octave of the notes sent from NOTES."},
+  {"chaos.range", "Range|How many notes of the scale NOTES can reach, up from OCTAVE. 1: always the same note; 8: an octave of a seven-note scale (further in one with fewer notes); 16: it leaps about widely."},
+  {"chaos.chance", "Chance|How likely each step is to send its note from NOTES. Lower leaves gaps; the pattern itself carries on underneath."},
   {"chaos.moddepth", "Mod Depth|How far STEPS moves what it's plugged into."},
   {"chaos.moddir", "Mod Way|Which way STEPS moves a setting: both ways from where it's set, only up, or only down."},
   {"noinput.route", "Routing|Where each channel's feedback comes from: SELF (each into itself, the classic), RING (1 into 2 into 3 into 4 into 1), PAIRS (1 and 2 into each other, 3 and 4 too) or ALL (everything into everything)."},

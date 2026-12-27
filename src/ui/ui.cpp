@@ -174,7 +174,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"drone", {"tuning", "voices", "skey", "sscale", "|", "pitch", "glide", "oct", "detune", "|", "push", "edge", "tone", "swell", "echo", "|", "pan", "width", "level"}},
-    {"chaos", {"fa", "fb", "ba", "bb", "loop", "|", "cut", "res", "sweep", "|", "skey", "sscale", "oct", "moddepth", "moddir", "|", "pan", "width", "level"}},
+    {"chaos", {"fa", "fb", "ba", "bb", "loop", "|", "cut", "res", "sweep", "|", "chance", "range", "oct", "skey", "sscale", "|", "moddepth", "moddir", "|", "pan", "width", "level"}},
     {"scenes", {"save", "leave", "|", "drift", "then", "rest", "stag", "|", "movx", "movy"}},
     {"radio", {"dial", "seek", "drift", "|", "stat", "whis", "crack", "hum", "|", "sig", "fading", "skey", "sscale", "|", "pan", "width", "level"}},
     {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
