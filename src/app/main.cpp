@@ -1262,10 +1262,11 @@ int main(int argc, char** argv) {
         if (two) { if (oldCv.W != snapW || oldCv.H != snapH) oldCv.resize(snapW, snapH); std::memcpy(oldCv.pal, canvas.pal, sizeof oldCv.pal); oldCv.fine = pcv.fine; oldCv.letterCase = canvas.letterCase;
           oldCv.beginFrame(); ui.drawStashed(oldCv, blendStash, dt, folded); oldPrev = ui.stagePrevAt; inOld = modMask(blendStash.mods, blendStash.viewX, blendStash.viewY); }
         // the STAGE modules' small pictures aren't shown on the stage (the video's all round them): the module's own panel there instead
-        auto hidePrev = [&](std::vector<uint8_t>& b, const std::vector<Ui::Rect>& rs) { for (const auto& r : rs) { if (r.x < 1 || r.x >= snapW || r.y + r.h <= 0 || r.y >= snapH) continue;   // (cut to the screen's edges)
-          const int y0 = std::max(0, r.y), y1 = std::min(snapH, r.y + r.h), wv = std::min(r.w, snapW - r.x); const uint8_t panel = b[(size_t)y0 * snapW + r.x - 1];
-          for (int y = y0; y < y1; y++) std::memset(&b[(size_t)y * snapW + r.x], panel, (size_t)wv); } };
-        hidePrev(snapBuf, snapPrev); if (two) hidePrev(oldCv.buf, oldPrev);
+        // (only where it's still to be seen: not a module that's over it, nor a LENS frame's corner)
+        auto hidePrev = [&](std::vector<uint8_t>& b, const std::vector<Ui::Rect>& rs, const std::vector<std::unique_ptr<UiMod>>& ms, int vx, int vy) { for (const auto& r : rs) { std::vector<SDL_Rect> over; bool past = false;
+            for (auto& up : ms) { if (past && !up->stageHide) { const bool f0 = up->fold; if (folded) up->fold = true; const Ui::Geom g = ui.geom(*up); up->fold = f0; over.push_back({up->x - vx, up->y - vy, g.w, g.h}); } if (up->m->id == r.id) past = true; }
+            for (int j = 0; j < r.h; j++) { const int y = r.y + j; if (y < 0 || y >= snapH) continue; for (int i = 0; i < r.w; i++) { const int x = r.x + i; if (x < 0 || x >= snapW) continue; bool cov = false; for (auto& o : over) if (x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) { cov = true; break; } uint8_t& q = b[(size_t)y * snapW + x]; if (!cov && q == r.px[(size_t)j * r.w + i]) q = r.panel; } } } };
+        hidePrev(snapBuf, snapPrev, ui.mods, ui.viewX, ui.viewY); if (two) hidePrev(oldCv.buf, oldPrev, blendStash.mods, blendStash.viewX, blendStash.viewY);
         // the letters dissolve too: each set shows only where its patch does (elsewhere marked as drawn over)
         if (two) { if (oldTxt.W != SW || oldTxt.H != SH) oldTxt.resize(SW, SH); std::memcpy(oldTxt.pal, stCv.pal, sizeof oldTxt.pal); oldTxt.letterCase = stCv.letterCase; oldTxt.fine = stCv.fine;
           std::fill(oldTxt.stamp.begin(), oldTxt.stamp.end(), 0u); oldTxt.runs = oldCv.runs; for (auto& r : oldTxt.runs) { r.x += ox; r.y += oy; } }
