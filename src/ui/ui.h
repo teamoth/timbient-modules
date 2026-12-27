@@ -16,7 +16,9 @@ namespace tb {
 
 struct UiMod; struct UiCable;
 // LENS: its number, its frame on the patch, and what it last saw there (as colours of the palette)
-struct LensUi { int num = 0, x = 0, y = 0, w = 56, h = 36; std::vector<uint8_t> view; int vw = 0, vh = 0; LensWatch watch; float wait = 0; uint64_t sig = 0; int sent = 0; };
+struct LensUi { int num = 0, x = 0, y = 0, w = 56, h = 36;   // the frame, as put
+  int ex = 0, ey = 0, ew = 56, eh = 36; float ez = 1;   // and as it is now, with SIZE, MOVE X and MOVE Y
+  std::vector<uint8_t> view; int vw = 0, vh = 0; LensWatch watch; float wait = 0; uint64_t sig = 0; int sent = 0; };
 void keysCell(const UiMod& u, int& cw, int& ch);   // NOTE GRID: how big its buttons are
 struct UiMod {
   int colScroll = 0;   // TRACKER: the first of the columns on show
@@ -159,6 +161,8 @@ public:
   void fixLenses();                                   // every lens its own number and a frame
   void lensTick(float dt, const LensBack& back);      // what's moved in each frame since the last look: notes and modulation
   void lensStashed(Stash& s, float dt);               // the same for the last session's, while it blends out
+  void lensPlace(UiMod& u);                           // where its frame is now, with SIZE, MOVE X and MOVE Y
+  static constexpr int LENS_FAR = 200;                // (as far as they move it, in pixels)
   void lensHere(UiMod& u);                            // its frame beside it, in view
   UiMod* lensAt(int wx, int wy, int& part);           // a frame's number (part 0) or corner (1 top right, 2 bottom left, 3 bottom right) there
   static int lensCol(int num);

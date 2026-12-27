@@ -84,9 +84,12 @@ struct Lens : Module {
     for (; seen < n; seen++) { const int k = 16 + (seen % 8) * 2; Event ev; ev.note = note((int)e[OCT], (int)disp[k].load(std::memory_order_relaxed)); ev.vel = clampf(e[VEL] * disp[k + 1].load(std::memory_order_relaxed), 0, 1); eng->pos = a; emit(0, ev); }
   }
 };
+static std::string lensMove(float v) { const int i = (int)std::lround(v * 100); return (i > 0 ? "+" : "") + std::to_string(i) + "%"; }
 static Reg rLens(new ModuleDef{"lens", "LENS", Cat::Trig, {}, {{"TRIG", PType::Trig}, {"MOVEMENT", PType::Mod}, {"HEIGHT", PType::Mod}},
   {OP("sees", "SEES", {"PATCH", "VIDEO", "BOTH"}, 2), pct("sens", "SENSITIVITY", 0.5f), T("space", "SPACING", 0.03f, 3, 0.12f), pct("vel", "VELOCITY", 1), pct("chance", "CHANCE", 1),
-   ST("range", "RANGE", 1, 16, 8), OCTP("oct", 1, 8, 4), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0)},
+   ST("range", "RANGE", 1, 16, 8), OCTP("oct", 1, 8, 4), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0),
+   /* the frame: how big, of the size it was drawn (halving and doubling are the same way along), and how far from where it was put */
+   fmt(prExp("size", "SIZE", 0.25f, 4, 1), [](float v) { return std::to_string((int)std::lround(v * 100)) + "%"; }), fmt(pr("movx", "MOVE X", -1, 1, 0), lensMove), fmt(pr("movy", "MOVE Y", -1, 1, 0), lensMove)},
   44, 68, false, [] { return new Lens(); }});
 
 }  // namespace tb

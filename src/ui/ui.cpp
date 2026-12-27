@@ -174,7 +174,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
     {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
-    {"lens", {"sees", "sens", "space", "|", "vel", "chance", "range", "oct", "|", "moddepth", "moddir"}},
+    {"lens", {"sees", "sens", "space", "|", "size", "movx", "movy", "|", "vel", "chance", "range", "oct", "|", "moddepth", "moddir"}},
     {"mixer", {"chans", "|", "l1", "p1", "s1", "b1", "|", "l2", "p2", "s2", "b2", "|", "l3", "p3", "s3", "b3", "|", "l4", "p4", "s4", "b4", "|", "l5", "p5", "s5", "b5", "|", "l6", "p6", "s6", "b6", "|", "l7", "p7", "s7", "b7", "|", "l8", "p8", "s8", "b8", "|", "ina", "inb", "ret"}},
     {"keys", {"vel", "chance", "oct", "size"}},
     {"qwerty", {"vel", "chance", "oct", "reset"}},
@@ -753,13 +753,17 @@ void Ui::fixLenses() {
   for (size_t i = 0; i < mods.size(); i++) { UiMod& u = *mods[i]; if (u.m->def->type != "lens") continue; if (!u.lens) u.lens = std::make_shared<LensUi>();
     auto taken = [&](int n, size_t upTo) { for (size_t k = 0; k < upTo; k++) if (k != i && mods[k]->lens && mods[k]->lens->num == n) return true; return false; };
     const bool fresh = u.lens->num < 1; if (fresh || taken(u.lens->num, i)) { int n = 1; while (taken(n, mods.size())) n++; u.lens->num = n; }   // (a copy: the next free number)
-    if (fresh) lensHere(u); } }
+    if (fresh) lensHere(u); lensPlace(u); } }
+void Ui::lensPlace(UiMod& u) { if (!u.lens) return; LensUi& L = *u.lens; const ModuleDef* d = u.m->def; auto E = [&](const char* k) { return u.m->eff[d->paramIndex(k)].load(std::memory_order_relaxed); };
+  const float z = clampf(E("size"), 0.25f, 4), cx = L.x + L.w * 0.5f + clampf(E("movx"), -1, 1) * LENS_FAR, cy = L.y + L.h * 0.5f - clampf(E("movy"), -1, 1) * LENS_FAR;
+  L.ez = z; L.ew = std::max(8, std::min(480, (int)std::lround(L.w * z))); L.eh = std::max(6, std::min(320, (int)std::lround(L.h * z))); L.ex = (int)std::lround(cx - L.ew * 0.5f); L.ey = (int)std::lround(cy - L.eh * 0.5f); }
 void Ui::lensHere(UiMod& u) { if (!u.lens) return; LensUi& L = *u.lens; const Geom g = geom(u); L.x = u.x + g.w + 10; L.y = u.y + 12;
-  if (pW > 0 && L.x + L.w > viewX + pW - 4 && u.x - 10 - L.w > viewX) L.x = u.x - 10 - L.w; }
+  if (pW > 0 && L.x + L.w > viewX + pW - 4 && u.x - 10 - L.w > viewX) L.x = u.x - 10 - L.w;
+  const ModuleDef* d = u.m->def; L.x -= (int)std::lround(u.m->p[d->paramIndex("movx")].load() * LENS_FAR); L.y += (int)std::lround(u.m->p[d->paramIndex("movy")].load() * LENS_FAR); lensPlace(u); }   // (here with MOVE as it's set)
 UiMod* Ui::lensAt(int wx, int wy, int& part) { const int t = touchOn ? 6 : 4;
-  for (int i = (int)mods.size() - 1; i >= 0; i--) { UiMod& u = *mods[i]; if (!u.lens || u.lens->num < 1) continue; const LensUi& L = *u.lens; const int tw = Canvas::tw(std::to_string(L.num)) + 4;
-    if (wx >= L.x - 3 && wx < L.x + tw + 1 && wy >= L.y - 10 && wy < L.y + 3) { part = 0; return &u; }
-    const int cx[3] = {L.x + L.w, L.x, L.x + L.w}, cy[3] = {L.y, L.y + L.h, L.y + L.h};
+  for (int i = (int)mods.size() - 1; i >= 0; i--) { UiMod& u = *mods[i]; if (!u.lens || u.lens->num < 1) continue; lensPlace(u); const LensUi& L = *u.lens; const int tw = Canvas::tw(std::to_string(L.num)) + 4;
+    if (wx >= L.ex - 3 && wx < L.ex + tw + 1 && wy >= L.ey - 10 && wy < L.ey + 3) { part = 0; return &u; }
+    const int cx[3] = {L.ex + L.ew, L.ex, L.ex + L.ew}, cy[3] = {L.ey, L.ey + L.eh, L.ey + L.eh};
     for (int k = 2; k >= 0; k--) if (std::abs(wx - cx[k]) <= t && std::abs(wy - cy[k]) <= t) { part = k + 1; return &u; } }
   return nullptr; }
 // each lens looks at the patch under its frame, drawn for it alone (so it works out of view and at any zoom): the cables always
@@ -769,21 +773,21 @@ void Ui::lensTick(float dt, const LensBack& back) {
   if (!lensCv) lensCv = std::make_unique<Canvas>(); Canvas& c = *lensCv; c.fine = false; const uint32_t* pal = patchCv ? patchCv->pal : c.pal;
   if (!cableMotion) { if (c.W < 1) c.resize(1, 1); drawCables(c, dt, true); }   // (CABLE MOTION off: they move on unseen)
   const auto prevAt = stagePrevAt; const int vx = viewX, vy = viewY; std::vector<uint32_t> cols;
-  for (auto& up : mods) { UiMod& u = *up; if (!u.lens || u.lens->num < 1) continue; LensUi& L = *u.lens; L.wait += dt;
+  for (auto& up : mods) { UiMod& u = *up; if (!u.lens || u.lens->num < 1) continue; LensUi& L = *u.lens; L.wait += dt; lensPlace(u);
     Module* m = u.m; const ModuleDef* d = m->def; auto P = [&](const char* k) { return m->p[d->paramIndex(k)].load(std::memory_order_relaxed); }; auto E = [&](const char* k) { return m->eff[d->paramIndex(k)].load(std::memory_order_relaxed); };
-    const int sees = (int)std::lround(P("sees")), W = L.w, H = L.h; const bool vid = sees != 0 && back.W > 0 && (int)back.px.size() == back.W * back.H;
+    const int sees = (int)std::lround(P("sees")), W = L.ew, H = L.eh; const bool vid = sees != 0 && back.W > 0 && (int)back.px.size() == back.W * back.H;
     uint64_t sig = 1469598103934665603ull; auto mix = [&](int v) { sig = (sig ^ (uint64_t)(uint32_t)v) * 1099511628211ull; };
-    for (int v : {L.x, L.y, W, H, sees, (int)vid, (int)cables.size(), (int)pal[25]}) mix(v); if (vid) for (int v : {vx, vy, back.W, back.H}) mix(v);
+    for (int v : {sees, (int)vid, (int)cables.size(), (int)pal[25]}) mix(v); if (vid) for (int v : {vx, vy, back.W, back.H}) mix(v);
     if (sees != 1) for (auto& q : mods) { mix(q->m->id); mix(q->x); mix(q->y); mix(q->fold); mix(geom(*q).h); mix(geom(*q).w); }
     if (c.W != W || c.H != H) c.resize(W, H); c.beginFrame(); c.ink = nullptr; c.textInk = nullptr; c.rect(0, 0, W, H, 25);
-    if (sees != 1) { viewX = L.x; viewY = L.y; drawCables(c, 0, true, m->id);
-      for (auto& q : mods) if (q.get() != &u) { const Geom g = geom(*q); if (q->x < L.x + W && q->x + g.w + 2 > L.x && q->y < L.y + H && q->y + g.h + 2 > L.y) drawModule(c, *q, 0); }
+    if (sees != 1) { viewX = L.ex; viewY = L.ey; drawCables(c, 0, true, m->id);
+      for (auto& q : mods) if (q.get() != &u) { const Geom g = geom(*q); if (q->x < L.ex + W && q->x + g.w + 2 > L.ex && q->y < L.ey + H && q->y + g.h + 2 > L.ey) drawModule(c, *q, 0); }
       viewX = vx; viewY = vy; }
-    if (vid) for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { uint8_t& p = c.buf[(size_t)y * W + x]; const int X = L.x - vx + x + back.ox, Y = L.y - vy + y + back.oy; if (p == 25 && X >= 0 && Y >= 0 && X < back.W && Y < back.H) p = back.px[(size_t)Y * back.W + X]; }
+    if (vid) for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { uint8_t& p = c.buf[(size_t)y * W + x]; const int X = L.ex - vx + x + back.ox, Y = L.ey - vy + y + back.oy; if (p == 25 && X >= 0 && Y >= 0 && X < back.W && Y < back.H) p = back.px[(size_t)Y * back.W + X]; }
     L.view = c.buf; L.vw = W; L.vh = H; if (sig != L.sig || (drag.kind == D_PAN && vid)) { L.sig = sig; L.watch.restart(); }
     if (L.wait < LensWatch::EVERY) continue; const float el = std::min(0.25f, L.wait); L.wait = 0;   // (seen every frame, compared a little less often)
     cols.resize(c.buf.size()); for (size_t i = 0; i < cols.size(); i++) cols[i] = pal[c.buf[i]];
-    LensWatch::Note nt[LensWatch::MOST]; const int n = L.watch.look(cols, W, H, (int)std::lround(E("range")), el, clampf(E("sens"), 0, 1), E("space"), nt);
+    LensWatch::Note nt[LensWatch::MOST]; const int n = L.watch.look(cols, W, H, L.ex, L.ey, (int)std::lround(E("range")), el, clampf(E("sens"), 0, 1), E("space"), nt);
     m->disp[0].store(L.watch.movement); m->disp[1].store(L.watch.height);
     for (int i = 0; i < n; i++) { const int k = 16 + (L.sent % 8) * 2; m->disp[k].store((float)nt[i].row); m->disp[k + 1].store(nt[i].vel); L.sent++; } if (n) m->disp[15].store((float)L.sent, std::memory_order_release); }
   stagePrevAt = prevAt; }
@@ -795,7 +799,7 @@ void Ui::drawLensFrames(Canvas& c) {
   std::vector<UiMod*> ls; for (auto& u : mods) if (u->lens) ls.push_back(u.get()); for (UiMod* u : lensExtra) ls.push_back(u); if (ls.empty()) return;
   int hotId = -1; if (!patchOnly) { if (drag.kind == D_LENS && drag.m) hotId = drag.m->m->id; else if (drag.kind == D_NONE || drag.kind == D_MOVE) { const int wx = (int)(lastPX * pz) + viewX, wy = (int)(lastPY * pz) + viewY; int part, lx, ly; UiMod* h = lensAt(wx, wy, part); if (!h) h = hit(wx, wy, lx, ly); if (h && h->lens) hotId = h->m->id; } }
   c.ink = nullptr; c.textInk = nullptr;
-  for (UiMod* u : ls) { const LensUi& L = *u->lens; if (L.num < 1) continue; const int x = L.x - viewX - 1, y = L.y - viewY - 1, w = L.w + 2, h = L.h + 2, col = lensCol(L.num); const bool hot = u->m->id == hotId;
+  for (UiMod* u : ls) { const LensUi& L = *u->lens; if (L.num < 1) continue; const int x = L.ex - viewX - 1, y = L.ey - viewY - 1, w = L.ew + 2, h = L.eh + 2, col = lensCol(L.num); const bool hot = u->m->id == hotId;
     if (hot) { const Geom g = geom(*u); const int mx = u->x - viewX, my = u->y - viewY; for (int i = 0; i < w; i += 3) { c.px(x + i, y, col); c.px(x + i, y + h - 1, col); } for (int j = 0; j < h; j += 3) { c.px(x, y + j, col); c.px(x + w - 1, y + j, col); }
       c.frame(mx - 1, my - 1, g.w + 2, g.h + 2, col); const float ax = clampf(x + w * 0.5f, (float)mx, (float)(mx + g.w)), ay = clampf(y + h * 0.5f, (float)my, (float)(my + g.h)), bx = clampf(ax, (float)x, (float)(x + w)), by = clampf(ay, (float)y, (float)(y + h));
       const float len = std::hypot(bx - ax, by - ay); for (float t = 2; t < len; t += 4) c.px((int)std::lround(ax + (bx - ax) * t / len), (int)std::lround(ay + (by - ay) * t / len), col); }
@@ -1750,11 +1754,11 @@ void Ui::pointerMove(float sx, float sy) {
   else if (drag.kind == D_NOTESEL && drag.m) {   // dragging in a note: the selection follows (the cursor at the pointer)
     const bool isPad = drag.m == pad.get(); const float ox = isPad ? (float)padX : (float)(drag.m->x - viewX), oy = isPad ? (float)padY : (float)(drag.m->y - viewY);
     noteCur = notePosAt(*drag.m, (int)std::lround(sx - ox), (int)std::lround(sy - oy), drag.vy0); noteFollow = true; }
-  else if (drag.kind == D_LENS && drag.m && drag.m->lens) { LensUi& L = *drag.m->lens; const int dx = wx - drag.vx0, dy = wy - drag.vy0; if (dx || dy) drag.moved = true;
+  else if (drag.kind == D_LENS && drag.m && drag.m->lens) { LensUi& L = *drag.m->lens; const float dz = drag.k == 0 ? 1.f : std::max(0.25f, L.ez); const int dx = (int)std::lround((wx - drag.vx0) / dz), dy = (int)std::lround((wy - drag.vy0) / dz); if (dx || dy) drag.moved = true;
     auto lim = [](int v, int lo, int hi) { return std::max(lo, std::min(hi, v)); }; const int top = viewY + pTop() + 9;
-    if (drag.k == 0) { L.x = drag.ox + dx; L.y = std::max(top, drag.oy + dy); }
+    if (drag.k == 0) { L.x = drag.ox + dx; L.y = L.ey == L.y ? std::max(top, drag.oy + dy) : drag.oy + dy; }
     else { L.w = lim(drag.k == 2 ? drag.lw - dx : drag.lw + dx, 12, 480); if (drag.k == 2) L.x = drag.ox + drag.lw - L.w;
-      if (drag.k == 1) { L.h = lim(drag.lh - dy, 8, 320); L.y = drag.oy + drag.lh - L.h; } else L.h = lim(drag.lh + dy, 8, 320); } }
+      if (drag.k == 1) { L.h = lim(drag.lh - dy, 8, 320); L.y = drag.oy + drag.lh - L.h; } else L.h = lim(drag.lh + dy, 8, 320); } lensPlace(*drag.m); }
   else if (drag.kind == D_PADMOVE) { padX = drag.vx0 + (int)std::lround(sx - drag.sx); padY = drag.vy0 + (int)std::lround(sy - drag.sy); padDirty = true; }
   else if (drag.kind == D_NOTESIZE && drag.m) { if (drag.m == pad.get()) padDirty = true; drag.m->noteW = std::max(50, std::min(480, drag.vx0 + (int)std::lround(sx - drag.sx))); drag.m->noteH = std::max(16, std::min(480, drag.vy0 + (int)std::lround(sy - drag.sy))); }
   else if (drag.kind == D_BLEND) { if (onBlendSet && blendBarX1 > blendBarX0) onBlendSet(clampf((sx - blendBarX0) / (float)(blendBarX1 - blendBarX0), 0, 1)); }

@@ -888,6 +888,14 @@ int main(int argc, char** argv) {
       const int scr = go(3, [&](int i) { ui.viewX = i * 3; ui.viewY = i; }); chk("scrolling", scr, scr == 0); ui.viewX = ui.viewY = 0; go(1);
       const int drg = go(3, [&](int i) { vo->x = 420 - i; }); chk("dragging", drg, drg == 0); go(1);
       const int fr = go(3, [&](int i) { L.x = 260 + i; }); chk("moving the frame", fr, fr == 0); L.x = 260;
+      // SIZE and MOVE X going by themselves: nothing by itself (over a module and a still cable), and pulses still heard
+      L.x = 230; L.y = 40; L.w = 60; L.h = 40; UiMod* lf = ui.add("lfo", 420, 200); ui.set(lf, "rate", 0.5f); ui.modulate(lf, le, le->m->def->paramIndex("size")); ui.modulate(lf, le, le->m->def->paramIndex("movx")); go(1); int wl = 999, wh = 0, xl = 9999, xh = 0;
+      const int br = go(6, [&](int) { wl = std::min(wl, L.ew); wh = std::max(wh, L.ew); xl = std::min(xl, L.ex); xh = std::max(xh, L.ex); }); chk("| breathing over a still patch", br, br == 0); chk("size range", wh - wl, wh - wl > 30); chk("wander", xh - xl, xh - xl > 40);
+      ck->m->mute.store(false); L.y = y0 - 15; L.h = 30; go(1); const int bp = go(8); chk("breathing over pulses", bp, bp > 3);
+      // through a blend: the last session's lens plays on while it's put by. And hidden on the stage, its frame still shows there
+      { Ui::Stash q; const int f0 = le->m->fires[0].load(); ui.stashPatch(q); q.held = true; q.eng = &eng; for (int i = 0; i < 240; i++) { run(eng, 1 / 30.f); { Canvas k; k.resize(700, 400); k.beginFrame(); ui.drawStashed(k, q, 1 / 30.f, false); } ui.lensStashed(q, 1 / 30.f); } const int bl = le->m->fires[0].load() - f0; ui.unstashPatch(q); chk("| in a blend", bl, bl > 3 && !ui.mods.empty()); }
+      { le->stageHide = true; Canvas k; k.resize(700, 400); k.beginFrame(); ui.drawPatch(k, false); const int cx = L.ex - ui.viewX, cy = L.ey - ui.viewY; const int tab = k.buf[(size_t)(cy - 7) * 700 + cx - 1] == Ui::lensCol(L.num), title = k.buf[(size_t)(le->y - ui.viewY + 1) * 700 + le->x - ui.viewX + 1] == Ui::lensCol(L.num);
+        chk("frame on the stage", tab, tab == 1); chk("module", title, title == 0); le->stageHide = false; }
       ui.clearPatch(); le = ui.add("lens", 60, 60); UiMod* v2 = ui.add("pluck", 420, 60); ui.connect(le, 0, v2, 0); go(0.1f); le->lens->x = 200; le->lens->y = 50; le->lens->w = 160; le->lens->h = 80; go(1);
       const int own = go(3, [&](int i) { if (i % 15 == 0) { le->m->disp[16 + (le->lens->sent % 8) * 2].store(2); le->m->disp[17 + (le->lens->sent % 8) * 2].store(1); le->lens->sent++; le->m->disp[15].store((float)le->lens->sent); } }); chk("own cable, 6 sent:", own, own == 6); }
     // the pointer: its number moves the frame, a corner sizes it; and what looking costs
