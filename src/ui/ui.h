@@ -21,7 +21,7 @@ struct SceneRun;   // SCENES: up to eight ways the patch can be, each a spot on 
 struct SceneUi { struct Mod { const ModuleDef* def = nullptr; bool on = true; std::vector<float> p; }; struct Scene { bool on = false; float x = 0.5f, y = 0.5f; std::map<int, Mod> mods; } s[8]; std::set<int> out;   // out: modules it never touches
   std::shared_ptr<SceneRun> run; bool loaded = false, going = false; float markX = 0.5f, markY = 0.5f, left = 0, restLeft = -1; int to = -1, nearest = -1; };
 struct LensUi { int num = 0, x = 0, y = 0, w = 56, h = 36;   // the frame, as put
-  int ex = 0, ey = 0, ew = 56, eh = 36; float ez = 1;   // and as it is now, with SIZE, MOVE X and MOVE Y
+  int ex = 0, ey = 0, ew = 56, eh = 36; float ez = 1; bool vid = false;   // and as it is now, with SIZE, MOVE X and MOVE Y
   std::vector<uint8_t> view; int vw = 0, vh = 0; LensWatch watch; float wait = 0; uint64_t sig = 0; int sent = 0; };
 void keysCell(const UiMod& u, int& cw, int& ch);   // NOTE GRID: how big its buttons are
 struct UiMod {
@@ -307,7 +307,7 @@ public:
 private:
   void drawModule(Canvas& c, UiMod& u, float dt);
   void drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt);
-  void drawLensFrames(Canvas& c); std::vector<UiMod*> lensExtra; std::unique_ptr<Canvas> lensCv;   // lensExtra: lenses hidden on the stage, whose frames still show
+  void drawLensVideo(Canvas& c); void drawLensFrames(Canvas& c); std::vector<UiMod*> lensExtra; std::unique_ptr<Canvas> lensCv;   // lensExtra: lenses hidden on the stage, whose frames still show
   void drawCable(Canvas& c, int ax, int ay, int bx, int by, int col, int flowCol = -1, float flow = 0, float period = 9, float dash = 2, int tailCol = -1);
   void drawJack(Canvas& c, int x, int y, PType t, bool filled, bool lit);
   int jackY(int k) const { return 8 + k * 7 + 3; }

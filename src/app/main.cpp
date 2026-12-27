@@ -1256,6 +1256,7 @@ int main(int argc, char** argv) {
           for (auto& up : ms) { if (up->stageHide) continue; const Ui::Geom g = ui.geom(*up); const int x0 = std::max(0, up->x - vx), y0 = std::max(0, up->y - vy), x1 = std::min(snapW, up->x - vx + g.w), y1 = std::min(snapH, up->y - vy + g.h);
             for (int y = y0; y < y1; y++) std::memset(&m[(size_t)y * snapW + x0], 1, (size_t)std::max(0, x1 - x0)); } { size_t fi = 0; for (auto& up : ms) up->fold = f0[fi++] != 0; } return m; };
         const std::vector<uint8_t> inMod = modMask(ui.mods, ui.viewX, ui.viewY);
+        for (size_t i = 0; i < snapBuf.size() && i < inMod.size(); i++) if (snapBuf[i] >= 128 && !inMod[i]) snapBuf[i] = 25;   // (the video shown inside LENS frames on your own screen: here the real one is behind)
         const bool two = blendStash.held && ui.blendAt >= 0 && !blendStash.mods.empty();
         std::vector<uint8_t> inOld;
         if (two) { if (oldCv.W != snapW || oldCv.H != snapH) oldCv.resize(snapW, snapH); std::memcpy(oldCv.pal, canvas.pal, sizeof oldCv.pal); oldCv.fine = pcv.fine; oldCv.letterCase = canvas.letterCase;

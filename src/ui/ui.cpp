@@ -794,7 +794,7 @@ void Ui::lensTick(float dt, const LensBack& back) {
   const auto prevAt = stagePrevAt; const int vx = viewX, vy = viewY; std::vector<uint32_t> cols;
   for (auto& up : mods) { UiMod& u = *up; if (!u.lens || u.lens->num < 1) continue; LensUi& L = *u.lens; L.wait += dt; lensPlace(u);
     Module* m = u.m; const ModuleDef* d = m->def; auto P = [&](const char* k) { return m->p[d->paramIndex(k)].load(std::memory_order_relaxed); }; auto E = [&](const char* k) { return m->eff[d->paramIndex(k)].load(std::memory_order_relaxed); };
-    const int sees = (int)std::lround(P("sees")), W = L.ew, H = L.eh; const bool vid = (sees == 1 || (sees == 2 && stageOpen)) && back.W > 0 && (int)back.px.size() == back.W * back.H;   // (BOTH: what is there to be seen, so no video unless the stage window is showing it)
+    const int sees = (int)std::lround(P("sees")), W = L.ew, H = L.eh; const bool vid = (sees == 1 || (sees == 2 && stageOpen)) && back.W > 0 && (int)back.px.size() == back.W * back.H;   L.vid = vid;   // (BOTH: what is there to be seen, so no video unless the stage window is showing it)
     uint64_t sig = 1469598103934665603ull; auto mix = [&](int v) { sig = (sig ^ (uint64_t)(uint32_t)v) * 1099511628211ull; };
     for (int v : {sees, (int)vid, (int)cables.size(), (int)pal[25]}) mix(v); if (vid) for (int v : {vx, vy, back.W, back.H}) mix(v);
     if (sees != 1) for (auto& q : mods) { mix(q->m->id); mix(q->x); mix(q->y); mix(q->fold); mix(geom(*q).h); mix(geom(*q).w); }
@@ -813,6 +813,10 @@ void Ui::lensTick(float dt, const LensBack& back) {
 void Ui::lensStashed(Stash& s, float dt) { if (!s.held) return; bool any = false; for (auto& u : s.mods) if (u->lens) any = true; if (!any) return;
   std::swap(mods, s.mods); std::swap(cables, s.cables); std::swap(viewX, s.viewX); std::swap(viewY, s.viewY); Engine* e0 = eng; if (s.eng) eng = s.eng; auto d0 = drag; drag = decltype(drag)();
   lensTick(dt, lensBackOld); drag = d0; eng = e0; std::swap(mods, s.mods); std::swap(cables, s.cables); std::swap(viewX, s.viewX); std::swap(viewY, s.viewY); }
+// inside each frame that sees the video, the video itself, under the cables and modules: so you can see what you're aiming at
+void Ui::drawLensVideo(Canvas& c) { const LensBack& B = lensBack; if (B.W < 1 || (int)B.px.size() != B.W * B.H) return;
+  for (auto& u : mods) { if (!u->lens || u->lens->num < 1 || !u->lens->vid) continue; const LensUi& L = *u->lens; const int x0 = std::max({0, L.ex - viewX, -B.ox}), x1 = std::min({c.W, L.ex - viewX + L.ew, B.W - B.ox}), y0 = std::max({0, L.ey - viewY, -B.oy}), y1 = std::min({c.H, L.ey - viewY + L.eh, B.H - B.oy});
+    for (int y = y0; y < y1 && x1 > x0; y++) std::memcpy(&c.buf[(size_t)y * c.W + x0], &B.px[(size_t)(y + B.oy) * B.W + x0 + B.ox], (size_t)(x1 - x0)); } }
 // the frames: four corners and a number, in the colour of the module's title. Pointed at (either of them): the whole outline, and a line between the two
 void Ui::drawLensFrames(Canvas& c) {
   std::vector<UiMod*> ls; for (auto& u : mods) if (u->lens) ls.push_back(u.get()); for (UiMod* u : lensExtra) ls.push_back(u); if (ls.empty()) return;
@@ -1012,6 +1016,7 @@ void Ui::drawPatchLayer(Canvas& c, float dt) {
   if (centrePending && !patchOnly) { centrePending = false; centreView(); }
   blink += dt;
   c.rect(0, 0, c.W, c.H, 25);
+  if (!patchOnly) drawLensVideo(c);
   // cables first, so modules sit on top of them
   drawCables(c, dt, cableMotion);
   flowT += dt * 7.f;
