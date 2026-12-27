@@ -877,7 +877,7 @@ int main(int argc, char** argv) {
   auto rand01 = [] { static uint32_t r = (uint32_t)SDL_GetTicksNS() | 1u; r ^= r << 13; r ^= r >> 17; r ^= r << 5; return (r >> 8) / 16777216.f; };
   struct StageSrc { const VideoFrame* fr = nullptr; const VideoFrame* frB = nullptr; int px = 3, pxB = 3; float fade = 0; StageLook look; StageFx fx; bool folded = false; std::string name, note; };
   struct StageRun { int id = -1; float wander = 0, turn = 0, flowT = 0; unsigned seed = 1, lastSeq = 0; const VideoFrame* lastFr = nullptr; std::vector<float> small; HitWatch hit; float sinceFrame = 0, nextAt = 0; };   // each STAGE's own goings-on: where DRIFT and SPIN have got to, and what BRIGHT and MOVEMENT last saw
-  std::map<const Module*, StageRun> stageRuns; StageTrail trNew, trOld, trPrev, trNewB, trOldB, trPrevB;
+  std::map<const Module*, StageRun> stageRuns; StageTrail trNew, trOld, trPrev, trNewB, trOldB, trPrevB, trLens, trLensB, trLensO, trLensOB;
   // the picture: VIDEO, and VIDEO B (each at its own PIXEL SIZE, each with its own effects' memory) dissolved into it by MIX
   std::vector<uint8_t> layerB;
   auto stagePicture = [&](const StageSrc& s, int pxA, int pxB, float fade, StageTrail* ta, StageTrail* tb, uint32_t* pal, int slot, uint8_t* out, int W, int H) {
@@ -1180,8 +1180,8 @@ int main(int argc, char** argv) {
     if (dirty) { saveT -= ldt; if (saveT <= 0) { store.writeAutosave(autosaveData()); dirty = false; } }
     if (histDirty) { histT -= ldt; if (histT <= 0) { snapshot(); histDirty = false; } }
     // draw only when it's time: never while the window can't be seen; at the chosen rate when idle; at full speed while you work
-    { const bool stageOn = stWin != nullptr || findStage(ui.mods) != nullptr;   // a video playing (in the stage window or a STAGE module): at least 30 times a second, even with this window hidden
-      const float every = hidden && !stWin ? 1e9f : (busyT > 0 || held || ui.typing()) ? 0.f : stageOn ? std::min(1.f / 30, 1.f / FPS[fpsIdx]) : 1.f / FPS[fpsIdx], since = (SDL_GetTicksNS() - last) / 1e9f;
+    { const bool lensOn = ui.hasLens(), stageOn = lensOn || stWin != nullptr || findStage(ui.mods) != nullptr;   // a video playing (in the stage window or a STAGE module): at least 30 times a second, even with this window hidden
+      const float every = hidden && !stWin ? (lensOn ? 1.f / 30 : 1e9f) : (busyT > 0 || held || ui.typing()) ? 0.f : stageOn ? std::min(1.f / 30, 1.f / FPS[fpsIdx]) : 1.f / FPS[fpsIdx], since = (SDL_GetTicksNS() - last) / 1e9f;
       if (since < every) { SDL_WaitEventTimeout(nullptr, (Sint32)std::max(1.f, std::min(100.f, (every - since) * 1000))); continue; } }
     const Uint64 now = SDL_GetTicksNS(); const float dt = std::min(0.1f, (now - last) / 1e9f); last = now;
     if (W != canvas.W || H != canvas.H) canvas.resize(W, H);
@@ -1213,6 +1213,12 @@ int main(int argc, char** argv) {
       for (auto it = ui.stagePrev.begin(); it != ui.stagePrev.end();) if (!live.count(it->first)) it = ui.stagePrev.erase(it); else ++it; }
     for (auto it = vids.begin(); it != vids.end();) if (!it->second.used) it = vids.erase(it); else ++it;
     canvas.beginFrame(); pcv.beginFrame();
+    // LENS: the video as it lies behind the patch on the stage (with no stage window: as if it were the patch's own size), for lenses to see
+    { bool oldLens = false; if (stOld) for (auto& u : blendStash.mods) if (u->lens) oldLens = true;
+      auto behind = [&](bool want, const StageSrc& s, StageTrail* a, StageTrail* b, int slot, Ui::LensBack& L) { if (!want || (!s.fr && !s.frB)) { L.W = L.H = 0; return; }
+        int SW = PW, SH = PH; if (stWin) { int spw = 0, sph = 0; SDL_GetCurrentRenderOutputSize(stRen, &spw, &sph); if (spw > 0 && sph > 0) { const float ss = std::min((float)spw / PW, (float)sph / PH); SW = std::max(PW, (int)std::ceil(spw / ss)); SH = std::max(PH, (int)std::ceil(sph / ss)); } }
+        L.W = SW; L.H = SH; L.ox = (SW - PW) / 2; L.oy = (SH - PH) / 2; L.px.resize((size_t)SW * SH); stagePicture(s, s.px, s.pxB, s.fade, a, b, pcv.pal, slot, L.px.data(), SW, SH); };
+      behind(ui.hasLens(), srcNew, &trLens, &trLensB, 128, ui.lensBack); behind(oldLens, srcOld, &trLensO, &trLensOB, 192, ui.lensBackOld); if (curEng->blending()) ui.lensStashed(blendStash, dt); }
     ui.draw(canvas, dt);
     if (!tex || texW != W || texH != H) { if (tex) SDL_DestroyTexture(tex); tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, W, H); SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_PIXELART); texW = W; texH = H; }
     if (!ptex || ptexW != PW || ptexH != PH) { if (ptex) SDL_DestroyTexture(ptex); ptex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, PW, PH); SDL_SetTextureScaleMode(ptex, SDL_SCALEMODE_PIXELART); ptexW = PW; ptexH = PH; }

@@ -48,7 +48,7 @@ KeyMatch matchKey(const float chroma[12], const float* bass) {
 std::vector<const ModuleDef*>& allDefs() { static std::vector<const ModuleDef*> v; return v; }
 void registerDef(ModuleDef* d) {
   d->width += 8;   // room for the - and + beside every slider
-  static const char* KEYED[] = {"clump", "orbits", "hops", "keys", "bursts", "walker", "tools", "sixteen"};   // sequencers that pick notes from a key
+  static const char* KEYED[] = {"clump", "orbits", "hops", "keys", "bursts", "walker", "tools", "sixteen", "lens"};   // sequencers that pick notes from a key
   for (const char* k : KEYED) if (d->type == k) {
     std::vector<std::string> keys = {"GLOBAL"}; for (int i = 0; i < 12; i++) keys.push_back(KEY_NAMES[i]);
     std::vector<std::string> sc = {"GLOBAL"}; for (auto& x : scales()) sc.push_back(x.name);

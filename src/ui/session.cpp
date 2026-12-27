@@ -67,6 +67,8 @@ std::string stamp(double t) {
 
 static const char* tyName(PType t) { return t == PType::Audio ? "audio" : t == PType::Trig ? "trig" : "mod"; }
 
+static void readLens(UiMod& u, const Json* p) { if (!p || u.m->def->type != "lens" || !p->get("ln")) return; if (!u.lens) u.lens = std::make_shared<LensUi>(); LensUi& L = *u.lens;
+  L.num = std::max(1, (int)p->num("ln", 1)); L.x = u.x + (int)p->num("lx", 80); L.y = u.y + (int)p->num("ly", 12); L.w = std::max(12, std::min(480, (int)p->num("lw", 56))); L.h = std::max(8, std::min(320, (int)p->num("lh", 36))); }
 Json serializePatch(Ui& ui) {
   Json d = Json::object(); d.set("v", Json::number(2)); d.set("w", Json::number(2));   // w 2: modules are 8 wider (room for - and +)
   Json key = Json::object(); key.set("root", Json::number(ui.eng->key.root.load())); key.set("scale", Json::number(ui.eng->key.scale.load())); d.set("key", key);
@@ -86,6 +88,7 @@ Json serializePatch(Ui& ui) {
         p.set("sounds", a); } }
     if (!u.dev.empty()) p.set("dev", Json::string(u.dev));
     if (u.m->def->type == "notes") { p.set("text", Json::string(u.text)); p.set("nw", Json::number(u.noteW)); p.set("nh", Json::number(u.noteH)); }   // NOTES
+    if (u.lens && u.lens->num > 0) { p.set("ln", Json::number(u.lens->num)); p.set("lx", Json::number(u.lens->x - u.x)); p.set("ly", Json::number(u.lens->y - u.y)); p.set("lw", Json::number(u.lens->w)); p.set("lh", Json::number(u.lens->h)); }   // LENS: its number and frame (from its own corner, so a copy's comes with it)
     m.set("p", p);
     m.set("mute", Json::boolean(u.m->mute.load())); m.set("solo", Json::boolean(u.m->solo.load())); m.set("fold", Json::boolean(u.fold)); if (u.stageHide) m.set("stagehide", Json::boolean(true)); if (u.m->bypass.load()) m.set("bypass", Json::boolean(true)); mods.push(m); }
   d.set("mods", mods);
@@ -126,6 +129,7 @@ void applyPatch(Ui& ui, const Json& data, std::vector<std::pair<UiMod*, int>>& c
       u->m->roots[k].store(u->snd[k].root); }
     if (p) u->dev = p->str("dev");
     if (p && u->m->def->type == "notes") { u->text = p->str("text"); u->noteW = (int)p->num("nw", 98); u->noteH = (int)p->num("nh", 40); }
+    readLens(*u, p);
     u->m->mute.store(m.truthy("mute")); u->m->solo.store(m.truthy("solo") && def->cat == Cat::Voice); u->fold = m.truthy("fold"); u->stageHide = m.truthy("stagehide"); u->m->bypass.store(m.truthy("bypass"));
   }
   // the same stacking order as then
@@ -239,6 +243,7 @@ std::string loadPatch(Ui& ui, const Json& data0) {
       if (ty == "nloop" && !p->get("sync") && p->get("speed") && std::fabs(p->num("speed", 1) - 1) > 0.5) {   // NOTE LOOPER: SPEED half or double became its own BPM
         const double f = p->num("speed", 1) < 0.5 ? 0.5 : 2.0, bpm = data.num("bpm", 90) > 0 ? data.num("bpm", 90) : 90;
         u->m->p[def->paramIndex("sync")].store(0); u->m->p[def->paramIndex("bpm")].store((float)std::max(20.0, std::min(240.0, std::round(bpm * f)))); } }
+    readLens(*u, m.get("p"));
     u->m->mute.store(m.truthy("mute") || stopped); u->m->solo.store(m.truthy("solo") && def->cat == Cat::Voice); u->fold = m.truthy("fold"); u->stageHide = m.truthy("stagehide"); u->m->bypass.store(m.truthy("bypass"));   // only voices solo now
     idmap[(int)m.num("id")] = u; maxId = std::max(maxId, (int)m.num("id"));
   }

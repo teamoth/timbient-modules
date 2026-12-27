@@ -70,4 +70,23 @@ static Reg rStage(new ModuleDef{"stage", "STAGE", Cat::Misc, {{"NEXT", PType::Tr
    OP("startat", "START AT", {"START", "RANDOM"}, 1), OP("nextdoes", "ON NEXT", {"NEW CLIP", "SAME CLIP", "RANDOM"}, 2), OP("ends", "AT THE END", {"LOOP", "BOUNCE"}, 0),
          fmt(ST("clipb", "VIDEO B", 0, 64, 0), [](float v) { char b[16]; if (v < 0.5f) return std::string("OFF"); std::snprintf(b, 16, "%.0f", v); return std::string(b); }), pct("mix", "MIX", 0), OP("source", "SOURCE", {"CLIPS", "CAMERA", "PIXELS"}, 0), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0), ACT("rec", "RECORD STAGE"), stepper(ST("pixb", "PIXELS B", 1, 12, 3)), pct("mosh", "MOSH", 0), pct("hitsens", "HIT SENS", 0.5f)}, 46, 68, false, [] { return new Stage(); }});
 
+// ---------------- LENS: a frame on the patch (or over the video), whose movement plays notes ----------------
+// The screen does the looking (Ui::lensTick): disp[0] MOVEMENT, disp[1] HEIGHT, and a ring of 8 notes from disp[16] (row, how hard),
+// disp[15] counting them
+struct Lens : Module {
+  enum { SEES, SENS, SPACE, VEL, CHANCE, RANGE, OCT };
+  float mv = 0, ht = 0.5f; int seen = -1;
+  void prepare() override { modPorts = true; }
+  void render(int a, int b) override {
+    const float dt = (b - a) / sr; mv += (clampf(disp[0].load(std::memory_order_relaxed), 0, 1) - mv) * (1 - std::exp(-dt / 0.08f)); ht += (clampf(disp[1].load(std::memory_order_relaxed), 0, 1) - ht) * (1 - std::exp(-dt / 0.15f));
+    modOut[1] = mv * 2 - 1; modOut[2] = ht * 2 - 1;
+    const int n = (int)disp[15].load(std::memory_order_acquire); if (seen < 0 || n < seen || n - seen > 8) seen = n;
+    for (; seen < n; seen++) { const int k = 16 + (seen % 8) * 2; Event ev; ev.note = note((int)e[OCT], (int)disp[k].load(std::memory_order_relaxed)); ev.vel = clampf(e[VEL] * disp[k + 1].load(std::memory_order_relaxed), 0, 1); eng->pos = a; emit(0, ev); }
+  }
+};
+static Reg rLens(new ModuleDef{"lens", "LENS", Cat::Trig, {}, {{"TRIG", PType::Trig}, {"MOVEMENT", PType::Mod}, {"HEIGHT", PType::Mod}},
+  {OP("sees", "SEES", {"PATCH", "VIDEO", "BOTH"}, 2), pct("sens", "SENSITIVITY", 0.5f), T("space", "SPACING", 0.03f, 3, 0.12f), pct("vel", "VELOCITY", 1), pct("chance", "CHANCE", 1),
+   ST("range", "RANGE", 1, 16, 8), OCTP("oct", 1, 8, 4), pct("moddepth", "MOD DEPTH", 0.5f), OP("moddir", "MOD WAY", {"BOTH", "UP", "DOWN"}, 0)},
+  44, 68, false, [] { return new Lens(); }});
+
 }  // namespace tb

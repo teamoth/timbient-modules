@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
       for (size_t i = 0; i < b->d.size(); i++) { ph += (220 + i * 0.003f) / 44100.f; b->d[i] = 0.6f * std::sin(TAU * ph) + 0.05f * rr.bi(); }
       eng.setBuffer(m->m->id, b); }
     const Result r = run(eng, 4);
-    const bool silent = r.peak < 0.005f && d->type != "audioin" && d->type != "notes" && d->type != "stage";   /* AUDIO IN: silent with nothing coming in; NOTES and STAGE make no sound */ if (r.bad || silent) fails++;
+    const bool silent = r.peak < 0.005f && d->type != "audioin" && d->type != "notes" && d->type != "stage" && d->type != "lens";   /* AUDIO IN: silent with nothing coming in; NOTES and STAGE make no sound */ if (r.bad || silent) fails++;
     std::printf("%-10s peak %.3f  rms %.4f  cost %5.2f%%%s%s\n", d->type.c_str(), r.peak, r.rms, r.cost, r.bad ? "  NOT FINITE" : "", silent ? "  SILENT" : "");
   }
   // every voice must follow the note it's given: its sound should repeat at the note's period (or a whole multiple of it)
@@ -874,6 +874,35 @@ int main(int argc, char** argv) {
     ui.clearPatch(); UiMod* st = ui.add("stage", 0, 20); run(eng, 0.05f); const int f0 = st->m->fires[2].load(); for (int i = 0; i < 3; i++) { st->m->disp[14].store(0.7f); st->m->disp[13].store(st->m->disp[13].load() + 1); run(eng, 0.05f); }
     const int fired = st->m->fires[2].load() - f0; const bool ok = flare == 1 && steady == 0 && off == 0 && fired == 3; if (!ok) fails++;
     std::printf("STAGE HIT: a flare %d, steady movement %d, sens 0 %d; triggers out %d of 3%s\n", flare, steady, off, fired, ok ? "" : "  WRONG"); }
+  // LENS: pulses along a cable under its frame play notes; a still patch, scrolling, dragging the module under it and its own cable don't
+  { Canvas c; c.fine = true; c.resize(700, 400); bool ok = true; std::string say; ui.clearPatch(); ui.viewX = ui.viewY = 0;
+    UiMod* ck = ui.add("clock", 10, 30); UiMod* vo = ui.add("pluck", 420, 30); UiMod* le = ui.add("lens", 150, 200); ui.connect(ck, 0, vo, 0);
+    auto go = [&](float secs, std::function<void(int)> f = nullptr) { const int f0 = le->m->fires[0].load(); const int n = (int)(secs * 30); for (int i = 0; i < n; i++) { if (f) f(i); run(eng, 1 / 30.f); c.beginFrame(); ui.draw(c, 1 / 30.f); } return le->m->fires[0].load() - f0; };
+    auto chk = [&](const char* w, int got, bool good) { say += std::string(" ") + w + " " + std::to_string(got); if (!good) { ok = false; say += "(!)"; } };
+    go(0.1f); if (!le->lens || le->lens->num != 1) ok = false; else {
+      LensUi& L = *le->lens; int y0 = 0, x0 = 260; { Canvas k; k.resize(700, 400); k.beginFrame(); ui.drawCables(k, 0, false); int lo = 999, hi = 0; for (int y = 0; y < 400; y++) if (k.buf[(size_t)y * 700 + x0 + 20] != 25) { lo = std::min(lo, y); hi = std::max(hi, y); } y0 = (lo + hi) / 2; }
+      L.x = x0; L.y = y0 - 15; L.w = 40; L.h = 30; go(1); const int c0 = ck->m->fires[0].load(); const int pulses = go(8), sent = ck->m->fires[0].load() - c0; chk("pulses", sent, sent > 2); chk("notes", pulses, pulses >= sent - 1 && pulses <= sent * 3);
+      ui.cableMotion = false; go(1); const int off = go(6); chk("motion off", off, off > 1); ui.cableMotion = true;
+      ui.viewX = 3000; ui.viewY = 2000; go(1); const int away = go(6); chk("out of view", away, away > 1); ui.viewX = ui.viewY = 0;
+      ck->m->mute.store(true); go(2); const int still = go(5); chk("| still", still, still == 0);
+      const int scr = go(3, [&](int i) { ui.viewX = i * 3; ui.viewY = i; }); chk("scrolling", scr, scr == 0); ui.viewX = ui.viewY = 0; go(1);
+      const int drg = go(3, [&](int i) { vo->x = 420 - i; }); chk("dragging", drg, drg == 0); go(1);
+      const int fr = go(3, [&](int i) { L.x = 260 + i; }); chk("moving the frame", fr, fr == 0); L.x = 260;
+      ui.clearPatch(); le = ui.add("lens", 60, 60); UiMod* v2 = ui.add("pluck", 420, 60); ui.connect(le, 0, v2, 0); go(0.1f); le->lens->x = 200; le->lens->y = 50; le->lens->w = 160; le->lens->h = 80; go(1);
+      const int own = go(3, [&](int i) { if (i % 15 == 0) { le->m->disp[16 + (le->lens->sent % 8) * 2].store(2); le->m->disp[17 + (le->lens->sent % 8) * 2].store(1); le->lens->sent++; le->m->disp[15].store((float)le->lens->sent); } }); chk("own cable, 6 sent:", own, own == 6); }
+    // the pointer: its number moves the frame, a corner sizes it; and what looking costs
+    { ui.clearPatch(); ui.viewX = ui.viewY = 0; UiMod* z = ui.add("lens", 60, 60); c.beginFrame(); ui.draw(c, 0.03f); LensUi& F = *z->lens; F.x = 300; F.y = 200; F.w = 60; F.h = 40;
+      auto dragIt = [&](int x0, int y0, int x1, int y1) { ui.pointerDown((float)x0, (float)y0); ui.pointerMove((float)x1, (float)y1); ui.pointerUp((float)x1, (float)y1); };
+      dragIt(302, 195, 322, 205); const bool moved = F.x == 320 && F.y == 210 && F.w == 60; dragIt(380, 250, 400, 270); const bool big = F.w == 80 && F.h == 60 && F.x == 320; dragIt(320, 270, 310, 280); const bool lft = F.x == 310 && F.w == 90 && F.h == 70 && F.y == 210;
+      const int m0 = (int)ui.mods.size(); ui.pointerDown(350, 240); ui.pointerUp(350, 240); const bool through = (int)ui.mods.size() == m0 && F.x == 310; ui.lensHere(*z); const bool here = F.x != 310;
+      if (!moved || !big || !lft || !through || !here) ok = false; say += " | pointer " + std::to_string(moved) + std::to_string(big) + std::to_string(lft) + std::to_string(through) + std::to_string(here);
+      for (int i = 0; i < 20; i++) ui.add("orbits", 80 + (i % 5) * 60, 100 + i * 10); for (int i = 0; i < 3; i++) { UiMod* q = ui.add("lens", 20, 20); ui.fixLenses(); q->lens->x = 100; q->lens->y = 100; q->lens->w = 200; q->lens->h = 120; }
+      Ui::LensBack none; const auto t0 = std::chrono::steady_clock::now(); for (int i = 0; i < 100; i++) ui.lensTick(1 / 30.f, none); const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count() / 100; char b[60]; std::snprintf(b, 60, " | 4 big frames over 20 modules %.2f ms a picture", ms); say += b; }
+    // numbers and frames: three get 1, 2, 3; kept with the session; a copy gets the next free one, with its frame beside it
+    ui.clearPatch(); UiMod* a = ui.add("lens", 20, 40); UiMod* b = ui.add("lens", 120, 40); ui.add("lens", 220, 40); ui.fixLenses(); b->lens->x = 300; b->lens->w = 77; ui.remove(a); ui.fixLenses();
+    const std::string S = serializePatch(ui).dump(); Json j; Json::parse(S, j); ui.clearPatch(); loadPatch(ui, j); ui.fixLenses(); std::string nums; for (auto& u : ui.mods) if (u->lens) nums += std::to_string(u->lens->num) + "@" + std::to_string(u->lens->x) + "x" + std::to_string(u->lens->w) + " ";
+    if (nums.find("2@300x77") == std::string::npos || nums.find("3@") == std::string::npos) ok = false; ui.add("lens", 20, 200); ui.fixLenses(); int n1 = 0; for (auto& u : ui.mods) if (u->lens && u->lens->num == 1) n1++; if (n1 != 1) ok = false;
+    if (!ok) fails++; std::printf("LENS:%s; numbers %s%s\n", say.c_str(), nums.c_str(), ok ? "" : "  WRONG"); ui.clearPatch(); }
   // DROPOUTS: counted in the top bar until a tap clears them
   { Canvas c0; c0.fine = true; c0.resize(700, 400); ui.showDrops = false; ui.dropouts = 2; c0.beginFrame(); ui.draw(c0, 0.016f); bool hidden = true; for (auto& r : c0.runs) if (r.s == "2 DROPS") hidden = false;   // SHOW DROPOUTS off: not shown
     if (!hidden) { fails++; std::printf("dropout count shown with SHOW DROPOUTS off  WRONG\n"); } ui.showDrops = true; }

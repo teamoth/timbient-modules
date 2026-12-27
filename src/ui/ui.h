@@ -1,6 +1,7 @@
 // Timbient native: the screen side. It draws the patch and turns mouse and touch into commands for the engine.
 // It never touches the running patch directly, only the values the engine publishes.
 #pragma once
+#include "../engine/lenswatch.h"
 #include "../engine/engine.h"
 #include "../engine/analyse.h"
 #include "canvas.h"
@@ -14,6 +15,8 @@
 namespace tb {
 
 struct UiMod; struct UiCable;
+// LENS: its number, its frame on the patch, and what it last saw there (as colours of the palette)
+struct LensUi { int num = 0, x = 0, y = 0, w = 56, h = 36; std::vector<uint8_t> view; int vw = 0, vh = 0; LensWatch watch; float wait = 0; uint64_t sig = 0; int sent = 0; };
 void keysCell(const UiMod& u, int& cw, int& ch);   // NOTE GRID: how big its buttons are
 struct UiMod {
   int colScroll = 0;   // TRACKER: the first of the columns on show
@@ -32,6 +35,7 @@ struct UiMod {
   static constexpr int SLOTS = 8; Snd snd[SLOTS]; int shown = 0;
   std::string dev;                                                       // MIDI OUT: the device chosen (empty: the first one there)
   std::vector<std::pair<float, float>> dots; int hopSeen = 0;            // Random Hops: recent hops (age, height); Tombola uses dots too
+  std::shared_ptr<LensUi> lens;   // LENS only
   std::string text; int noteW = 98, noteH = 40; float noteScroll = 0;    // NOTES: what's typed, the box's size (it can be dragged bigger), how far it's scrolled
 };
 struct UiCable { int from, fromPort, to, toPort, toParam; PType type; unsigned seen = 0; std::vector<float> pulses; float flow = 0, lastV = 0, rate = 0; };   // flow: how far its moving pattern has gone   // pulses: triggers on their way along it (0 at the output, 1 at the input)
@@ -149,6 +153,16 @@ public:
   void draw(Canvas& c, float dt);
   void drawStashed(Canvas& c, Stash& s, float dt, bool folded = false);
   void drawPatch(Canvas& c, bool folded);
+  // ---- LENS ----  the video behind the patch, for lenses to see: px is W x H, the patch's top left at ox, oy in it (W 0: none)
+  struct LensBack { std::vector<uint8_t> px; int W = 0, H = 0, ox = 0, oy = 0; }; LensBack lensBack, lensBackOld;
+  bool hasLens() const { for (auto& u : mods) if (u->m->def->type == "lens") return true; return false; }
+  void fixLenses();                                   // every lens its own number and a frame
+  void lensTick(float dt, const LensBack& back);      // what's moved in each frame since the last look: notes and modulation
+  void lensStashed(Stash& s, float dt);               // the same for the last session's, while it blends out
+  void lensHere(UiMod& u);                            // its frame beside it, in view
+  UiMod* lensAt(int wx, int wy, int& part);           // a frame's number (part 0) or corner (1 top right, 2 bottom left, 3 bottom right) there
+  static int lensCol(int num);
+  void drawCables(Canvas& c, float dt, bool motion, int skip = -1);   // skip: leave out this module's
   bool anyStageHidden() const { for (auto& u : mods) if (u->stageHide) return true; return false; }
   void drawStageOnly(Canvas& c, float dt, bool folded);   // (both: the modules hidden on stage, and their cables, left out)   // this patch drawn again on its own (just modules and cables; folded: every module folded shut), moving nothing on   // a stashed patch (the last session's, while blending) drawn on its own: just modules and cables, as onPatchDrawn sees them
   void drawPatchLayer(Canvas& c, float dt); void drawMenusLayer(Canvas& c, float dt);
@@ -279,6 +293,7 @@ public:
 private:
   void drawModule(Canvas& c, UiMod& u, float dt);
   void drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt);
+  void drawLensFrames(Canvas& c); std::vector<UiMod*> lensExtra; std::unique_ptr<Canvas> lensCv;   // lensExtra: lenses hidden on the stage, whose frames still show
   void drawCable(Canvas& c, int ax, int ay, int bx, int by, int col, int flowCol = -1, float flow = 0, float period = 9, float dash = 2, int tailCol = -1);
   void drawJack(Canvas& c, int x, int y, PType t, bool filled, bool lit);
   int jackY(int k) const { return 8 + k * 7 + 3; }
@@ -336,9 +351,9 @@ private:
   void trackerWatch(UiMod& u);
   void changed() { if (onChange) onChange(); }
   struct Drag { int kind = 0; UiMod* m = nullptr; int ox = 0, oy = 0, k = -1; float sx = 0, sy = 0, n0 = 0; int vx0 = 0, vy0 = 0;
-    JackHit from; bool rev = false; int wx = 0, wy = 0; bool moved = false, held = false; float holdT = 0, holdSum = 0; int dir = 0; UiCable grab{}; int splice = -1; bool hasOrig = false; UiCable orig{}; bool patch = false;
+    JackHit from; bool rev = false; int wx = 0, wy = 0; bool moved = false, held = false; float holdT = 0, holdSum = 0; int dir = 0; UiCable grab{}; int splice = -1; int lw = 0, lh = 0; bool hasOrig = false; UiCable orig{}; bool patch = false;
     struct At { int id, x, y; }; std::vector<At> group; } drag;   // group: the selection being moved, where each started
-  enum { D_NONE, D_PAN, D_MOVE, D_PARAM, D_CABLE, D_XFADE, D_MENU, D_SCROLL, D_GRAB, D_TEMPO, D_STEP, D_BROWSE, D_PULL, D_EDIT, D_NLOOP, D_WANDER, D_EUCLID, D_BLEND, D_NOTESIZE, D_PADMOVE, D_NOTESEL, D_BOX, D_SIX, D_TRVEL, D_BRBAR };
+  enum { D_NONE, D_PAN, D_MOVE, D_PARAM, D_CABLE, D_XFADE, D_MENU, D_SCROLL, D_GRAB, D_TEMPO, D_STEP, D_BROWSE, D_PULL, D_EDIT, D_NLOOP, D_WANDER, D_EUCLID, D_BLEND, D_NOTESIZE, D_PADMOVE, D_NOTESEL, D_BOX, D_SIX, D_TRVEL, D_BRBAR, D_LENS };
   UiMod* tapM = nullptr; int tapK = -1; std::vector<double> tapTimes;   // TAP on speed rows
   // cables as curves you can touch
  public:
