@@ -924,8 +924,6 @@ int main(int argc, char** argv) {
     { const float nx = m->disp[0].load(); if (nx != R.nextAt) { R.nextAt = nx; R.hit.restart(); R.hit.quiet = 0.5f; } }
     if (!f || f->w <= 0 || f->y.empty()) { m->disp[10].store(0); m->disp[11].store(0); R.small.clear(); R.hit.restart(); return; }
     if (f == R.lastFr && f->seq == R.lastSeq) return; const bool other = f != R.lastFr; R.lastFr = f; R.lastSeq = f->seq;
-    { auto scans = [](const std::vector<std::unique_ptr<UiMod>>& ms) { for (auto& u : ms) if (u->m->def->type == "scan") return true; return false; };   // SCAN: the picture, for its waves
-      if (m->eng && (scans(ui.mods) || (blendStash.held && scans(blendStash.mods)))) m->eng->setPicture(f->y.data(), f->w, f->h); }
     const int GW = 40, GH = 24; std::vector<float> g((size_t)GW * GH); double tot = 0;
     for (int j = 0; j < GH; j++) for (int i = 0; i < GW; i++) { const float v = (f->y[(size_t)((j * 2 + 1) * f->h / (GH * 2)) * f->w + (size_t)((i * 2 + 1) * f->w / (GW * 2))] - 16) / 219.f; g[(size_t)j * GW + i] = v; tot += v; }
     double mv = 0; if (R.small.size() == g.size()) for (size_t k = 0; k < g.size(); k++) mv += std::fabs(g[k] - R.small[k]);
