@@ -954,7 +954,7 @@ static const std::map<std::string, std::string> OTHER = {
   {"WINDOW", "Window|Back to a window."},
   {"ZOOM", "Zoom|Smaller or bigger (Ctrl or Cmd and the mouse wheel too)."},
   {"DROPS", "Dropouts|How many times the sound has missed its deadline (a click or a gap) since this was last cleared (shown when SETTINGS > SHOW DROPOUTS is on). Tap it to see the last one and clear the count (SETTINGS > DROPOUT LOG keeps the last dozen). TOO SLOW: the modules took too long (a bigger AUDIO BUFFER helps); LATE: the computer was held up by something else."},
-  {"AUDIO", "Audio|How much of the time the sound has, the modules are using. Near 100% it may crackle: a bigger AUDIO BUFFER helps."},
+  {"AUDIO", "Audio|How much of the time the sound has, the modules are using. Near 100% it may crackle: a bigger AUDIO BUFFER helps. Tap it to see what each module is using."},
 };
 
 static std::string find(const std::map<std::string, std::string>& m, const std::string& k) { auto it = m.find(k); return it == m.end() ? std::string() : it->second; }

@@ -31,7 +31,7 @@ struct UiMod {
   int lastTake = 0, fbSent = -1; float recGiveT = 0;   // SAMPLER: the last take copied out; the feedback warning sent; when it was last given somewhere to record
   float holdL = 0, holdR = 0, holdLT = 0, holdRT = 0;   // OUTPUT's meters: the loudest moment, held
   Module* m = nullptr; int x = 0, y = 0; bool fold = false, stageHide = false;   // stageHide: left out of the stage window
-  float hist[48] = {0}; int hi = 0; float ht = 0;   // recent values, for drawing the LFO's line
+  float histB[48] = {0}, lvIn = 0, lvOut = 0; float hist[48] = {0}; int hi = 0; float ht = 0;   // recent values, for drawing the LFO's line
   int sixPlayed = 0; float sixHold = 0; int sixDown[64] = {0}, sixLast[64] = {0}; bool sixKnown[64] = {false}; float sixAcc[64] = {0}; double sixDownAt[64] = {0};   /* sixDownAt: when a knob was pushed (held a while: its accent) */   // sixLast, sixAcc: a knob sending positions, where it was and how far it has gone since the last step
      // SIXTEEN: the last step it played; how long FOLLOW waits after a page was chosen; knobs held down (2: turned while held)
   float lit[64] = {0};                               // Note Grid pads that were just pressed
@@ -335,6 +335,10 @@ public:
   bool trChnJack(const UiMod& u, int k) const { return k >= 2 && u.m->def->type == "tracker"; }   // TRACKER: CHN 1 to 4 sit on its column numbers
   int trChnX(const UiMod& u, int k) const { const int cw = (geom(u).w - 6 - 16) / 4; return u.x + 3 + 16 + (k - 2) * cw + 8; }
   int outJackY(const UiMod& u, int k) const { return trChnJack(u, k) ? geom(u).vy + 2 : outInHead(u) ? 5 : jackY(k); }
+  Dropdown* openList() { return dd.get(); }   // the list that's open now, if any
+  void openCpu(int x, int y);   // what each module is using, from the AUDIO % (tap it)
+  int displays = 0; int visOf(const ModuleDef* d) const;   // SETTINGS: DISPLAYS (0 all, 1 not the voices', 2 none but those you use)
+  void drawScope(Canvas& c, UiMod& u, int x, int y, int w, int vh, float dt);
   bool cableMotion = true; float flowT = 0;   // SETTINGS: pulses travel along trigger cables, audio cables flow (off: the old header flash)
   int inJackX(const UiMod& u) const { return u.x + (jacksIn ? 4 : 0); }
   int outJackX(const UiMod& u, int k = 0) const { return trChnJack(u, k) ? trChnX(u, k) : u.x + geom(u).w - 1 - (outInHead(u) && jacksIn ? 11 : jacksIn ? 4 : 0); }

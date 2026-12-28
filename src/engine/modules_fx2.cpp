@@ -28,6 +28,7 @@ struct Vca : Module {
       const float d = dw.d.tick(), w = dw.w.tick();
       for (int ch = 0; ch < 2; ch++) { const float x = in[0][ch][i]; out[0][ch][i] = x * d + x * g * w; }
     }
+    disp[0].store(g, std::memory_order_relaxed); disp[1].store(std::min(tt, 1e6f), std::memory_order_relaxed);
   }
 };
 static Reg rVca(new ModuleDef{"vca", "ENVELOPE VCA", Cat::Proc, {{"IN", PType::Audio}, {"TRIG", PType::Trig}}, {{"OUT", PType::Audio}},
@@ -94,6 +95,7 @@ struct Resonator : Module {
           const float ap = s.apc * y + s.ap; s.ap = y - s.apc * ap; y = ap;
           s.d.write(sane(x + y * s.g)); acc += y; }
         out[0][c][i] = in[0][c][i] * d + std::tanh(acc * gain * 1.6f) * w; } }   // (x1.6: it only passes what rings, so it was quiet)
+    for (int k = 0; k < NS; k++) { float v = 0; if (k < n) { if (ty == MODAL) { for (int q = 0; q < NM; q++) v += std::fabs(md[k][q][0].y1) + std::fabs(md[k][q][1].y1); v *= 0.7f; } else v = std::fabs(st[k][0].lp) + std::fabs(st[k][1].lp); } disp[k].store(std::max(v, disp[k].load(std::memory_order_relaxed) * 0.985f), std::memory_order_relaxed); }   // how much each is ringing, for its bars
   }
 };
 static Reg rResonator(new ModuleDef{"resonator", "RESONATOR", Cat::Proc, {{"IN", PType::Audio}}, {{"OUT", PType::Audio}},
@@ -210,6 +212,7 @@ struct Tape : Module {
     }
     ph += (b - a) * dt * 0.55f * (1 + std::cos(TAU * p1) * e[WOW] * 0.6f); ph -= std::floor(ph); disp[0].store(ph);   // the reels: wow makes them surge and lag
     disp[1].store(e[SAT]); disp[2].store(std::sin(TAU * p2) * e[FLUTTER]);
+    disp[3].store((base.v - 0.012f + std::sin(TAU * p1) * e[WOW] * wowK * 0.0035f + (std::sin(TAU * p2) + scrape * 2) * e[FLUTTER] * flK * 0.00035f) / 0.0045f, std::memory_order_relaxed); disp[4].store(dropG.v, std::memory_order_relaxed);   // how far off speed it has pulled the sound, and AGE's dips
   }
 };
 static Reg rTape(new ModuleDef{"tape", "TAPE", Cat::Proc, {{"IN", PType::Audio}}, {{"OUT", PType::Audio}},

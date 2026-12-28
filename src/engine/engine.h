@@ -64,6 +64,7 @@ struct ModuleDef {
   int paramIndex(const std::string& k) const { for (size_t i = 0; i < params.size(); i++) if (params[i].key == k) return (int)i; return -1; }
   int inIndex(const std::string& n) const { for (size_t i = 0; i < ins.size(); i++) if (ins[i].name == n) return (int)i; return -1; }
   int outIndex(const std::string& n) const { for (size_t i = 0; i < outs.size(); i++) if (outs[i].name == n) return (int)i; return -1; }
+  bool scope = false;   // (last: the modules fill in the ones above) its display was given to it with the others: the engine keeps its waves and levels
 };
 const ModuleDef* findDef(const std::string& type);
 std::vector<const ModuleDef*>& allDefs();
@@ -91,9 +92,12 @@ public:
   float modv = 0;                  // this module's MOD output (-1..1)
   float modOut[8] = {}; bool modPorts = false;   // or, for a module with more than one (STAGE): each output's own, by port
   std::atomic<bool> mute{false}, solo{false};
+  // for the displays: a stretch of the sound (about two turns of the last note) going out, and coming in; and how loud what comes in is
+  std::atomic<float> wave[120] = {}, inLev{0}; float waveHz = 110, wavePrev = 0, wavePk = 0, waveTop = 0, waveTopIn = 0; int waveAt = 60, waveWait = 0, waveN = 0;
   std::atomic<float> sceneGain{1}; float sceneNow = 1;   // SCENES: how far this module has faded in (1: all the way)
   std::atomic<float> flash{0};     // lights the header when it fires (shown on screen)
   std::atomic<unsigned> fires[8] = {};
+  double busy = 0; std::atomic<float> cpu{0};   // how long it takes, of the time there is (as cpuLoad, which is the lot)
   float panNow = 0;   // PAN as last applied (the engine ramps from it)
   Biquad postLp; float lpSig[2] = {-1, -1};   // the CUTOFF and RES some modules get from the engine
   std::atomic<float> outLev[8] = {};   // how loud each audio output is (peak, falling slowly): the screen shows it flowing along the cables

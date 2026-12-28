@@ -714,7 +714,7 @@ int main(int argc, char** argv) {
   // ---- SCREEN: how often the picture is redrawn when nothing is being touched (it always runs at full speed while you work) ----
   static const int FPS[3] = {60, 30, 20};
   int fpsIdx = std::max(0, std::min(2, (int)settings.num("fps", 1)));
-  ui.cableMotion = settings.num("cableMotion", 1) > 0.5; ui.touchControls = settings.num("touch", 0) > 0.5; bool stageFoldAll = settings.num("stageFold", 0) > 0.5; ui.showDrops = settings.num("showDrops", 0) > 0.5;   // STAGE MODULES: OPEN or FOLDED in the stage window (for every session)
+  ui.displays = std::max(0, std::min(2, (int)settings.num("displays", 0))); ui.cableMotion = settings.num("cableMotion", 1) > 0.5; ui.touchControls = settings.num("touch", 0) > 0.5; bool stageFoldAll = settings.num("stageFold", 0) > 0.5; ui.showDrops = settings.num("showDrops", 0) > 0.5;   // STAGE MODULES: OPEN or FOLDED in the stage window (for every session)
   // MIDI LEARN: values go back to the devices (on unless turned off); the EVERY SESSION mappings live in the settings
   ui.midiFeedback = settings.num("midiFeedback", 1) > 0.5; if (const Json* g = settings.get("midiGlobal")) ui.midiMapsLoad(*g, true, nullptr);
   ui.onMidiSend = [&](const std::string& dev, const unsigned char* b, int n) { return midi.sendTo(dev, b, n); };
@@ -743,10 +743,10 @@ int main(int argc, char** argv) {
     Dropdown d; d.x = x0; d.y = ui.topH + 1;
     const std::string bpm = "BPM  " + bpmText((*curEng).tempo.bpm.load());
     char buf[64]; std::snprintf(buf, 64, "AUDIO BUFFER  %d (%.0f MS)", BUFFERS[sound.bufIdx], BUFFERS[sound.bufIdx] * 3 * 1000.0 / (*curEng).sr);
-    const std::vector<std::string> lab = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")"), std::string("TOUCH CONTROLS  ") + (ui.touchControls ? "ON" : "OFF"), std::string("STAGE MODULES  ") + (stageFoldAll ? "FOLDED" : "OPEN"), std::string("SHOW DROPOUTS  ") + (ui.showDrops ? "ON" : "OFF"), "MENU SIZE  " + std::to_string(menuSize) + "%"};
+    const std::vector<std::string> lab = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")"), std::string("TOUCH CONTROLS  ") + (ui.touchControls ? "ON" : "OFF"), std::string("STAGE MODULES  ") + (stageFoldAll ? "FOLDED" : "OPEN"), std::string("SHOW DROPOUTS  ") + (ui.showDrops ? "ON" : "OFF"), "MENU SIZE  " + std::to_string(menuSize) + "%", std::string("DISPLAYS  ") + (ui.displays == 0 ? "ALL" : ui.displays == 1 ? "NO VOICES" : "NONE")};
     // in groups: a dim heading, then its settings (act: which setting each row is; -1 a heading)
     static const std::vector<std::pair<const char*, std::vector<int>>> GROUPS = {{"MUSIC", {0, 1, 2}}, {"SOUND AND MIDI", {4, 5, 3, 6, 11}},
-      {"SCREEN", {17, 9, 7, 8, 14, 15}}, {"HELP", {16, 13, 12, 10}}};
+      {"SCREEN", {17, 9, 18, 7, 8, 14, 15}}, {"HELP", {16, 13, 12, 10}}};
     std::vector<int> act; for (auto& g : GROUPS) { d.heads.push_back((int)d.items.size()); d.items.push_back(g.first); act.push_back(-1); for (int k : g.second) { d.items.push_back("  " + lab[k]); act.push_back(k); } }
     d.title = -1;
     d.pick = [&, x0, act](int row) {
@@ -786,6 +786,8 @@ int main(int argc, char** argv) {
         q.pick = [&](int j) { fpsIdx = j; settings.set("fps", Json::number(j)); saveSettings(); ui.status("SCREEN " + std::to_string(FPS[j]) + " FPS WHEN IDLE, FULL SPEED WHILE YOU WORK", 4); }; }
       else if (i == 8) { ui.cableMotion = !ui.cableMotion; settings.set("cableMotion", Json::number(ui.cableMotion ? 1 : 0)); saveSettings();
         ui.status(ui.cableMotion ? "CABLE MOTION ON: PULSES AND FLOW ALONG THE CABLES" : "CABLE MOTION OFF: A LITTLE LIGHTER ON OLDER COMPUTERS", 4); openSettings(x0); return; }
+      else if (i == 18) { q.items = {"ALL", "NO VOICES", "NONE  (KEEPS THE ONES YOU TAP, SUCH AS THE TRACKER'S STEPS)"}; q.cur = ui.displays;   // DISPLAYS: the pictures at the top of modules
+        q.pick = [&](int j) { ui.displays = j; settings.set("displays", Json::number(j)); saveSettings(); ui.status(j == 0 ? "DISPLAYS: ON EVERY MODULE" : j == 1 ? "DISPLAYS: HIDDEN ON THE VOICES, SO THEY'RE SHORTER" : "DISPLAYS: HIDDEN, BUT FOR THOSE YOU TAP OR DRAG", 4); }; }
       else if (i == 9) { openTheme(x0); return; }
       else if (i == 14) { ui.touchControls = !ui.touchControls; ui.stickyShift = 0; settings.set("touch", Json::number(ui.touchControls ? 1 : 0)); saveSettings();   // TOUCH CONTROLS: for a pen or finger, no keyboard
         ui.status(ui.touchControls ? "TOUCH CONTROLS ON: SHIFT IN THE TOP BAR, AND STEP BUTTONS ON THE TRACKER" : "TOUCH CONTROLS OFF", 4); openSettings(x0); return; }

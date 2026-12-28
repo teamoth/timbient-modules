@@ -47,6 +47,7 @@ KeyMatch matchKey(const float chroma[12], const float* bass) {
 
 std::vector<const ModuleDef*>& allDefs() { static std::vector<const ModuleDef*> v; return v; }
 void registerDef(ModuleDef* d) {
+  if (!d->vis && (d->cat == Cat::Voice || d->cat == Cat::Proc)) { d->vis = 16; d->scope = true; }   // every module shows something: those without a display of their own get one
   d->width += 8;   // room for the - and + beside every slider
   static const char* KEYED[] = {"clump", "orbits", "hops", "keys", "bursts", "walker", "tools", "sixteen", "lens", "drone", "chaos", "radio"};   // sequencers that pick notes from a key
   for (const char* k : KEYED) if (d->type == k) {
@@ -178,6 +179,7 @@ void Engine::render(float* L, float* R, int n) {
   int done = 0;
   while (done < n) { const int k = std::min(BLOCK, n - done); block(L + done, R + done, k); done += k; }
   const double used = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), avail = n / (double)sr;
+  for (Module* m : order) { m->cpu.store(m->cpu.load(std::memory_order_relaxed) * 0.95f + (float)(m->busy / avail) * 0.05f, std::memory_order_relaxed); m->busy = 0; }
   cpuLoad.store(cpuLoad.load() * 0.95f + (float)(used / avail) * 0.05f, std::memory_order_relaxed);
 }
 
@@ -197,7 +199,9 @@ void Engine::block(float* L, float* R, int n) {
   { int s = 0; for (auto* m : mods) if (m->def->cat == Cat::Voice && m->solo.load(std::memory_order_relaxed)) s += m->id; if (s != soloSig) { soloSig = s; soloGates(); } }   // re-gate only when solo changes
   blockNo++;
   std::fill(masterL, masterL + n, 0.f); std::fill(masterR, masterR + n, 0.f);
+  auto clock = std::chrono::steady_clock::now();   // (each module's share of the work: read once as each one ends)
   for (Module* m : order) {
+    struct Lap { std::chrono::steady_clock::time_point& c; Module* m; ~Lap() { const auto t = std::chrono::steady_clock::now(); m->busy += std::chrono::duration<double>(t - c).count(); c = t; } } lap{clock, m};
     const ModuleDef* d = m->def;
     // effective settings: base value plus any modulation cables
     for (size_t k = 0; k < d->params.size(); k++) {
@@ -256,6 +260,7 @@ void Engine::block(float* L, float* R, int n) {
       pos = at;
       if (q.port[i] == KEY_PORT) continue;   // the KEY socket's pulses only show on the cable
       if (q.port[i] == SWITCH_PORT) { const int a = q.ev[i].sw >= 0 ? q.ev[i].sw : 2; m->mute.store(a == 0 ? true : a == 1 ? false : !m->mute.load()); continue; }   // the SWITCH socket: on, off, or over; any other trigger turns it over
+      if (q.port[i] == 0 && q.ev[i].vel > 0 && q.ev[i].note > 0) m->waveHz = std::max(30.f, mtof(q.ev[i].note));
       m->trig(q.port[i], q.ev[i]); }
     if (at < n) { pos = at; m->render(at, n); }
     if (d->lpCut >= 0 && !m->out.empty()) {   // CUTOFF and RES (fully open: nothing)
@@ -289,6 +294,16 @@ void Engine::block(float* L, float* R, int n) {
       if (m->quietT > 0.3f || m->retireT > (holds ? 1.f : 20.f)) for (auto& k : cables) if (k.from == m->id && !k.dieAtZero) { k.gt = 0; k.dieAtZero = true; } }
     const bool silent = (m->mute.load(std::memory_order_relaxed) && d->cat != Cat::Out) || (anySolo && d->cat == Cat::Voice && !m->solo.load(std::memory_order_relaxed));
     if (silent) { for (auto& o : m->out) for (auto& ch : o) std::fill(ch.begin(), ch.begin() + n, 0.f); for (auto& lv : m->outLev) lv.store(0, std::memory_order_relaxed); }
+    if (d->scope && !m->out.empty()) { if (m->waveAt >= 60 && m->waveWait < -12000 && m->wavePk < 2e-4f && m->waveWait > -1000000) { for (auto& q : m->wave) q.store(0, std::memory_order_relaxed); m->waveWait = -1000001; }   // gone quiet: flat, and ready for the next sound
+      if (m->waveWait < -2000000) m->waveWait = -1000001;
+      // the displays: starts where the sound rises past a fifth of its height, so the picture holds still, and clicks far apart are caught rather than the silence between; about 20 a second
+      const bool hasIn = d->cat == Cat::Proc && !m->in.empty(); const float *L = m->out[0][0].data(), *R = m->out[0][1].data(); const int skip = std::max(1, (int)(2 * sr / m->waveHz / 60)); float pk = 0; { float o = 0; for (int i = 0; i < n; i++) o = std::max(o, std::fabs(L[i] + R[i]) * 0.5f); m->wavePk = std::max(o, m->wavePk * std::exp(-n / sr / 0.6f)); } const float th = m->wavePk * 0.2f;
+      for (int i = 0; i < n; i++) { const float x = 0.5f * (L[i] + R[i]), xi = hasIn ? 0.5f * (m->in[0][0][i] + m->in[0][1][i]) : 0; pk = std::max(pk, std::fabs(xi));
+        if (m->waveAt >= 60) { if (--m->waveWait < 0 && ((m->wavePrev <= th && x > th) || (m->waveWait < -1500 && std::fabs(x) > th && th > 1e-5f))) { m->waveAt = 0; m->waveN = 0; m->waveTop = m->waveTopIn = 0; } }
+        if (m->waveAt < 60) { if (std::fabs(x) > std::fabs(m->waveTop)) m->waveTop = x; if (std::fabs(xi) > std::fabs(m->waveTopIn)) m->waveTopIn = xi; }   // (the furthest it gets in each step, so not even a single click is missed)
+        if (m->waveAt < 60 && ++m->waveN >= skip) { m->waveN = 0; m->wave[m->waveAt].store(m->waveTop, std::memory_order_relaxed); m->wave[60 + m->waveAt].store(m->waveTopIn, std::memory_order_relaxed); m->waveTop = m->waveTopIn = 0; if (++m->waveAt >= 60) m->waveWait = (int)(sr * 0.045f); }
+        m->wavePrev = x; }
+      m->inLev.store(std::max(pk, m->inLev.load(std::memory_order_relaxed) * 0.97f), std::memory_order_relaxed); }
     const float f = m->flash.load(std::memory_order_relaxed); if (f > 0) m->flash.store(std::max(0.f, f - n / sr), std::memory_order_relaxed);
   }
   // BLEND TO: the session being left plays on in its own engine, fading out as this one fades in, keeping the loudness level

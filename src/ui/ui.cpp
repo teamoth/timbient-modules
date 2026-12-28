@@ -280,10 +280,14 @@ static float sixV(const UiMod& u, const char* k); static std::string sixSay(cons
 bool Ui::mixWide(const UiMod& u) const { const ModuleDef* d = u.m->def; if (d->type != "mixer") return true; const int c = d->paramIndex("chans"); if (c >= 0 && u.m->p[c].load() > 0.5f) return true;
   for (auto& cb : cables) if (cb.to == u.m->id && cb.type != PType::Mod && cb.toPort >= 4 && cb.toPort <= 7) return true; return false; }
 int Ui::inRow(const UiMod& u, int k) const { if (u.m->def->type != "mixer" || mixWide(u)) return k; return k < 4 ? k : k >= 8 ? k - 4 : -1; }
+// SETTINGS > DISPLAYS: how tall a module's display is, or 0 with it hidden. Those you tap or drag, or that are what the module's for, always show
+int Ui::visOf(const ModuleDef* d) const { if (displays == 0 || !d->vis) return d->vis;
+  static const std::set<std::string> KEEP = {"keys", "qwerty", "sixteen", "tracker", "nloop", "journey", "tombola", "scenes", "lens", "stage", "notes", "xfade", "mixer", "listen", "spectrum", "out", "sample", "euclid"}; if (KEEP.count(d->type)) return d->vis;
+  return displays == 2 || d->cat == Cat::Voice || d->type == "noinput" || d->type == "audioin" ? 0 : d->vis; }   // (the last two are in the menu with the voices)
 Ui::Geom Ui::geom(const UiMod& u) const {
   const ModuleDef* d = u.m->def; const int jr = (int)std::max(d->type == "mixer" && !mixWide(u) ? d->ins.size() - 4 : d->ins.size(), outInHead(u) ? (size_t)0 : d->type == "tracker" ? std::min((size_t)2, d->outs.size()) : d->outs.size()),   /* (TRACKER: CHN 1 to 4 sit on its column numbers) */ np = u.fold ? 0 : (int)rowOrder(u).size();
   int cw = 15, ch = 9; keysCell(u, cw, ch);
-  const int vh = d->type == "tracker" && d->vis ? trRows(u.m) * 6 + 1 + trHead(u.m) : d->type == "keys" ? ch * 4 : d->vis;
+  const int vh = d->type == "tracker" && d->vis ? trRows(u.m) * 6 + 1 + trHead(u.m) : d->type == "keys" ? ch * 4 : visOf(d);
   Geom g; g.jr = jr; g.vh = vh; g.vy = HEAD + jr * ROW + (vh ? 1 : 0); g.py = HEAD + jr * ROW + (vh ? vh + 2 : 0); g.h = g.py + (np ? rowsHeight(u, rowOrder(u)) : 0) + (np ? 2 : 0) + FOOT;   // a little room under the last row (for the tails of g, p, y)
   if (trackerGap(u) && np) { g.py = HEAD + jr * ROW + 1; g.vy = g.py + ROW + 2; g.h = g.py + rowsHeight(u, rowOrder(u)) + 2 + FOOT; }   // TRACKER: STEPS above its steps, so it stays put as they grow and shrink
   g.w = d->width + (d->type == "keys" ? 8 * (cw - 15) : 0);
@@ -546,6 +550,7 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     else { const int hx = X(D(0)); for (int j = 0; j < H; j++) c.px(hx, y + j, st == 2 ? 14 : 9);
       for (int e2 = 0; e2 < 2; e2++) { const int lx = std::min(x + w - 2, X(e2 ? S + L : S)), col = drag.kind == D_NLOOP && drag.m == &u && drag.dir == e2 ? 4 : 12;   // the start and end lines: drag them
         for (int j = 0; j < H; j += 2) c.px(lx, y + j, col); c.rect(lx - 1, y, 3, 3, col); c.rect(lx - 1, y + H - 3, 3, 3, col); } }
+  } else if (m->def->scope) { drawScope(c, u, x, y, w, vh, dt);
   } else if (ty == "pulsar" || ty == "complex" || ty == "bow" || ty == "epiano") {   // the wave it's making
     const int iw = w - 4, mid = y + vh / 2; int py = mid; c.rect(x + 2, mid, iw, 1, 21); for (int i = 0; i < iw; i++) { const int v = mid - (int)std::lround(clampf(D(i * 60 / iw) * 0.9f, -1, 1) * (vh / 2 - 1)); const int a = std::min(v, py), b = std::max(v, py); c.rect(x + 2 + i, a, 1, b - a + 1, catCol(m->def->cat)); py = v; }
   } else if (ty == "radio") {   // the dial, its stations and the needle
@@ -832,6 +837,43 @@ void Ui::drawLensFrames(Canvas& c) {
     c.rect(x + w - 2, y + h - 2, 3, 3, col);   // (the corner to size it by; the other two do too)
     const std::string t = std::to_string(L.num); c.rect(x, y - 8, Canvas::tw(t) + 4, 8, col); c.text(t, x + 2, y - 7, 15); } }
 
+// the AUDIO % tapped: every module and what it's using, the heaviest first when it opens; the figures keep up, the order stays (so it can be tapped)
+void Ui::openCpu(int x, int y) {
+  std::vector<std::pair<float, int>> v; for (auto& u : mods) v.push_back({u->m->cpu.load(std::memory_order_relaxed), u->m->id}); std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.first > b.first; }); std::vector<int> ids; for (auto& q : v) ids.push_back(q.second);
+  auto pc = [](float f) { char b[16]; std::snprintf(b, 16, "%4.1f%%", std::min(99.9f, f * 100)); std::string t = b; return t; };
+  auto fill = [this, ids, pc](Dropdown& z) { const float tot = eng->cpuLoad.load(std::memory_order_relaxed); float sum = 0; z.items[0] = pc(tot) + "  ALTOGETHER"; for (size_t i = 0; i < ids.size(); i++) { UiMod* u = byId(ids[i]); if (!u) { z.items[i + 1] = "   -   (GONE)"; continue; } int n = 0, at = 0; for (auto& o : mods) if (o->m->def == u->m->def) { n++; if (o->m->id <= u->m->id) at++; } const float f = u->m->cpu.load(std::memory_order_relaxed); sum += f; z.items[i + 1] = pc(f) + "  " + (u->lens ? "LENS " + std::to_string(u->lens->num) : u->m->def->name + (n > 1 ? " " + std::to_string(at) : "")); } z.items.back() = pc(std::max(0.f, tot - sum)) + "  THE REST (CABLES, LIMITER...)"; };
+  Dropdown q; q.items.assign(ids.size() + 2, ""); q.title = 0; q.title2 = (int)ids.size() + 1; fill(q); auto last = std::make_shared<std::chrono::steady_clock::time_point>(std::chrono::steady_clock::now());
+  q.live = [fill, last](Dropdown& z) { const auto t = std::chrono::steady_clock::now(); if (std::chrono::duration<float>(t - *last).count() < 0.5f) return; *last = t; fill(z); };
+  q.pick = [this, ids](int i) { if (i < 1 || i > (int)ids.size()) return; if (UiMod* u = byId(ids[(size_t)i - 1])) { const Geom g = geom(*u); viewX = u->x + g.w / 2 - pW / 2; viewY = u->y - pTop() - std::max(6, std::min(40, (pH - pTop() - g.h) / 2)); picked = {u->m->id}; char b[120]; std::snprintf(b, 120, "%s IS USING %.1f%% OF THE TIME THERE IS FOR SOUND", u->m->def->name.c_str(), u->m->cpu.load() * 100); status(b, 4); } };
+  q.x = x; q.y = y; openDropdown(q); }
+
+// ---------------- the displays every other voice and effect has: what it's doing, not only that it's doing something ----------------
+void Ui::drawScope(Canvas& c, UiMod& u, int x, int y, int w, int vh, float dt) {
+  Module* m = u.m; const ModuleDef* d = m->def; const std::string& ty = d->type; const int col = catCol(d->cat), iw = w - 4, x0 = x + 2, base = y + vh - 1; auto D = [&](int k) { return m->disp[k].load(std::memory_order_relaxed); }; auto E = [&](const char* k) { return m->eff[d->paramIndex(k)].load(std::memory_order_relaxed); };
+  float gain = 1; if (ty != "filter") { float pk = 0; for (int k = 0; k < (ty == "pitchshift" ? 120 : 60); k++) pk = std::max(pk, std::fabs(m->wave[k].load(std::memory_order_relaxed))); if (ty != "echo" && ty != "reverb") { u.lvOut = std::max(pk, u.lvOut * std::exp(-dt * 1.5f)); if (u.lvOut > 1e-3f) gain = std::min(1.f, std::pow(u.lvOut / 0.35f, 0.4f)) / u.lvOut; } }   // drawn to fit: a quiet sound smaller than a loud one, but still to be seen
+  auto line = [&](int from, int cl) { const int mid = y + vh / 2; int py = mid; for (int i = 0; i < iw; i++) { const float v = m->wave[from + i * 60 / iw].load(std::memory_order_relaxed), q = v * gain; const int at = mid - (int)std::lround(clampf(q, -1, 1) * (vh / 2 - 1)); if (!i) py = at; const int a = std::min(at, py), b = std::max(at, py); c.rect(x0 + i, a, 1, b - a + 1, cl); py = at; } };
+  if (ty == "filter") {   // how much of each frequency gets through, low on the left (30 Hz to 18 kHz): 24 dB up to 36 down
+    const int t = (int)std::lround(E("type")); const float fc = E("cut"), rs = E("res"), mx = E("mix"), sh = E("shape"), vo = E("vowel"); int py = -1; c.rect(x0, base - (int)std::lround(36 / 54.f * (vh - 2)), iw, 1, 21);
+    for (int i = 0; i < iw; i++) { const float f = 30 * std::pow(600.f, i / (float)(iw - 1)), r = f / fc; float H = 1; auto two = [&](float q, int k) { const float dn = std::sqrt((1 - r * r) * (1 - r * r) + r * r / (q * q)); return (k == 0 ? 1.f : k == 1 ? r * r : r / q) / std::max(1e-4f, dn); };
+      if (t <= 1) H = two(std::max(0.5f, rs * 16), t); else if (t == 2) H = two(0.6f + rs * 14, 2);
+      else if (t == 3) { const float g = 0.5f + rs * 0.49f, a = TAU * r; H = 0.6f * std::sqrt((1 + (1 - g) * (1 - g) + 2 * (1 - g) * std::cos(a)) / std::max(1e-3f, 1 + g * g - 2 * g * std::cos(a))); }
+      else if (t == 4) { static const float V[5][6] = {{800, 1150, 2900, 1, 0.5f, 0.25f}, {400, 1600, 2700, 1, 0.35f, 0.25f}, {350, 2300, 3000, 1, 0.2f, 0.2f}, {450, 800, 2830, 1, 0.45f, 0.15f}, {325, 700, 2530, 1, 0.3f, 0.1f}}; const float p = clampf(vo * 4, 0, 3.999f); const int k = (int)p; const float fr = p - k, sc = std::pow(fc / 1800, 0.35f), q = 6 + rs * 14; H = 0; for (int j = 0; j < 3; j++) { const float ff = (V[k][j] + (V[k + 1][j] - V[k][j]) * fr) * sc, gg = V[k][3 + j] + (V[k + 1][3 + j] - V[k][3 + j]) * fr, rr = f / ff; H += 3 * gg * (rr / q) / std::max(1e-4f, std::sqrt((1 - rr * rr) * (1 - rr * rr) + rr * rr / (q * q))); } }
+      else if (t == 7) { const float k = 2 - 1.9f * rs, q = 1 / k, t3 = sh * 2; H = t3 < 1 ? two(q, 0) * (1 - t3) + two(q, 2) * t3 : two(q, 2) * (2 - t3) + two(q, 1) * (t3 - 1); }
+      else { float re = 1, im = 0; for (int k = 0; k < 4; k++) { const float a = re - im * r, b = re * r + im; re = a; im = b; } const float k = rs * 4; H = (1 + rs * 1.5f) / std::max(1e-3f, std::hypot(re + k, im)); }
+      const float db = 20 * std::log10(std::max(1e-3f, 1 - mx + mx * H)); const int h = (int)std::lround(clampf((db + 36) / 54, 0, 1) * (vh - 2)), at = base - h; if (py < 0) py = at; if (((i + (base & 1)) & 1) == 0) for (int j = at + 2; j <= base; j += 2) c.px(x0 + i, j, 21); const int a = std::min(at, py), b = std::max(at, py); c.rect(x0 + i, a, 1, b - a + 1, col); py = at; }
+  } else if (ty == "echo" || ty == "reverb") {   // the last few seconds going by: how loud it is, and (a line) how loud what's coming in is: where the line drops away, that's the echoes or the tail
+    u.lvIn = std::max(u.lvIn, m->inLev.load(std::memory_order_relaxed)); u.lvOut = std::max(u.lvOut, m->outLev[0].load(std::memory_order_relaxed)); u.ht += dt; if (u.ht > (ty == "echo" ? 0.07f : 0.13f)) { u.ht = 0; u.hist[u.hi] = u.lvOut; u.histB[u.hi] = u.lvIn; u.hi = (u.hi + 1) % 48; u.lvIn = u.lvOut = 0; }
+    auto H = [&](float v) { return (int)std::lround(clampf((20 * std::log10(std::max(1e-4f, v)) + 60) / 56, 0, 1) * (vh - 1)); }; for (int i = 0; i < iw; i++) { const int k = (u.hi + i * 48 / iw) % 48, a = H(u.hist[k]), b = H(u.histB[k]); if (a > 0) c.rect(x0 + i, base - a, 1, a, col); if (b > 0) c.px(x0 + i, base - b, a > b ? 4 : 18); } c.rect(x0, base, iw, 1, 21);
+  } else if (ty == "resonator" && E("type") < 2.5f) {   // a bar for each of its strings (or pipes), as loud as it's ringing, lowest first
+    static const int ORD[6] = {0, 2, 1, 3, 4, 5}; const int n = std::max(1, std::min(6, (int)E("notes"))); int k2[6], cnt = 0; for (int q : ORD) if (q < n) k2[cnt++] = q; const int bw = iw / std::max(1, cnt); for (int i = 0; i < cnt; i++) { const float v = D(k2[i]); const int h = (int)std::lround(clampf((20 * std::log10(std::max(1e-4f, v)) + 44) / 54, 0, 1) * (vh - 2)); c.rect(x0 + i * bw, base, bw - 1, 1, 21); if (h > 0) c.rect(x0 + i * bw, base - h, bw - 1, h, col); }
+  } else if (ty == "vca") {   // the envelope's shape, and where it has got to
+    const float at = E("atk"), de = std::max(0.01f, E("dec")), su = E("sus"), ho = std::max(at, E("hold")), re = std::max(0.01f, E("rel")), T = ho + re * 1.3f; auto env = [&](float t) { auto on = [&](float s) { return s < at ? s / std::max(1e-4f, at) : su + (1 - su) * std::exp(-(s - at) * 3 / de); }; return t < ho ? on(t) : on(ho) * std::exp(-(t - ho) * 3 / re); }; int py = base; c.rect(x0, base, iw, 1, 21);
+    for (int i = 0; i < iw; i++) { const int h = base - (int)std::lround(clampf(env(T * i / (iw - 1)), 0, 1) * (vh - 3)); const int a = std::min(h, py), b = std::max(h, py); c.rect(x0 + i, a, 1, b - a + 1, col); py = h; } const float tt = D(1), g = clampf(D(0), 0, 1); const int px = tt < T ? (int)(tt / T * (iw - 1)) : iw - 1; const int gy = base - (int)std::lround(g * (vh - 3)); c.rect(x0 + px - 1, gy - 1, 3, 3, 14);
+  } else if (ty == "tape") {   // a stretch of tape going by: it bends with WOW and FLUTTER, thins where AGE has worn it, and is as thick as it's loud
+    u.ht += dt; if (u.ht > 0.035f) { u.ht = 0; u.hist[u.hi] = D(3); u.histB[u.hi] = D(4) * clampf((20 * std::log10(std::max(1e-4f, m->outLev[0].load(std::memory_order_relaxed))) + 60) / 56, 0, 1); u.hi = (u.hi + 1) % 48; }
+    for (int i = 0; i < iw; i++) { const int k = (u.hi + i * 48 / iw) % 48, h = (int)std::lround(u.histB[k] * 3), cy = y + vh / 2 - (int)std::lround(clampf(u.hist[k], -1, 1) * (vh / 2 - 4)); c.rect(x0 + i, cy - h, 1, h * 2 + 1, col); if (h > 1) c.px(x0 + i, cy, 4); }
+  } else { c.rect(x0, y + vh / 2, iw, 1, 21); if (ty == "pitchshift") line(60, 18); line(0, col); } }   // the wave it's making (PITCH SHIFT: over the one going in)
+
 void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
   if (u.m->seq) trackerWatch(u);
   const ModuleDef* d = u.m->def; const Geom g = geom(u); const int x = u.x - viewX, y = u.y - viewY, w = g.w;
@@ -855,7 +897,7 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
     if (trChnJack(u, (int)k)) { drawJack(c, ojx, ojy, d->outs[k].type, conn, false); continue; }   // TRACKER: a column's output, beside its number (no name)
     if (outInHead(u)) { c.rect(ojx - 3, ojy - 3, 7, 7, 27); drawJack(c, ojx, ojy, d->outs[k].type, conn, false); continue; }   // in the title bar: on a patch of the module's own colour, no name
     drawJack(c, ojx, ojy, d->outs[k].type, conn, fl && d->outs[k].type == PType::Trig); c.text(d->outs[k].name, x + w - 4 - (jacksIn ? 5 : 0) - Canvas::tw(d->outs[k].name), ojy - 2, 9); }
-  if (d->vis) drawDisplay(c, u, x + 3, y + g.vy, w - 6, dt);
+  if (visOf(d)) drawDisplay(c, u, x + 3, y + g.vy, w - 6, dt);
   if (d->type == "clock" && u.m->p[0].load() > 0.5f) u.m->p[1].store(eng->tempo.bpm.load());   // SHARED: BPM follows the session's tempo
   const int root = eng->key.root.load(); const bool clocked = u.m->clockedIn.load();
   const std::vector<int> ord = u.fold ? std::vector<int>() : rowOrder(u); u.clearAsk = std::max(0.f, u.clearAsk - dt); u.valT = std::max(0.f, u.valT - dt);
@@ -1099,6 +1141,7 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
   const int ry = two ? 10 : 0, rr = two ? 1 : 0;   // (their row: its top, and which)
   int ix = (two ? c.W - 4 : ix0 - 10) - Canvas::tw(info) - dw; infoX0 = ix; infoX1 = ix + Canvas::tw(info); infoRow = rr;
   c.text(info, ix, ry + 3, 18);
+  if (!viewOnly) { const int ax = infoX1 - Canvas::tw("AUDIO " + std::to_string(cpuPc) + "%"), a0 = std::max(infoX0, ax); barHits.push_back({a0 - 2, infoX1 + 2, [this, a0, ry] { openCpu(a0, ry + 10); }, "AUDIO", rr}); }   // a tap: what each module is using
   if (dw) { const int dx = infoX1 + 8; c.text(drops, dx, ry + 3, 14); barHits.push_back({dx - 2, dx + Canvas::tw(drops) + 2, [this] { dropouts = 0; status(dropLast.empty() ? std::string("DROPOUT COUNT CLEARED") : "LAST: " + dropLast + " (COUNT CLEARED; SETTINGS > DROPOUT LOG HAS THEM ALL)", 5); }, "DROPS", rr}); }
   blendBarX0 = blendBarX1 = 0; blendRow = rr;
   if (blendAt >= 0) {   // BLEND TO: how far it has got, and NOW (finish it in a few seconds) or CANCEL (back to where it came from)
@@ -1617,7 +1660,7 @@ void Ui::pointerDown(float sx, float sy) {
   if (!u) {   // cables run behind modules, so only where you can see them
     bool onControl = false;
     if (u) { const Geom g0 = geom(*u); const ModuleDef* d0 = u->m->def;
-      onControl = (!d0->fixed && ly >= g0.h - FOOT) || paramAt(u, ly) >= 0 || (d0->vis && ly >= g0.vy && ly < g0.vy + g0.vh && (d0->type == "keys" || d0->type == "sixteen" || d0->type == "xfade" || d0->type == "tracker" || d0->type == "sample" || (d0->type == "tombola" && ly < g0.vy + 7 && lx >= g0.w - 30))); }
+      onControl = (!d0->fixed && ly >= g0.h - FOOT) || paramAt(u, ly) >= 0 || (visOf(d0) && ly >= g0.vy && ly < g0.vy + g0.vh && (d0->type == "keys" || d0->type == "sixteen" || d0->type == "xfade" || d0->type == "tracker" || d0->type == "sample" || (d0->type == "tombola" && ly < g0.vy + 7 && lx >= g0.w - 30))); }
     const int ci = onControl ? -1 : cableAt(wx, wy, u ? 2.5f : 4.f);
     if (ci >= 0) { drag.kind = D_GRAB; drag.grab = cables[ci]; drag.vx0 = wx; drag.vy0 = wy; return; }   // (where it was taken hold of: nearer which end)
   }
@@ -1652,7 +1695,7 @@ void Ui::pointerDown(float sx, float sy) {
     if (lx >= g.w - 13 && lx < g.w - 2) { u->fold = !u->fold; changed(); return; }
   }
   // the module's own display (Note Grid pads, the Output's crossfader)
-  if (d->vis && ly >= g.vy && ly < g.vy + g.vh) {
+  if (visOf(d) && ly >= g.vy && ly < g.vy + g.vh) {
     const int vx = lx - 3, vy = ly - g.vy;
     if (d->type == "keys") { keysPress(*u, vx, vy); return; }
     if (d->type == "scenes" && !viewOnly && scenePress(*u, lx, ly)) return;
