@@ -108,3 +108,9 @@ Copyright (c) Dominic Szablewski, https://phoboslab.org. MIT licence: https://gi
 > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
 > CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 > IN THE SOFTWARE.
+
+## Versilian Community Sample Library
+
+E-PIANO's FELT and PREPARED types are made from measurements of an upright piano (a Knight, sampled by Simon Dalzell of Ivy Audio) in the
+Versilian Community Sample Library by Versilian Studios LLC. The library is in the public domain (CC0 1.0): https://github.com/sgossner/VCSL.
+No recordings are included, only the measurements and a short impression of each hammer's knock (`src/engine/piano_data.h`).
