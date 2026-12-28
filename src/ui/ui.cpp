@@ -177,7 +177,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
     {"chaos", {"fa", "fb", "ba", "bb", "loop", "|", "cut", "res", "sweep", "|", "chance", "range", "oct", "skey", "sscale", "|", "moddepth", "moddir", "|", "pan", "width", "level"}},
     {"scenes", {"save", "leave", "|", "drift", "then", "rest", "stag", "|", "movx", "movy"}},
     {"radio", {"dial", "seek", "drift", "|", "stat", "whis", "crack", "hum", "|", "sig", "fading", "skey", "sscale", "|", "pan", "width", "level"}},
-    {"epiano", {"poly", "type", "|", "pitch", "glide", "|", "tone", "bark", "bell", "felt", "obj", "amt", "keys", "shuf", "|", "wear", "trem", "trate", "|", "hold", "rel", "vsens", "|", "pan", "width", "level"}},
+    {"epiano", {"poly", "type", "|", "pitch", "glide", "|", "tone", "bark", "bell", "felt", "knock", "obj", "amt", "keys", "shuf", "|", "wear", "trem", "trate", "|", "hold", "rel", "vsens", "|", "pan", "width", "level"}},
     {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
     {"lens", {"sees", "sens", "space", "|", "size", "movx", "movy", "|", "vel", "chance", "range", "oct", "|", "moddepth", "moddir"}},
     {"mixer", {"chans", "|", "l1", "p1", "s1", "b1", "|", "l2", "p2", "s2", "b2", "|", "l3", "p3", "s3", "b3", "|", "l4", "p4", "s4", "b4", "|", "l5", "p5", "s5", "b5", "|", "l6", "p6", "s6", "b6", "|", "l7", "p7", "s7", "b7", "|", "l8", "p8", "s8", "b8", "|", "ina", "inb", "ret"}},
