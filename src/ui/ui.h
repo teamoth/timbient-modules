@@ -109,6 +109,7 @@ public:
   // SETTINGS > MIDI: DEVICES (every input and output, a light while it sends, on/off), MONITOR (what has just arrived), MIDI MAP
   struct MidiDev { std::string name; bool input = true, on = true, open = false, inUse = false, clock = false; float seen = 99; };
   std::vector<MidiDev> midiDevs;            // the app keeps this up to date
+  std::string midiShut() const;             // an input that's switched on but wouldn't open (empty: none)
   std::vector<std::string> midiLog;         // the latest messages, in words, newest last
   std::function<void(const std::string& name)> onMidiDevToggle;
   void openMidiMenu(int x, int y);

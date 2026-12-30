@@ -41,15 +41,17 @@ void Midi::openInputs() {
   std::vector<std::string> names;
   try { RtMidiIn probe; const unsigned n = probe.getPortCount(); for (unsigned i = 0; i < n; i++) names.push_back(probe.getPortName(i)); }
   catch (...) { stateText = "NO MIDI HERE"; return; }
-  if (scanned && names == inNames) return; scanned = true;
-  for (auto& i : ins) { try { i->closePort(); } catch (...) {} } ins.clear(); inNames = names; openNames.clear();
-  for (auto& n : msgN) n.store(0); for (auto& n : clkN) n.store(0);
-  int k = 0;
+  const bool same = scanned && names == inNames; if (same && !waiting) return;
+  if (!same) { scanned = true; for (auto& i : ins) { try { i->closePort(); } catch (...) {} } ins.clear(); inNames = names; openNames.clear();
+    for (auto& n : msgN) n.store(0); for (auto& n : clkN) n.store(0); }
+  // the ones that wouldn't open last time are tried again here every couple of seconds; those already open are left alone
+  int k = (int)ins.size(); waiting = false;
   for (unsigned i = 0; i < names.size() && k < Engine::MIDI_INS; i++) {
     if (std::find(off.begin(), off.end(), names[i]) != off.end()) continue;                 // switched off in SETTINGS > MIDI > DEVICES
     if (names[i].find("Timbient Modules") != std::string::npos) continue;                   // (never our own: it would hear itself)
+    if (same && std::find(openNames.begin(), openNames.end(), names[i]) != openNames.end()) continue;
     try { auto in = std::make_unique<RtMidiIn>(); inCtx[k] = {&eng, k}; in->openPort(i, "Timbient Modules"); in->ignoreTypes(true, false, true);   // keep clock; skip sysex and active sensing
-      in->setCallback(onIn, &inCtx[k]); ins.push_back(std::move(in)); openNames.push_back(names[i]); k++; } catch (...) {}
+      in->setCallback(onIn, &inCtx[k]); ins.push_back(std::move(in)); openNames.push_back(names[i]); k++; } catch (...) { waiting = true; }
   }
   inCount = k; stateText = k ? std::to_string(k) + (k > 1 ? " DEVICES" : " DEVICE") : "NO DEVICES";
 }

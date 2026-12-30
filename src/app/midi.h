@@ -48,7 +48,7 @@ private:
   std::vector<std::string> openNames; std::vector<std::string> outCache; float outCacheT = 0; std::vector<std::pair<std::string, int>> outFor;
   SpscQueue<MidiOutMsg, 4096> uiOutQ;   // the screen's messages (values going back), sent by the same thread
   std::vector<std::string> off;   // inputs switched off (by name)
-  std::string stateText = "MIDI OFF"; int inCount = 0; float rescan = 0; bool scanned = false;
+  std::string stateText = "MIDI OFF"; int inCount = 0; float rescan = 0; bool scanned = false, waiting = false;   // waiting: a device is there but wouldn't open (on Windows, only one program at a time can have it)
   void openInputs();
   void sendLoop();
 };

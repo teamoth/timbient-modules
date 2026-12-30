@@ -2105,7 +2105,7 @@ void Ui::midiFrame(float dt) {
       if (v.size() >= 3 && !endStop && same * 2 >= (int)v.size() - 1) { if (all([](int x) { return x >= 49 && x <= 79 && x != 64; })) mode = 1; else if (all([](int x) { return (x >= 1 && x <= 15) || (x >= 113 && x <= 127); })) mode = 2; else if (all([](int x) { return (x >= 1 && x <= 15) || (x >= 65 && x <= 79); })) mode = 3; }
       set(u, "mch", (float)ch); set(u, "tcc", (float)cc); set(u, "tmode", (float)mode); u->dev = s[0].dev >= 0 && s[0].dev < (int)midiDevNames.size() ? midiDevNames[s[0].dev] : std::string();
       sixStage = 1; sixLearnT = 15; status("LEARN 64 STEPS: NOW PUSH THAT SAME KNOB DOWN (CC " + std::to_string(cc) + ", CHANNEL " + std::to_string(ch + 1) + (mode ? ", TURNS" : ", POSITIONS") + ")", 15); } }
-  if (learnMod) { learnT -= dt; if (learnWait >= 0 && (learnWait -= dt) < 0) learnDecide(); else if (learnT <= 0) { cancelLearn(); status("MIDI LEARN: NOTHING CAME, SO NOTHING CHANGED", 3); } }
+  if (learnMod) { learnT -= dt; if (learnWait >= 0 && (learnWait -= dt) < 0) learnDecide(); else if (learnT <= 0) { cancelLearn(); const std::string shut = midiShut(); if (shut.empty()) status("MIDI LEARN: NOTHING CAME, SO NOTHING CHANGED", 3); else status("NOTHING CAME. " + shut + " CAN'T BE OPENED: ANOTHER PROGRAM MAY BE USING IT", 8); } }
   if (midiQuiet > 0 && (midiQuiet -= dt) <= 0) changed();   // a run of knob turns: saved (and one step to undo) once it settles
   fbT -= dt; if (fbT > 0) return; fbT = 0.03f;
   if (blendAt >= 0 && !blendWas) for (auto& m : midiMaps) if (m.gType == "#app") { m.engaged = relMode(m.mode); m.hw = -1; m.fb = -1; }
@@ -2116,6 +2116,7 @@ void Ui::midiFrame(float dt) {
     if (qv != m.fb) { m.fb = qv; mapSend(m, v); } }
 }
 
+std::string Ui::midiShut() const { for (auto& d : midiDevs) if (d.input && d.on && !d.open && d.name.find("Timbient Modules") == std::string::npos) { std::string t = d.name.substr(0, 24); for (auto& ch : t) ch = (char)std::toupper((unsigned char)ch); return t; } return {}; }
 void Ui::startLearnBlend() { learnMod = -1; learnKey = "#blend"; learnT = 12; learnWait = -1; learnSeen.clear(); status("MIDI LEARN  THE BLEND: MOVE A KNOB OR SLIDER (ESCAPE: CANCEL)", 12); }
 void Ui::startLearn(UiMod* u, const std::string& key) {
   learnMod = u->m->id; learnKey = key; learnT = 12; learnWait = -1; learnSeen.clear();
@@ -2233,6 +2234,7 @@ void Ui::openMidiDevices(int x, int y) {
       std::string t = m.name.substr(0, 24); for (auto& ch : t) ch = (char)std::toupper((unsigned char)ch);
       t += !m.on ? "  OFF" : !m.open ? "  (CAN'T OPEN)" : m.seen < 0.3f ? "  SENDING" : m.clock ? "  CLOCK" : "  ON";
       it.push_back(t); sw.push_back(!m.on || !m.open ? 26 : m.seen < 0.3f ? 4 : m.clock ? 12 : 21); names.push_back(m.name); }
+    if (!midiShut().empty()) { it.push_back("  CAN'T OPEN: CLOSE ANY OTHER PROGRAM USING IT"); sw.push_back(-1); names.push_back(""); }
     if (!anyIn) { it.push_back("NONE FOUND: PLUG ONE IN (IT'S NOTICED IN A MOMENT)"); sw.push_back(-1); names.push_back(""); }
     it.push_back("OUTPUTS (FOR MIDI OUT, AND VALUES GOING BACK)"); sw.push_back(-1); names.push_back(""); const int title2 = (int)it.size() - 1;
     bool anyOut = false;
