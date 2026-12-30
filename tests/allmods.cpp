@@ -615,9 +615,9 @@ int main(int argc, char** argv) {
     float set = -1; int pauses = 0; ui.onBlendSet = [&](float u) { set = u; }; ui.onBlendPause = [&] { pauses++; };
     ui.blendAt = 0.3f; ui.sessionTitle = "moss diner"; ui.sessionChanged = true; ui.statusT = 0; Canvas c; c.fine = true; c.resize(800, 300); c.beginFrame(); ui.draw(c, 0.016f);
     bool named = false; for (auto& r : c.runs) if (r.s.find("MOSS DINER") != std::string::npos) named = true; chk(named, "session name");
-    const int bx0 = ui.blendBarX0, bx1 = ui.blendBarX1; chk(bx1 - bx0 == 60, "the bar");
+    const int bx0 = ui.blendBarX0, bx1 = ui.blendBarX1; chk(bx1 - bx0 == 60, "the bar"); auto says = [&](float at, int w, const char* t) { ui.blendAt = at; Canvas k; k.fine = true; k.resize(w, 300); k.beginFrame(); ui.draw(k, 0.016f); for (auto& r : k.runs) if (r.s == t && r.y < 20) return true; return false; }; chk(says(0.3f, 800, "30%") && says(0.999f, 800, "99%") && says(1, 800, "100%") && says(0, 800, "0%") && says(0.5f, 420, "50%"), "percent"); ui.blendAt = 0.3f; { c.beginFrame(); ui.draw(c, 0.016f); }
     ui.pointerDown((float)(bx0 + 15), 5); ui.pointerMove((float)(bx0 + 45), 5); ui.pointerUp((float)(bx0 + 45), 5); chk(std::fabs(set - 0.75f) < 0.02f, "drag the bar");
-    { const int px = bx1 + 6 + 2; ui.pointerDown((float)px, 5); ui.pointerUp((float)px, 5); } chk(pauses == 1, "pause button");
+    { const int px = bx1 + 6 + 21 + 2; ui.pointerDown((float)px, 5); ui.pointerUp((float)px, 5); } chk(pauses == 1, "pause button");
     ui.midiDevNames = {"EC4"}; ui.contextAt((float)(bx0 + 10), 5); const Dropdown* d = ui.openList(); chk(d && d->items.size() == 1 && d->items[0] == "MIDI LEARN: BLEND", "right-click");
     if (d) d->pick(0); ui.closeList(); ui.midiIn(0, 0xB0, 20, 10); ui.midiIn(0, 0xB0, 20, 12); ui.midiFrame(0.7f);
     bool mapped = false; for (auto& m : ui.midiMaps) if (m.gType == "#app" && m.key == "#blend" && m.kind == 0 && m.num == 20) mapped = true; chk(mapped, "learned");

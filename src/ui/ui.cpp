@@ -1098,8 +1098,8 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
   const int cpuPc = (int)std::lround(eng->cpuLoad.load() * 100); char info[64]; std::snprintf(info, sizeof info, "MIDI %d  AUDIO %d%%", nIn, cpuPc);   // (how many MIDI inputs are listened to: SETTINGS > MIDI > DEVICES)
   const std::string drops = showDrops && dropouts > 0 ? std::to_string(dropouts) + (dropouts == 1 ? " DROP" : " DROPS") : std::string();   // DROPOUTS since last cleared (a tap clears them)
   const int dw = drops.empty() ? 0 : Canvas::tw(drops) + 8;
-  std::string bA = "BLEND"; const std::string bPs = blendPaused ? "GO" : "PAUSE", bN = "NOW", bK = "CANCEL"; int bBw = 60;
-  auto blendWidth = [&] { return blendAt >= 0 ? (bA.empty() ? 0 : Canvas::tw(bA) + 4) + bBw + 6 + Canvas::tw(bPs) + 6 + Canvas::tw(bN) + 6 + Canvas::tw(bK) + 12 : 0; }; int blendW = blendWidth();
+  std::string bA = "BLEND"; const std::string bPs = blendPaused ? "GO" : "PAUSE", bN = "NOW", bK = "CANCEL"; int bBw = 60, bPw = Canvas::tw("100%") + 6;   // (bPw: how far, in percent; room for the widest, so nothing shifts as it counts)
+  auto blendWidth = [&] { return blendAt >= 0 ? (bA.empty() ? 0 : Canvas::tw(bA) + 4) + bBw + 6 + bPw + Canvas::tw(bPs) + 6 + Canvas::tw(bN) + 6 + Canvas::tw(bK) + 12 : 0; }; int blendW = blendWidth();
   bool open = false; for (auto& u : mods) if (!u->m->def->fixed && !u->fold) open = true;
   auto shortOf = [](const std::string& l) -> std::string { if (l == "+ ADD") return "+"; if (l == "SESSIONS") return "SESS"; if (l == "SETTINGS") return "SET"; if (l == "NOTEPAD") return "NOTES";
     if (l == "FOLD ALL") return "FOLD"; if (l == "OPEN ALL") return "OPEN"; if (l == "SHIFT ON") return "SHFT+"; if (l == "SHIFT") return "SHFT"; if (l == "FULLSCREEN") return "FULL"; if (l == "WINDOW") return "WIN"; return l; };
@@ -1113,7 +1113,8 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
     auto need = [&] { return Canvas::tw(info) + 10 + dw + blendW; };
     if (need() > c.W - 6) std::snprintf(info, sizeof info, "AUDIO %d%%", cpuPc);
     if (need() > c.W - 6) std::snprintf(info, sizeof info, "%d%%", cpuPc);
-    if (need() > c.W - 6) { bA.clear(); bBw = 36; blendW = blendWidth(); } }
+    if (need() > c.W - 6) { bA.clear(); bBw = 36; blendW = blendWidth(); }
+    if (need() > c.W - 6) { bPw = 0; blendW = blendWidth(); } }
   topH = two ? 20 : 10;
   c.rect(0, 0, c.W, TOP, MENU_BG); for (int x = 0; x < c.W; x += 2) c.px(x, TOP, 21);
   if (two) for (int x = 0; x < c.W; x += 4) c.px(x, 10, 21);   // (between the rows)
@@ -1151,6 +1152,7 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
       c.rect(x + std::min(bBw - 1, f), ry + 3, 1, 7, 9);   // the handle: drag it
       if (learnMod == -1 && std::fmod(blink, 0.6f) < 0.35f) c.frame(x - 2, ry + 1, bBw + 4, 10, 12);   // MIDI LEARN: waiting for a knob
       blendBarX0 = x; blendBarX1 = x + bBw; barHits.push_back({x, x + bBw, [] {}, "BLEND BAR", rr}); x += bBw + 6;
+      if (bPw) { const std::string pc = std::to_string((int)std::floor(clampf(blendAt, 0, 1) * 100 + 0.001f)) + "%"; c.text(pc, x + bPw - 6 - Canvas::tw(pc), ry + 3, 4); x += bPw; }   // (never 100 before it's there)
       c.text(bPs, x, ry + 3, 9); barHits.push_back({x, x + Canvas::tw(bPs), [this] { if (onBlendPause) onBlendPause(); }, "BLEND PAUSE", rr}); x += Canvas::tw(bPs) + 6;
       c.text(bN, x, ry + 3, 9); barHits.push_back({x, x + Canvas::tw(bN), [this] { if (onBlendNow) onBlendNow(); }, "BLEND NOW", rr}); x += Canvas::tw(bN) + 6;
       c.text(bK, x, ry + 3, 9); barHits.push_back({x, x + Canvas::tw(bK), [this] { if (onBlendCancel) onBlendCancel(); }, "BLEND CANCEL", rr}); } }
