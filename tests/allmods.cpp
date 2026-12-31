@@ -925,9 +925,9 @@ int main(int argc, char** argv) {
     ui.set(mx, "m6", 0); ui.connect(n, "OUT", mx, "2"); ui.set(mx, "o2", 1); ui.set(mx, "s2", 0); meas(mx); chk(lvl(mx, 1) < 1e-4, "SOLO 2: 6 isn't heard, even in the sends");
     ui.set(mx, "o2", 0); meas(mx); chk(lvl(mx, 1) > 0.002, "SOLO off: 6 back");
     ui.clearPatch(); o = ui.add("out", 300, 20); mx = ui.add("mixer", 100, 20); n = src(); ui.connect(n, "OUT", mx, "SEND IN"); ui.set(mx, "ina", 1);
-    chk(lvl(mx, 0) < 1e-4 && lvl(mx, 1) > 0.002 && lvl(mx, 2) < 1e-4, "SEND IN: only SEND A (IN TO A)");
+    chk(lvl(mx, 0) < 1e-4 && lvl(mx, 1) > 0.002 && lvl(mx, 2) < 1e-4, "SEND IN: only SEND A (IN TO A)"); chk(mx->m->disp[16].load() > 0.002f && mx->m->disp[17].load() > 0.002f && mx->m->disp[18].load() < 1e-4f && mx->m->disp[20].load() < 1e-4f, "only IN TO A's meter moves");
     ui.clearPatch(); o = ui.add("out", 300, 20); mx = ui.add("mixer", 100, 20); n = src(); ui.connect(n, "OUT", mx, "RETURN"); ui.set(mx, "ret", 1);
-    chk(lvl(mx, 0) > 0.002 && lvl(mx, 1) < 1e-4, "RETURN: into OUT, not the sends");
+    chk(lvl(mx, 0) > 0.002 && lvl(mx, 1) < 1e-4, "RETURN: into OUT, not the sends"); chk(mx->m->disp[20].load() > 0.002f && mx->m->disp[21].load() > 0.002f && mx->m->disp[16].load() < 1e-4f, "only RETURN's meter moves");
     { Canvas c2; c2.resize(400, 300); c2.beginFrame(); ui.draw(c2, 0.f); const Ui::Geom g = ui.geom(*mx); const int vy = mx->y - ui.viewY + g.vy;
       ui.pointerDown((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 2 + 4), (float)(vy + 19)); ui.pointerUp((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 2 + 4), (float)(vy + 19));
       ui.pointerDown((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 1 + 4), (float)(vy + 29)); ui.pointerUp((float)(mx->x - ui.viewX + 1 + (g.w - 2) / 4 * 1 + 4), (float)(vy + 29));

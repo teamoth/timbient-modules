@@ -33,7 +33,7 @@ static const std::map<std::string, std::string> MODULES = {
   {"reverb", "Reverb|The space around a sound, from a small room to an endless wash. TYPE picks the kind of space; every type can hang forever (DECAY all the way up, or FREEZE)."},
   {"ducker", "Ducker|Dips the sound on each trigger (or when SIDE gets loud), then lets it breathe back: the pumping of sidechain compression."},
   {"amp", "Drive|Turns the sound up (to +36 dB), or roughs it up: overdrive, fuzz, folding, bit crushing and a warm tube. LIMIT stops it clipping."},
-  {"mixer", "Mixer|Four or eight sounds (CHANNELS) into one, each with its own level, pan, mute and solo, and two sends to effects (SEND A and SEND B), taken before its level and pan. SEND IN goes only to the sends; RETURN brings an effect back in."},
+  {"mixer", "Mixer|Four or eight sounds (CHANNELS) into one, each with its own level, pan, mute and solo, and two sends to effects (SEND A and SEND B), taken before its level and pan. SEND IN goes only to the sends; RETURN brings an effect back in. The lying meters show what IN TO A, IN TO B and RETURN are letting through."},
   {"vca", "Envelope VCA|Each trigger opens the sound up, then it closes again: turns a constant sound into notes or swells."},
   {"resonator", "Resonator|Things that ring when the sound coming in excites them, tuned to the chord on the session's key: sympathetic strings (like a sitar's), struck bars and bells, hollow tubes, or Mutable Instruments' Rings."},
   {"phaser", "Movement|Makes the sound move: a swirling phaser, a soft chorus, a jet-like flanger, a pitch wobble (VIBRATO) or a lush ensemble."},
