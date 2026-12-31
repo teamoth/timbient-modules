@@ -20,7 +20,8 @@ static inline float readBuf(const std::vector<float>& d, double pos) {   // line
 // MULTI: up to eight recordings of one instrument, each with the note it was recorded at (ROOT); a note uses the nearest and is shifted the rest of the way.
 // It loops (crossfading each pass) or plays once per trigger; the PLAY style runs forwards, backwards, back and forth, or from a random place.
 struct Sample : Module {
-  enum { LOAD, KIND, SLICES, MODE, NOTES, START, LEN, PITCH, STYLE, ATK, REL, FADE, DRIFT, CUT, RES, VSENS, WIDTH, LEVEL_, EDIT_, EVERY, REC_, RECLEN, RECMODE, KEEP_, MON, SAVETAKE, SNAP };
+  enum { LOAD, KIND, SLICES, MODE, NOTES, START, LEN, PITCH, STYLE, ATK, REL, FADE, DRIFT, CUT, RES, VSENS, WIDTH, LEVEL_, EDIT_, EVERY, REC_, RECLEN, RECMODE, KEEP_, MON, SAVETAKE, SNAP, RUN, RESTART_, FIN, FOUT };
+  float rg = 1;   // START / STOP: how far it has faded in (0: stopped, its playhead held where it was)
   // recording: 0 not, 1 waiting for the bar, 2 recording, 3 finishing an OVERDUB stopped part way through its first pass
   int recState = 0, takeSeq = 0, iChan = -1; long recN = 0, recLen = 0, overLen = 0; bool over = false, takePending = false, fb = false; const AudioBuf* overSrc = nullptr;
   long recClk = 0; double lastPulse = -1; float pulseP = 0, pulsePpb = 1;
@@ -92,7 +93,11 @@ struct Sample : Module {
     v->gain = gain; v->fadeV = 1; v->fadeK = 0; panGains(rng.bi() * e[WIDTH], v->gl, v->gr);
     if (e[DRIFT] > 0 && (int)e[KIND] != 1) { const double dur = b->dur(); wob = clampf((float)(wob + rng.bi() * e[DRIFT] * std::min(len, 4.0) * 0.5), (float)(-e[START] * dur), (float)((1 - e[START]) * dur * 0.9)); } else wob = 0;
   }
-  void action(const std::string& k) override { if (k == "taken") takePending = false; else if (k == "fb:1") fb = true; else if (k == "fb:0") fb = false; }
+  void restart() {   // RESTART: back to the start, crossfading if it's playing; if it's stopped, silently, ready for START
+    wob = 0; slicePos = 0; bounce = false; if (!count()) return;
+    if (rg <= 0) { for (auto& v : vo) v.on = false; nextAt = -1; if (patched(0)) looping = true; return; }
+    fadeAll(0.15f); if (e[MODE] < 0.5f || !patched(0)) { looping = true; nextAt = t; } else { double d, f; seg(noteIn, 1, d, f); } }
+  void action(const std::string& k) override { if (k == "restart") restart(); else if (k == "taken") takePending = false; else if (k == "fb:1") fb = true; else if (k == "fb:0") fb = false; }
   void blockStart(int) override {
     clockedIn.store(patched(1));
     const bool want = e[REC_] > 0.5f;
@@ -109,12 +114,12 @@ struct Sample : Module {
       { const double now = t + eng->pos / sr; if (ev.period > 0) pulseP = ev.period; else if (lastPulse >= 0 && now - lastPulse > 0.005 && now - lastPulse < 8) pulseP = (float)(now - lastPulse); lastPulse = now; pulsePpb = ev.ppb > 0 ? ev.ppb : 1;
         const long per = std::max(1L, std::lround(pulsePpb * 4)); const bool barNow = recClk % per == 0; recClk++; if (barNow && recState == 1) beginRec(); }   // CLOCK: RESTART EVERY so many beats (or bars of four) it starts again from the top, in time
       static const int BEATS[6] = {0, 1, 4, 8, 16, 32}; const int nb = BEATS[std::max(0, std::min(5, (int)e[EVERY]))]; if (!nb || !count()) return;
-      const long every = std::max(1L, std::lround(nb * (ev.ppb > 0 ? ev.ppb : 1.f))); const bool now0 = clkN % every == 0; clkN++; if (!now0) return;
+      const long every = std::max(1L, std::lround(nb * (ev.ppb > 0 ? ev.ppb : 1.f))); const bool now0 = clkN % every == 0; clkN++; if (!now0 || e[RUN] < 0.5f) return;
       const double now = t + eng->pos / sr;
       if (e[MODE] < 0.5f) { fadeAll(0.03f); wob = 0; nextAt = now; if (patched(0)) looping = true; }   // LOOP: the loop from its start
       else { double d, f; seg(patched(0) ? noteIn : -1.f, 1, d, f); }   // ONCE: plays it once
       return; }
-    if (!count()) return;
+    if (!count() || e[RUN] < 0.5f) return;   // (stopped: notes wait for START too)
     const double now = t + eng->pos / sr; noteIn = ev.note; const float vel = 1 - e[VSENS] + e[VSENS] * ev.vel;
     if (e[MODE] < 0.5f) { fadeAll(0.03f); looping = true; loopVel = vel; wob = 0; nextAt = now; return; }
     { const int ip = pi("poly"); if (ip >= 0 && e[ip] > 0.5f) fadeAll(0.015f); }   // MONO: the last one fades out
@@ -140,8 +145,13 @@ struct Sample : Module {
   }
   void render(int a, int b) override {
     for (int i = a; i < b; i++) { out[0][0][i] = 0; out[0][1][i] = 0; }
-    record(a, b);
+    record(a, b); const bool going = e[RUN] > 0.5f; if (!count()) rg = going ? 1.f : 0.f;   // (nothing loaded yet: a session saved stopped arrives stopped, without a sound)
     if (!count() || (recState >= 2 && over)) { if (!count()) disp[0].store(0); if (recState >= 2 && over) monitor(a, b, true); else monitor(a, b, false); return; }
+    if (!going && rg <= 0) {   // stopped: everything holds still until START
+      if (nextAt >= 0) nextAt += (b - a) / sr; monitor(a, b, false); int n = 0; for (auto& v : vo) if (v.on && v.fadeK > 0) v.on = false;
+      for (auto& v : vo) if (v.on && n < 12) { int slot = 0; for (int k = 0; k < NS; k++) if (buf[k] == v.b) slot = k; disp[1 + n].store((float)(v.pos / v.b->sr / v.b->dur())); disp[20 + n].store((float)slot); n++; }
+      if (!n && (int)e[KIND] == 0) { disp[1].store(e[START]); disp[20].store(0); n = 1; } disp[0].store((float)n); return; }
+    const float rgUp = 1.f / std::max(1.f, e[FIN] * sr), rgDn = 1.f / std::max(1.f, e[FOUT] * sr);
     const bool trigged = patched(0);
     const float s5[5] = {base(START), base(LEN), base(PITCH), base(STYLE), base(KIND)}; bool ch = false; for (int k = 0; k < 5; k++) if (s5[k] != sig[k]) ch = true;
     if (ch) { if (sig[0] > -9) dirty = 0.3f; for (int k = 0; k < 5; k++) sig[k] = s5[k]; }   // moving the region crossfades to it once the hand settles
@@ -161,7 +171,8 @@ struct Sample : Module {
         else { const float smp = readBuf(v.b->d, v.pos) * g; L += smp * v.gl; R += smp * v.gr; }
         v.pos += v.rev ? -v.inc : v.inc; if (++v.t >= v.d) v.on = false; }
       if (filt) { L = lp.run(L, 0); R = lp.run(R, 1); }
-      out[0][0][i] = L * e[LEVEL_]; out[0][1][i] = R * e[LEVEL_];
+      if (going) { if (rg < 1) rg = std::min(1.f, rg + rgUp); } else if (rg > 0) rg = std::max(0.f, rg - rgDn);
+      const float rs = rg >= 1 ? 1.f : rg * rg * (3 - 2 * rg); out[0][0][i] = L * e[LEVEL_] * rs; out[0][1][i] = R * e[LEVEL_] * rs;
     }
     monitor(a, b, false);
     int n = 0; for (auto& v : vo) if (v.on && v.fadeK == 0 && n < 12) { int slot = 0; for (int k = 0; k < NS; k++) if (buf[k] == v.b) slot = k;
@@ -174,10 +185,11 @@ static Reg rSample(new ModuleDef{"sample", "SAMPLER", Cat::Voice, {{"TRIG", PTyp
    ST("pitch", "PITCH", -24, 24, 0), OP("rev", "PLAY", {"FWD", "BACK", "BOUNCE", "RANDOM"}, 0),
    only(T("atk", "ATTACK", ATK_MIN, 10, 0.01f), "once"), only(T("rel", "RELEASE", 0.005f, 20, 0.3f), "once"), only(T("fade", "FADE", 0.005f, 4, 0.4f), "loop"),
    only(pctX("drift", "DRIFT", 3, 0), "region"), prHz("cut", "CUTOFF", 40, 20000, 20000), pct("res", "RES", 0), pct("vsens", "VEL SENS", 1), pct("width", "WIDTH", 0), LEVEL(), ACT("edit", "EDIT SOUND"),
-   only(OP("every", "RESTART", {"OFF", "BEAT", "BAR", "2 BARS", "4 BARS", "8 BARS"}, 2), "clock"),
+   only(OP("every", "RESYNC", {"OFF", "BEAT", "BAR", "2 BARS", "4 BARS", "8 BARS"}, 2), "clock"),
    OP("rec", "RECORD", {"OFF", "ON"}, 0), OP("reclen", "REC BARS", {"FREE", "1", "2", "4", "8", "16"}, 0), OP("recmode", "REC MODE", {"REPLACE", "OVERDUB"}, 0),
    only(pct("keep", "KEEP", 0.8f), "overdub"), OP("mon", "MONITOR", {"OFF", "REC ONLY", "ALWAYS"}, 1), ACT("export", "EXPORT WAV"),
-   only(OP("snap", "SNAP", {"OFF", "HALVES", "GRID 8", "GRID 16"}, 0), "region")},
+   only(OP("snap", "SNAP", {"OFF", "HALVES", "GRID 8", "GRID 16"}, 0), "region"),
+   only(playBtn(OP("run", "START / STOP", {"STOPPED", "PLAYING"}, 1)), "long"), only(ACT("restart", "RESTART"), "long"), only(T("fin", "FADE IN", 0.005f, 60, 2), "long"), only(T("fout", "FADE OUT", 0.005f, 60, 2), "long")},
   12, 68, false, [] { return new Sample(); }});
 
 // ---------------- GRAIN LOOPER: a cloud of grains from what's coming in (LIVE), or from a sound it holds ----------------

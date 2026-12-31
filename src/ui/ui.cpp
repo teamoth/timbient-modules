@@ -172,7 +172,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
   auto put = [&](int j, int part) { if (j >= 0 && j < n && !used[j]) { used[j] = 1; L.order.push_back(j); L.part.push_back(part); } };
   auto key = [&](const char* k) { return d->paramIndex(k); };
   static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
-    {"sample", {"poly", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
+    {"sample", {"poly", "run", "restart", "fin", "fout", "|", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
     {"drone", {"tuning", "voices", "skey", "sscale", "|", "pitch", "glide", "oct", "detune", "|", "push", "edge", "tone", "swell", "echo", "|", "pan", "width", "level"}},
     {"chaos", {"fa", "fb", "ba", "bb", "loop", "|", "cut", "res", "sweep", "|", "chance", "range", "oct", "skey", "sscale", "|", "moddepth", "moddir", "|", "pan", "width", "level"}},
     {"scenes", {"save", "leave", "|", "drift", "then", "rest", "stag", "|", "movx", "movy"}},
@@ -233,6 +233,7 @@ static bool hiddenRow(const UiMod& u, int j, const std::vector<UiCable>* cables 
   if (q.only == "own") { const int si = d->paramIndex("sync"); if (si >= 0 && d->params[si].tog && u.m->p[si].load() > 0.5f) return true; }   // BPM: not while it follows the session's tempo
   if (d->type == "sample") { const int kind = (int)P("kind"); const bool once = P("mode") > 0.5f;   // what doesn't apply to this kind of sound or way of playing
     if ((q.only == "slices" && kind != 1) || (q.only == "one" && kind != 0) || (q.only == "region" && kind == 1) || (q.only == "once" && !once) || (q.only == "loop" && once)) return true;
+    if (q.only == "long" && P("run") > 0.5f) { double most = 0; for (auto& s : u.snd) most = std::max(most, (double)s.secs); if (most < 10) return true; }   // START / STOP and its fades: for long sounds (or while it's stopped)
     static const std::set<std::string> REC = {"rec", "reclen", "recmode", "keep", "mon"};   // recording: once something comes into IN (or REC), or while it records
     if (REC.count(q.key) && cables && P("rec") < 0.5f && u.m->disp[40].load() < 0.5f) { bool in = false; for (auto& c : *cables) if (c.to == u.m->id && (c.toPort == 2 || c.toPort == 3)) in = true; if (!in) return true; } }
   return false; }
@@ -243,7 +244,7 @@ static bool lineAbove(const UiMod& u, const std::vector<int>& o, int r) {   // a
 std::vector<int> Ui::shownRows(const UiMod& u) const { return rowOrder(u); }
 std::vector<std::string> Ui::cutOff() const {   // rows whose name, or one of whose choices, wouldn't fit on its module
   std::vector<std::string> v;
-  for (auto* d : allDefs()) for (auto& q : d->params) { if (q.act) { if (Canvas::tw(q.label) > d->width - 12) v.push_back(d->type + " " + q.label); continue; }
+  for (auto* d : allDefs()) for (auto& q : d->params) { if (q.play) continue; /* (a button: START or STOP) */ if (q.act) { if (Canvas::tw(q.label) > d->width - 12) v.push_back(d->type + " " + q.label); continue; }
     if (q.label.size() > 11) v.push_back(d->type + " " + q.label + " (NAME)");
     const size_t room = (size_t)std::max(6, (d->width - Canvas::tw(q.label.substr(0, 11)) - 10 - (jacksIn ? 7 : 0)) / 4);
     for (auto& o : q.opts) if (o.size() > room) v.push_back(d->type + " " + q.label + ": " + o); }
@@ -924,8 +925,8 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
       continue; }
     if (q.act) { const bool recOn = d->type == "out" && q.key == "rec" && u.m->disp[1].load() > 0.5f; c.text(recOn ? "STOP + SAVE" : q.label, x + 3, ry + 1, recOn ? 14 : 9); c.text(">", x + w - 6, ry + 1, 9); continue; }
     if (q.play) { const bool on = v > 0.5f; c.rect(x + 3, ry, w - 6, 7, on ? 17 : 21); const int ix = x + 6, iy = ry + 1;
-      if (on) c.rect(ix, iy + 1, 3, 3, 15); else for (int k = 0; k < 3; k++) for (int jj = k; jj < 5 - k; jj++) c.px(ix + k, iy + jj, 9);
-      c.text(on ? "PLAYING" : "PLAY", x + 13, ry + 1, on ? 15 : 9); continue; }
+      if (on) c.rect(ix, iy + 1, 3, 3, 15); else   /* (says what a tap does, as RECORD's square and dot do) */ for (int k = 0; k < 3; k++) for (int jj = k; jj < 5 - k; jj++) c.px(ix + k, iy + jj, 9);
+      c.text(on ? "STOP" : "START", x + 13, ry + 1, on ? 15 : 9); continue; }
     int syncI = d->paramIndex("sync"); const bool syncOn = syncI >= 0 && d->params[syncI].tog && u.m->p[syncI].load() > 0.5f;
     // rows that wait on a cable: dimmed (the ones that don't apply to this module's own settings are folded away)
     bool idle = (q.only == "free" && clocked) || (q.only == "clock" && !clocked) || (q.only == "own" && clocked);

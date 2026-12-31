@@ -619,6 +619,22 @@ int main(int argc, char** argv) {
     auto hf = go({{"rat", 0.5f}, {"hits", 8}, {"vary", 1}}, true); chk(hf.size() > plain.size() && hf.size() < plain.size() * 8, "some of them");
     auto fr = go({{"rat", 1}, {"hits", 4}}, false); int nth = 0; for (auto& h : fr) if (h.v > 0) nth++; chk(nth >= 20 && nth <= 24, "no clock: " + std::to_string(nth));
     if (!ok) fails++; std::printf("RATCHET: a step of %.3f s in four, off by %.2f ms at most%s%s\n", per, off * 1000, ok ? "" : "  WRONG", res.c_str()); ui.clearPatch(); }
+  // SAMPLER START / STOP: the playhead held still, and carrying on; RESTART, playing or stopped; the fades; arriving stopped
+  { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };
+    auto mk = [&](bool trig) { ui.clearPatch(); UiMod* out = ui.add("out", 300, 20); UiMod* sm = ui.add("sample", 0, 20); ui.connect(sm, "OUT", out, "IN"); if (trig) { UiMod* k = ui.add("keys", 0, 300); ui.connect(k, "NOTE", sm, "TRIG"); } return sm; };
+    auto give = [&](UiMod* sm, float secs) { AudioBuf* b = new AudioBuf(); b->d.assign((size_t)(48000 * secs), 0.3f); eng.setBuffer(sm->m->id, b); };
+    auto loud = [&](float secs) { std::vector<float> L(256), R(256); float pk = 0; for (int i = 0; i < (int)(secs * RATE / 256); i++) { eng.render(L.data(), R.data(), 256); for (float x : L) pk = std::max(pk, std::fabs(x)); } return pk; };
+    auto at = [&](UiMod* sm) { return sm->m->disp[1].load() * 30; };
+    UiMod* sm = mk(false); give(sm, 30); ui.set(sm, "fin", 1); ui.set(sm, "fout", 0.1f); loud(3); const float full = loud(0.2f), p0 = at(sm); chk(full > 0.01f && std::fabs(p0 - 3.2f) < 0.2f, "plays from the start as before");
+    ui.set(sm, "run", 0); loud(0.6f); const float p1 = at(sm); const float q = loud(2); chk(q < 1e-5f, "silent"); chk(std::fabs(at(sm) - p1) < 0.001f && p1 - p0 < 0.25f, "held still");
+    ui.set(sm, "run", 1); const float a1 = loud(0.15f), a2 = loud(0.5f), a3 = loud(1); chk(a1 < full * 0.35f && a2 > a1 && a3 > full * 0.9f, "fades in"); chk(std::fabs(at(sm) - p1 - 1.65f) < 0.1f, "carries on");
+    eng.action(sm->m->id, "restart"); loud(0.5f); chk(std::fabs(at(sm) - 0.5f) < 0.1f, "restarts playing"); chk(loud(0.2f) > full * 0.8f, "and is heard");
+    ui.set(sm, "run", 0); loud(1); eng.action(sm->m->id, "restart"); chk(loud(1) < 1e-5f && at(sm) < 0.01f, "restarts stopped, silently"); ui.set(sm, "run", 1); loud(1); chk(std::fabs(at(sm) - 1) < 0.1f, "then from the start");
+    ui.set(sm, "run", 0); loud(0.5f); const Json j = serializePatch(ui); ui.clearPatch(); loadPatch(ui, j); UiMod* s2 = nullptr; for (auto& um : ui.mods) if (um->m->def->type == "sample") s2 = um.get(); chk(s2, "reloads"); if (s2) { float pk = loud(0.1f); give(s2, 30); pk = std::max(pk, loud(2)); chk(pk < 1e-5f, "arrives stopped"); ui.set(s2, "run", 1); chk(loud(2.5f) > full * 0.9f, "and starts when asked"); }
+    sm = mk(true); give(sm, 30); ui.set(sm, "run", 0); loud(2.5f); Event ev; ev.note = 60; eng.trigger(sm->m->id, 0, ev); chk(loud(1) < 1e-5f, "notes wait too"); ui.set(sm, "run", 1); eng.trigger(sm->m->id, 0, ev); chk(loud(1) > 0.001f, "a note starts it");
+    sm = mk(false); auto shows = [&](const char* t) { Canvas k; k.fine = true; k.resize(500, 500); k.beginFrame(); ui.draw(k, 0.016f); for (auto& r : k.runs) if (r.s == t) return true; return false; };
+    sm->snd[0].secs = 2; chk(!shows("STOP") && !shows("RESTART"), "hidden for a short sound"); sm->snd[0].secs = 40; chk(shows("STOP") && shows("RESTART"), "shown for a long one"); ui.set(sm, "run", 0); sm->snd[0].secs = 2; chk(shows("START"), "always a way to start it");
+    if (!ok) fails++; std::printf("SAMPLER START / STOP: held at %.2f s, silent (%.6f)%s%s\n", p1, q, ok ? "" : "  WRONG", res.c_str()); ui.clearPatch(); }
   // BLEND by hand: PAUSE holds it; a position set by hand glides there (no jump) and stays; on the screen, dragging the bar sets it,
   // right-click learns a MIDI knob for it, and the knob picks the blend up where it is; the top bar shows the session's name and a dot
   { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };
