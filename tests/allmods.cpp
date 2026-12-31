@@ -603,6 +603,22 @@ int main(int argc, char** argv) {
       for (int i = 0; i < 256; i++) { worst = std::max(worst, std::fabs(L[i] - L2[i]) * (b < 4 ? 1.f : 0.f)); pk = std::max(pk, std::fabs(L2[i])); } }
     const bool ok = worst < 0.01f * std::max(pk, 0.01f) + 0.002f; if (!ok) fails++;
     std::printf("blend's first moment: off by %.4f at most (peak %.2f)%s\n", worst, pk, ok ? "" : "  WRONG"); e2.blendRelease(); }
+  // TRIG TOOLS' RATCHET: hits evenly inside the step, the steps themselves unmoved; SHAPE, CLIMB, SWELL; and a source with no clock
+  { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };
+    struct Hit { double t; float n, v, len; }; static std::vector<Hit> got; struct Spy : Module { void trig(int, const Event& ev) override { got.push_back({t + eng->pos / sr, ev.note, ev.vel, ev.len}); } void render(int, int) override {} };
+    static ModuleDef* sd = nullptr; if (!sd) { sd = new ModuleDef{"spy", "SPY", Cat::Trig, {{"IN", PType::Trig}}, {{"X", PType::Trig}}, {}, 5, 60, false, [] { return new Spy(); }}; registerDef(sd); }
+    auto go = [&](std::vector<std::pair<const char*, float>> ps, bool clock) { ui.clearPatch(); got.clear(); UiMod* t = ui.add("tools", 200, 0); UiMod* y = ui.add("spy", 400, 0); for (auto& p : ps) ui.set(t, p.first, p.second); ui.connect(t, "NOTES OUT", y, "IN");
+      if (clock) { UiMod* k = ui.add("clock", 0, 0); ui.set(k, "sync", 0); ui.set(k, "bpm", 120); ui.set(k, "div", 1); ui.connect(k, "PULSE", t, "NOTES IN"); run(eng, 3); }
+      else for (int i = 0; i < 6; i++) { Event ev; ev.note = 60; ev.vel = 0.8f; eng.trigger(t->m->id, 0, ev); run(eng, i == 4 ? 0.2f : 0.4f); }
+      return got; };
+    auto plain = go({}, true); chk(plain.size() >= 5, "a clock"); const double per = plain[2].t - plain[1].t;
+    auto r4 = go({{"rat", 1}, {"hits", 4}}, true); double off = 0; for (size_t i = 1; i < r4.size(); i++) off = std::max(off, std::fabs(r4[i].t - r4[i - 1].t - per / 4)); chk(r4.size() >= plain.size() * 4 - 4 && off < 0.0002, "four even hits"); chk(r4[0].len > 0 && r4[0].len < per / 4, "each let go before the next");
+    auto up = go({{"rat", 1}, {"hits", 4}, {"shape", 1}}, true); chk(up[1].t - up[0].t > 2 * (up[3].t - up[2].t) && std::fabs(up[4].t - up[0].t - per) < 0.0002, "speeds up, and the step stays put");
+    auto dn = go({{"rat", 1}, {"hits", 4}, {"shape", -1}}, true); chk(dn[3].t - dn[2].t > 2 * (dn[1].t - dn[0].t), "slows down");
+    auto cs = go({{"rat", 1}, {"hits", 3}, {"climb", 1}, {"swell", 1}}, true); chk(cs[1].n > cs[0].n && cs[2].n > cs[1].n && std::fabs(cs[3].n - cs[0].n) < 0.01f, "climbs"); chk(cs[0].v < cs[1].v && cs[1].v < cs[2].v && std::fabs(cs[2].v - plain[0].v) < 0.01f, "swells");
+    auto hf = go({{"rat", 0.5f}, {"hits", 8}, {"vary", 1}}, true); chk(hf.size() > plain.size() && hf.size() < plain.size() * 8, "some of them");
+    auto fr = go({{"rat", 1}, {"hits", 4}}, false); int nth = 0; for (auto& h : fr) if (h.v > 0) nth++; chk(nth >= 20 && nth <= 24, "no clock: " + std::to_string(nth));
+    if (!ok) fails++; std::printf("RATCHET: a step of %.3f s in four, off by %.2f ms at most%s%s\n", per, off * 1000, ok ? "" : "  WRONG", res.c_str()); ui.clearPatch(); }
   // BLEND by hand: PAUSE holds it; a position set by hand glides there (no jump) and stays; on the screen, dragging the bar sets it,
   // right-click learns a MIDI knob for it, and the knob picks the blend up where it is; the top bar shows the session's name and a dot
   { std::string res; bool ok = true; auto chk = [&](bool c, const std::string& w) { if (!c) { ok = false; res += " [" + w + "]"; } };

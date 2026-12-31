@@ -178,6 +178,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
     {"scenes", {"save", "leave", "|", "drift", "then", "rest", "stag", "|", "movx", "movy"}},
     {"radio", {"dial", "seek", "drift", "|", "stat", "whis", "crack", "hum", "|", "sig", "fading", "skey", "sscale", "|", "pan", "width", "level"}},
     {"epiano", {"poly", "type", "|", "pitch", "glide", "|", "tone", "bark", "bell", "felt", "knock", "obj", "amt", "keys", "shuf", "|", "wear", "trem", "trate", "|", "hold", "rel", "vsens", "|", "pan", "width", "level"}},
+    {"tools", {"chance", "div", "|", "rat", "hits", "vary", "shape", "climb", "swell", "|", "rep", "gap", "fall", "|", "steps", "oct", "quant"}},
     {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
     {"lens", {"sees", "sens", "space", "|", "size", "movx", "movy", "|", "vel", "chance", "range", "oct", "|", "moddepth", "moddir"}},
     {"mixer", {"chans", "|", "l1", "p1", "s1", "b1", "|", "l2", "p2", "s2", "b2", "|", "l3", "p3", "s3", "b3", "|", "l4", "p4", "s4", "b4", "|", "l5", "p5", "s5", "b5", "|", "l6", "p6", "s6", "b6", "|", "l7", "p7", "s7", "b7", "|", "l8", "p8", "s8", "b8", "|", "ina", "inb", "ret"}},
@@ -459,6 +460,7 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
   } else if (ty == "tools") {   // which of the last triggers got through
     const int n = (int)D(0); const unsigned h = (unsigned)D(1);
     for (int i = 0; i < 14; i++) c.rect(x + 1 + i * 4, y + 1, 3, 2, i < n ? (((h >> (n - 1 - i)) & 1u) ? 24 : 18) : 21);
+    const unsigned r = (unsigned)D(2); for (int i = 0; i < n && i < 14; i++) if ((r >> (n - 1 - i)) & 1u) { c.rect(x + 2 + i * 4, y + 1, 1, 2, 15); c.px(x + 1 + i * 4, y, 24); c.px(x + 3 + i * 4, y, 24); }   // (a ratcheted one: split in two, and taller)
   } else if (ty == "phaser") {
     for (int i = 0; i < w; i += 2) c.px(x + i, y + 2, 18);
     const float k = 0.5f + 0.5f * std::sin(D(0) * TAU) * m->p[1].load(); c.rect(x + (int)std::lround(k * (w - 3)), y, 3, 5, 17);

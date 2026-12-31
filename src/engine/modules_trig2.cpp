@@ -59,27 +59,45 @@ static Reg rWalker(new ModuleDef{"walker", "WALKER", Cat::Trig, {{"CLOCK", PType
 
 // ---------------- TRIG TOOLS: thin, repeat and transpose whatever passes through ----------------
 struct Tools : Module {
-  enum { CHANCE, DIV, REP, GAP, FALL, STEPS, OCT, QUANT };
-  long n = 0; struct Rep { double t; Event ev; }; Rep q[64]; int nq = 0; unsigned hist = 0; int nh = 0;
+  enum { CHANCE, DIV, REP, GAP, FALL, STEPS, OCT, QUANT, RAT, HITS, VARY, SHAPE, CLIMB, SWELL };
+  static constexpr int QN = 128; long n = 0; struct Rep { double t; Event ev; bool cut; }; Rep q[QN]; int nq = 0; unsigned hist = 0, hrat = 0; int nh = 0;
+  double last = -1; float gaps[4] = {0, 0, 0, 0}; int ng = 0; int hits = 1;   // RATCHET: when the last note came, the last few gaps, and what this moment's notes do (a chord ratchets together)
+  void push(double at, const Event& ev, bool cut) { if (nq >= QN) { for (int k = 1; k < QN; k++) q[k - 1] = q[k]; nq--; } q[nq++] = {at, ev, cut}; }
   void trig(int port, const Event& in) override {
     if (port != 0) return; n++; const double now = t + eng->pos / sr;
-    const bool pass = (n - 1) % std::max(1, (int)e[DIV]) == 0 && rng.uni() < e[CHANCE];
-    hist = (hist << 1) | (pass ? 1u : 0u); nh = std::min(14, nh + 1);
+    const bool fresh = last < 0 || now - last > 0.004;   // (not another note of the same chord)
+    if (fresh) { if (last >= 0 && now - last > 0.02 && now - last < 12) { gaps[ng & 3] = (float)(now - last); ng++; } last = now;
+      for (int k = 0; k < nq;) { if (q[k].cut) q[k] = q[--nq]; else k++; }   // the next note came sooner than it seemed it would: the last one's ratchet stops there
+      hits = e[RAT] > 0 && rng.uni() < e[RAT] ? std::max(2, std::min(8, (int)std::lround(e[HITS]))) : 1;
+      if (hits > 2 && rng.uni() < e[VARY]) hits = 2 + std::min(hits - 2, (int)(rng.uni() * (hits - 1))); }
+    const bool pass = (n - 1) % std::max(1, (int)e[DIV]) == 0 && rng.uni() < e[CHANCE], rat = pass && hits > 1;
+    hist = (hist << 1) | (pass ? 1u : 0u); hrat = (hrat << 1) | (rat ? 1u : 0u); nh = std::min(14, nh + 1);
     if (!pass) return;
     Event ev = in; const int st = (int)e[STEPS];
     if (e[QUANT] > 0.5f || st != 0) ev.note = midiOf(nearDeg(ev.note, root(), scale()) + st, root(), scale());
-    ev.note += e[OCT] * 12; if (ev.period > 0) ev.period *= e[DIV];
-    emit(0, ev);
-    for (int i = 1; i <= (int)e[REP]; i++) { if (nq >= 64) { for (int k = 1; k < 64; k++) q[k - 1] = q[k]; nq--; } Event r = ev; r.vel = ev.vel * std::pow(1 - e[FALL], (float)i); q[nq++] = {now + i * e[GAP], r}; }
+    ev.note += e[OCT] * 12; const float step = in.period; if (ev.period > 0) ev.period *= e[DIV];
+    if (rat) ratchet(ev, now, step); else emit(0, ev);
+    for (int i = 1; i <= (int)e[REP]; i++) { Event r = ev; r.vel = ev.vel * std::pow(1 - e[FALL], (float)i); push(now + i * e[GAP], r, false); }
   }
+  // RATCHET: the note split into quick ones inside its own step. How long that is: what a sequencer says, else the shortest of the last few gaps (so it fits any source, clocked or not)
+  void ratchet(const Event& ev, double now, float step) {
+    float gap = step; if (gap <= 0) for (int k = 0; k < std::min(4, ng); k++) if (gap <= 0 || gaps[k] < gap) gap = gaps[k];
+    if (gap <= 0) gap = 30.f / std::max(20.f, eng->tempo.bpm.load(std::memory_order_relaxed)); gap = std::max(0.03f, std::min(12.f, gap));
+    const float sh = e[SHAPE], sw = e[SWELL], pw = 1 + std::fabs(sh); const int cl = (int)std::lround(e[CLIMB]), d0 = nearDeg(ev.note, root(), scale()); const float m0 = midiOf(d0, root(), scale());
+    auto at = [&](int i) { const float u = (float)i / hits; return sh > 0 ? 1 - std::pow(1 - u, pw) : std::pow(u, pw); };   // SHAPE: right, they speed up; left, they slow down
+    float was = -1; for (int i = 0; i < hits; i++) { const float a = at(i) * gap, room = at(i + 1) * gap - a; if (i && a - was < 0.012f) continue; was = a;   // (closer than this, they'd be a buzz)
+      Event r = ev; const float k = (float)i / (hits - 1); r.vel = std::max(0.02f, ev.vel * (sw >= 0 ? 1 - 0.85f * sw * (1 - k) : 1 + 0.85f * sw * k)); r.len = std::max(0.01f, ev.len > 0 ? std::min(ev.len, room * 0.75f) : room * 0.75f); r.period = room;
+      if (cl && i) r.note = std::max(0.f, std::min(127.f, ev.note + midiOf(d0 + i * cl, root(), scale()) - m0));
+      if (i) push(now + a, r, step <= 0); else emit(0, r); } }
   void render(int a, int b) override {
-    if (nq) for (int i = a; i < b; i++) { const double now = t + i / sr; for (int k = 0; k < nq; ) { if (q[k].t <= now) { eng->pos = i; emit(0, q[k].ev); q[k] = q[--nq]; } else k++; } }
-    disp[0].store((float)nh); disp[1].store((float)hist);
+    if (nq) for (int i = a; i < b; i++) { const double now = t + i / sr; for (int k = 0; k < nq; ) { if (q[k].t <= now) { const Event ev = q[k].ev; q[k] = q[--nq]; eng->pos = i; emit(0, ev); } else k++; } }
+    disp[0].store((float)nh); disp[1].store((float)(hist & 0x3fff)); disp[2].store((float)(hrat & 0x3fff));
   }
 };
 static Reg rTools(new ModuleDef{"tools", "TRIG TOOLS", Cat::Trig, {{"NOTES IN", PType::Trig}}, {{"NOTES OUT", PType::Trig}},
   {pct("chance", "CHANCE", 1), ST("div", "DIVIDE", 1, 16, 1), ST("rep", "REPEATS", 0, 8, 0), T("gap", "REP GAP", 0.03f, 1, 0.12f), pct("fall", "REP FALL", 0.3f),
-   ST("steps", "SHIFT", -7, 7, 0), ST("oct", "OCTAVE", -3, 3, 0), OP("quant", "QUANTISE", {"OFF", "ON"}, 0)}, 4, 88, false, [] { return new Tools(); }});
+   ST("steps", "SHIFT", -7, 7, 0), ST("oct", "OCTAVE", -3, 3, 0), OP("quant", "QUANTISE", {"OFF", "ON"}, 0),
+   pct("rat", "RATCHET", 0), ST("hits", "HITS", 2, 8, 3), pct("vary", "VARY", 0), pr("shape", "SHAPE", -1, 1, 0), ST("climb", "CLIMB", -4, 4, 0), pr("swell", "SWELL", -1, 1, 0)}, 4, 88, false, [] { return new Tools(); }});
 
 // ---------------- TRACKER: notes typed in step by step ----------------
 static const int TRK_DIV[3] = {1, 2, 4};
