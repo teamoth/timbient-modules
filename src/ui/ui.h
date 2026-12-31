@@ -32,7 +32,7 @@ struct UiMod {
   float holdL = 0, holdR = 0, holdLT = 0, holdRT = 0;   // OUTPUT's meters: the loudest moment, held
   Module* m = nullptr; int x = 0, y = 0; bool fold = false, stageHide = false;   // stageHide: left out of the stage window
   float histB[48] = {0}, lvIn = 0, lvOut = 0; float hist[48] = {0}; int hi = 0; float ht = 0;   // recent values, for drawing the LFO's line
-  int sixPlayed = 0; float sixHold = 0; int sixDown[64] = {0}, sixLast[64] = {0}; bool sixKnown[64] = {false}; float sixAcc[64] = {0}; double sixDownAt[64] = {0};   /* sixDownAt: when a knob was pushed (held a while: its accent) */   // sixLast, sixAcc: a knob sending positions, where it was and how far it has gone since the last step
+  int sixAddr[64] = {0}, sixTold[64] = {0}, sixOld[64] = {0}; float sixBack = 0;   /* a knob sending positions: its channel and number (+1; 0: not heard yet), the place it was last told to be (+1; 0: not since it was turned), where it was before that, and how long until it's told */ int sixPlayed = 0; float sixHold = 0; int sixDown[64] = {0}, sixLast[64] = {0}; bool sixKnown[64] = {false}; float sixAcc[64] = {0}; double sixDownAt[64] = {0};   /* sixDownAt: when a knob was pushed (held a while: its accent) */   // sixLast, sixAcc: a knob sending positions, where it was and how far it has gone since the last step
      // SIXTEEN: the last step it played; how long FOLLOW waits after a page was chosen; knobs held down (2: turned while held)
   float lit[64] = {0};                               // Note Grid pads that were just pressed
   float scroll = 0, hold = 0; int seqVer = 0, entered = 0;   // the Tracker: first row on show, a pause in FOLLOW after an edit

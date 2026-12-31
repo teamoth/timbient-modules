@@ -8,6 +8,10 @@
 #include <cstring>
 
 namespace tb {
+// closing an input. One that has been unplugged fails half way through on Windows, and RtMidi, taken apart after that, frees the same memory twice and
+// ends the app: so such a one is only let go of, never taken apart (a few kilobytes, once per unplugging)
+static void letGo(std::vector<std::unique_ptr<RtMidiIn>>& ins) { for (auto& i : ins) { try { i->closePort(); } catch (...) { (void)i.release(); } } ins.clear(); }
+static std::string noPortNum(const std::string& n);
 
 namespace {
 struct InCtx { Engine* eng; int q; };
@@ -27,7 +31,7 @@ void Midi::setTarget(Engine& e) { gTarget.store(&e, std::memory_order_release); 
 
 Midi::~Midi() {
   running = false; if (sender.joinable()) sender.join();
-  for (auto& i : ins) { try { i->closePort(); } catch (...) {} }
+  letGo(ins); for (RtMidiOut* p : oldOuts) { try { p->closePort(); } catch (...) {} delete p; }
   for (auto& o : outs) { RtMidiOut* p = o.load(); if (p) { try { for (int ch = 0; ch < 16; ch++) { std::vector<unsigned char> m = {(unsigned char)(0xB0 | ch), 123, 0}; p->sendMessage(&m); } p->closePort(); } catch (...) {} delete p; } }
 }
 
@@ -42,7 +46,7 @@ void Midi::openInputs() {
   try { RtMidiIn probe; const unsigned n = probe.getPortCount(); for (unsigned i = 0; i < n; i++) names.push_back(probe.getPortName(i)); }
   catch (...) { stateText = "NO MIDI HERE"; return; }
   const bool same = scanned && names == inNames; if (same && !waiting) return;
-  if (!same) { scanned = true; for (auto& i : ins) { try { i->closePort(); } catch (...) {} } ins.clear(); inNames = names; openNames.clear();
+  if (!same) { scanned = true; letGo(ins); inNames = names; openNames.clear();
     for (auto& n : msgN) n.store(0); for (auto& n : clkN) n.store(0); }
   // the ones that wouldn't open last time are tried again here every couple of seconds; those already open are left alone
   int k = (int)ins.size(); waiting = false;
@@ -56,7 +60,16 @@ void Midi::openInputs() {
   inCount = k; stateText = k ? std::to_string(k) + (k > 1 ? " DEVICES" : " DEVICE") : "NO DEVICES";
 }
 
-void Midi::poll(float dt) { rescan -= dt; if (rescan <= 0) { rescan = 2; openInputs(); } }
+void Midi::poll(float dt) { rescan -= dt; if (rescan <= 0) { rescan = 1; openInputs(); mindOutputs(); } }
+
+// outputs to devices that have gone are put down, and picked up again (in the same place) when they come back
+void Midi::mindOutputs() {
+  for (RtMidiOut* p : oldOuts) { try { p->closePort(); } catch (...) {} delete p; } oldOuts.clear();   // (put down last time: the sending thread has long finished with them)
+  bool any = false; for (int s = 0; s < SLOTS; s++) if (!outNames[s].empty()) any = true; if (!any) return;
+  const auto names = outputs(); if (names == outWas) return; outWas = names; outCache.clear();
+  for (int s = 0; s < SLOTS; s++) { if (outNames[s].empty()) continue; auto it = std::find(names.begin(), names.end(), outNames[s]);
+    if (it == names.end()) { if (RtMidiOut* p = outs[s].exchange(nullptr)) oldOuts.push_back(p); it = std::find_if(names.begin(), names.end(), [&](const std::string& n) { return noPortNum(n) == noPortNum(outNames[s]) && std::find(std::begin(outNames), std::end(outNames), n) == std::end(outNames); }); }   // (Windows may give it another number)
+    if (it != names.end() && !outs[s].load()) { try { auto o = std::make_unique<RtMidiOut>(); o->openPort((unsigned)(it - names.begin()), "Timbient Modules"); outNames[s] = *it; outs[s].store(o.release()); } catch (...) { outWas.clear(); } } } }
 
 std::vector<std::string> Midi::outputs() {
   std::vector<std::string> v; try { RtMidiOut probe; const unsigned n = probe.getPortCount(); for (unsigned i = 0; i < n; i++) v.push_back(probe.getPortName(i)); } catch (...) {}
@@ -64,9 +77,9 @@ std::vector<std::string> Midi::outputs() {
 }
 
 int Midi::openOutput(const std::string& name) {
-  for (int s = 0; s < SLOTS; s++) if (outs[s].load() && outNames[s] == name) return s;
+  for (int s = 0; s < SLOTS; s++) if (outNames[s] == name) { if (outs[s].load()) return s; outNames[s].clear(); }
   const auto names = outputs(); const auto it = std::find(names.begin(), names.end(), name); if (it == names.end()) return -1;
-  for (int s = 0; s < SLOTS; s++) if (!outs[s].load()) {
+  for (int s = 0; s < SLOTS; s++) if (!outs[s].load() && outNames[s].empty()) {
     try { RtMidiOut* o = new RtMidiOut(); o->openPort((unsigned)(it - names.begin()), "Timbient Modules"); outNames[s] = name; outs[s].store(o); return s; } catch (...) { return -1; }
   }
   return -1;

@@ -17,6 +17,7 @@ public:
   explicit Midi(Engine& e);
   ~Midi();
   void start();                                   // opens what's connected and starts the sending thread
+  void mindOutputs(); std::vector<std::string> outWas; std::vector<RtMidiOut*> oldOuts;
   void poll(float dt);                            // every frame: notices devices being plugged in or out
   std::string state() const { return stateText; }
   std::vector<std::string> outputs();             // the names of the devices notes can be sent to

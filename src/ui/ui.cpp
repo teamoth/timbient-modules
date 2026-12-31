@@ -1533,8 +1533,12 @@ bool Ui::sixteenMidi(int dev, unsigned char st, unsigned char d1, unsigned char 
     if (rel) { int dl = mode == 1 ? d2 - 64 : mode == 2 ? (d2 < 64 ? d2 : d2 - 128) : (d2 < 64 ? d2 : -(d2 - 64)); dl = std::max(-2, std::min(2, dl));
       if (len) sixSet(u, i, 1, u.m->seq[Module::si(i, 0) + 1].load() + dl); else sixSet(u, i, 0, std::max(0.f, u.m->seq[Module::si(i, 0)].load()) + dl); }
     else {   // a knob sending positions: how far it moved (about 3 a step), not where it is, so nothing jumps to the knob's own place
+      u.sixAddr[i] = (ch << 8 | d1) + 1; u.sixBack = 0.35f; if (u.sixTold[i]) { if (std::abs(d2 - (u.sixTold[i] - 1)) > 12) u.sixLast[i] = u.sixOld[i]; u.sixTold[i] = 0; }   // (told where to be, but it's somewhere else: it doesn't listen, so carry on from where it was)
       if (!u.sixKnown[i]) { u.sixKnown[i] = true; u.sixLast[i] = d2; u.sixAcc[i] = 0; }
-      else { u.sixAcc[i] += (float)(d2 - u.sixLast[i]); u.sixLast[i] = d2; int dl = 0; while (u.sixAcc[i] >= 3) { dl++; u.sixAcc[i] -= 3; } while (u.sixAcc[i] <= -3) { dl--; u.sixAcc[i] += 3; }
+      else {   // ...but never so far that the knob runs out before the notes do (at 127 already, say, when RANGE goes up): then it's what's left of one over what's left of the other
+        const float at = std::max(0.f, u.m->seq[Module::si(i, 0) + (len ? 1 : 0)].load()) + u.sixAcc[i], top = len ? 16.f : (float)(std::max(1, (int)std::lround(sixV(u, "range"))) * nsc), mv = (float)(d2 - u.sixLast[i]);
+        const float rate = std::max(1 / 3.f, mv > 0 ? std::max(0.f, top - at) / std::max(1, 127 - u.sixLast[i]) : std::max(0.f, at) / std::max(1, u.sixLast[i]));
+        u.sixAcc[i] += mv * rate; u.sixLast[i] = d2; int dl = 0; while (u.sixAcc[i] >= 0.999f) { dl++; u.sixAcc[i] -= 1; } while (u.sixAcc[i] <= -0.999f) { dl--; u.sixAcc[i] += 1; }
         if (dl) { if (len) sixSet(u, i, 1, u.m->seq[Module::si(i, 0) + 1].load() + dl); else sixSet(u, i, 0, std::max(0.f, u.m->seq[Module::si(i, 0)].load()) + dl); } } }
     if (sixV(u, "page") != (float)(i / 16 + 1)) set(&u, "page", (float)(i / 16 + 1)); u.sixHold = 6;   // the page it's on comes up
     status(sixSay(u, i, *eng, scaleOf(u, *eng), keyOf(u, *eng)), 1.5f); midiQuiet = 0.6f; }
@@ -2118,6 +2122,12 @@ void Ui::midiFrame(float dt) {
   blendWas = blendAt >= 0;
   if (!midiFeedback) return;
   for (auto& m : midiMaps) if (m.gType == "#app" && blendAt >= 0) { const int res = m.mode == 4 || m.kind >= 2 ? 16383 : 127; const int qv = (int)std::lround(blendAt * res); if (qv != m.fb) { m.fb = qv; mapSend(m, blendAt); } }
+  for (auto& up : mods) { UiMod& u = *up; if (u.m->def->type != "sixteen" || u.dev.empty() || !onMidiSend || std::lround(sixV(u, "tmode")) != 0 || sixV(u, "mch") < 0 || sixV(u, "tcc") < 0) continue; if ((u.sixBack -= 0.03f) > 0) continue; u.sixBack = 0;   // SIXTEEN's knobs, if they send positions: told where their notes are in RANGE, once they're still, so there's always room to turn either way
+    const float top = (float)(std::max(1, (int)std::lround(sixV(u, "range"))) * (int)scales()[scaleOf(u, *eng)].steps.size()); int sent = 0;
+    for (int i = 0; i < 64 && sent < 8; i++) { if (i < 16 && !u.sixAddr[i]) u.sixAddr[i] = ((int)sixV(u, "mch") << 8 | ((int)sixV(u, "tcc") + i)) + 1; if (!u.sixAddr[i] || u.sixDown[i]) continue;
+      const int want = std::max(0, std::min(127, (int)std::lround(std::max(0.f, u.m->seq[Module::si(i, 0)].load()) / top * 127))); if (u.sixTold[i] ? u.sixTold[i] - 1 == want : u.sixKnown[i] && u.sixLast[i] == want) continue;
+      const uint8_t b[3] = {(uint8_t)(0xB0 | ((u.sixAddr[i] - 1) >> 8)), (uint8_t)((u.sixAddr[i] - 1) & 127), (uint8_t)want}; sent++; if (!onMidiSend(u.dev, b, 3)) break;
+      if (!u.sixTold[i]) u.sixOld[i] = u.sixKnown[i] ? u.sixLast[i] : want; u.sixTold[i] = want + 1; u.sixLast[i] = want; u.sixKnown[i] = true; u.sixAcc[i] = 0; } }
   for (auto& m : midiMaps) { if (!mapMod(m)) continue; const int res = m.mode == 4 || m.kind >= 2 ? 16383 : 127; const float v = mapValue(m); const int qv = (int)std::lround(v * res);
     if (qv != m.fb) { m.fb = qv; mapSend(m, v); } }
 }

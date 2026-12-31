@@ -138,7 +138,7 @@ const WaveTables& waves() { static const WaveTables w; return w; }
 const float* sinTab() { static float t[4097]; static bool done = false; if (!done) { for (int i = 0; i <= 4096; i++) t[i] = std::sin(TAU * i / 4096); done = true; } return t; }
 }
 struct PadV : VoiceBase { Osc o[7]; float pan[7], ratio[7], gl[7], gr[7]; Biquad lp, bp; float lph = 0, lrate = 0.1f, ft = 0, wph = 0, wrate = 0.1f; int n = 5; int cnt = 0;
-  static constexpr int NP = 32; float sph[NP], sAmp[NP], sTo[NP], sDet[NP], sl[NP], sr_[NP], sGo[NP], sA[NP], sInc[NP]; int sN = 0; };
+  static constexpr int NP = 32; float sph[NP] = {}, sAmp[NP] = {}, sTo[NP] = {}, sDet[NP] = {}, sl[NP] = {}, sr_[NP] = {}, sGo[NP] = {}, sA[NP] = {}, sInc[NP] = {}; int sN = 0; };
 struct Pad : Poly<PadV> {
   enum { PITCHK, VOICES, DETUNE, CUT, RES, FENV, FDEC, MOTION, AIR };
   enum { CLASSIC, WAVET, SPECTRAL };
@@ -150,7 +150,7 @@ struct Pad : Poly<PadV> {
     x.n = (int)e[VOICES]; for (int k = 0; k < x.n; k++) { x.o[k].ph = rng.uni(); x.pan[k] = x.n > 1 ? (float)k / (x.n - 1) * 2 - 1 : 0; x.ratio[k] = std::pow(2.f, x.pan[k] * e[DETUNE] * 30 / 1200.f); panGains(x.pan[k] * e[iWidth], x.gl[k], x.gr[k]); }
     x.lph = rng.uni(); x.lrate = rng.range(0.07f, 0.2f); x.lp.reset(); x.bp.reset(); x.bp.set(Biquad::BP, std::min(12000.f, x.f * 6), 1.5f, sr); x.cnt = 0; x.ft = 0;
     x.wph = rng.uni(); x.wrate = rng.range(0.05f, 0.13f); x.sN = 0;
-    if (type() == SPECTRAL) for (int k = 0; k < PadV::NP; k++) { x.sph[k] = rng.uni(); x.sAmp[k] = x.sTo[k] = 1; x.sGo[k] = rng.uni(); x.sDet[k] = rng.bi(); float l, r; panGains((k & 1 ? 1 : -1) * std::min(1.f, 0.15f + k * 0.05f) * e[iWidth], l, r); x.sl[k] = l; x.sr_[k] = r; }
+    for (int k = 0; k < PadV::NP; k++) {   /* (whatever its TYPE: it can change while a note rings, and these were never set, which could crash) */ x.sph[k] = rng.uni(); x.sAmp[k] = x.sTo[k] = 1; x.sGo[k] = rng.uni(); x.sDet[k] = rng.bi(); float l, r; panGains((k & 1 ? 1 : -1) * std::min(1.f, 0.15f + k * 0.05f) * e[iWidth], l, r); x.sl[k] = l; x.sr_[k] = r; }
   }
   void voice(PadV& x, float& l, float& r) override {
     const int ty = type();
