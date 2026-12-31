@@ -77,7 +77,7 @@ class LPCSpeechSynth {
     }
     PlayFrame(
         frames[frame_integral],
-        frames[frame_integral + 1],
+        frames[frame_integral + (interpolate ? 1 : 0)],  // (Timbient: the last frame has no next)
         frame_fractional);
   }
 

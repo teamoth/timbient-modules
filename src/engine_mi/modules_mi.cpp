@@ -45,7 +45,7 @@ struct MiVoices : Module {
     plaits::Patch p = {}; p.note = x.note + comp; p.harmonics = e[HARM]; p.timbre = e[TIMB]; p.morph = e[MORPH]; p.engine = me.plaits; p.decay = e[LPGDEC]; p.lpg_colour = e[COLOUR];
     plaits::Modulations m = {}; m.trigger_patched = true; const bool six = me.plaits == miEngines()[4].plaits;   /* SIX-OP FM plays like a keyboard: its envelopes need the key held down, for as long as the note (it had a tap, and many of its presets never spoke) */ m.trigger = x.trigBlocks > 0 || (six && x.life < x.held) ? 1.f : 0.f; if (x.trigBlocks > 0) x.trigBlocks--;
     float lev = 1;
-    if (adsr) { for (int i = 0; i < BS; i++) lev = x.env.tick(); m.level_patched = true; m.level = lev; }
+    if (adsr) { for (int i = 0; i < BS; i++) lev = x.env.tick(); m.level_patched = true; m.level = std::min(lev, 0.9995f); }   // (at exactly 1 SIX-OP FM looks one past the end of a table)
     x.pv.Render(p, m, x.fr, BS);
     float pk = 0; for (int i = 0; i < BS; i++) { x.buf[i] = x.fr[i].out / 32768.f * x.vel; pk = std::max(pk, std::fabs(x.buf[i])); }
     x.pos = 0; x.life += BS / srI;
