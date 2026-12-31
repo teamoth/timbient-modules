@@ -277,7 +277,7 @@ bool Ui::feedsBack(int id, int port) const {
     for (auto& c : cables) if (c.from == at && c.type == PType::Audio && c.toParam < 0) { if (c.to == id && c.toPort == port) return true; if (seen.insert(c.to).second) todo.push_back(c.to); } }
   return false; }
 int Ui::swX(const UiMod& u) const { const ModuleDef* d = u.m->def; const bool onOff = d->cat == Cat::Trig || d->cat == Cat::Mod;
-  return u.x + (onOff ? 23 : (d->cat == Cat::Voice || bypassable(d)) ? 28 : 17); }
+  return u.x + (d->notesPass() ? 34 : onOff ? 23 : (d->cat == Cat::Voice || bypassable(d)) ? 28 : 17); }
 int Ui::swY(const UiMod& u) const { return u.y + geom(u).h - FOOT + 4; }
 // a sequencer's own KEY and SCALE, or the session's when set to GLOBAL
 static int keyOf(const UiMod& u, const Engine& eng) { if (u.m->keyIn.load() >= 0) return u.m->keyIn.load(); const int k = u.m->def->keyIdx; const int v = k >= 0 ? (int)u.m->p[k].load() : 0; return v >= 1 ? v - 1 : eng.key.root.load(); }
@@ -974,7 +974,7 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
   if (!d->fixed) { const int fy = y + g.h - FOOT + 1; for (int i = 3; i < w - 3; i += 2) c.px(x + i, fy - 2, 21);
     auto box = [&](int bx, bool on, const char* l, int col) { if (on) c.rect(bx, fy, 9, 7, col); else c.frame(bx, fy, 9, 7, 18); c.text(l, bx + 3, fy + 1, on ? 15 : 9); };
     if (d->cat == Cat::Trig || d->cat == Cat::Mod) {   // sequencers and mod sources: simply on or off
-      const bool on = !mu; if (on) c.rect(x + 3, fy, 15, 7, 17); else c.frame(x + 3, fy, 15, 7, 18); c.text(on ? "ON" : "OFF", x + (on ? 7 : 5), fy + 1, on ? 15 : 9); }
+      const bool on = !mu; if (on) c.rect(x + 3, fy, 15, 7, 17); else c.frame(x + 3, fy, 15, 7, 18); c.text(on ? "ON" : "OFF", x + (on ? 7 : 5), fy + 1, on ? 15 : 9); if (d->notesPass()) box(x + 20, u.m->bypass.load(), "B", 12); }
     else { box(x + 3, mu, "M", 14); if (d->cat == Cat::Voice) box(x + 14, u.m->solo.load(), "S", 4); else if (bypassable(d)) box(x + 14, u.m->bypass.load(), "B", 12); }   // only sound makers can be soloed; effects can be bypassed
     { bool conn = false; for (auto& cb : cables) if (cb.to == u.m->id && cb.toPort == SWITCH_PORT) conn = true;
       drawJack(c, swX(u) - viewX, swY(u) - viewY, PType::Trig, conn, false); }
@@ -1272,6 +1272,7 @@ std::string Ui::helpAt(float sx, float sy) {
     if (d->type == "out" && ly >= g.h - FOOT) return lx >= g.w - 13 ? helpOther("FOLD") : u->fold && lx < 20 ? helpParam(d, d->params[0]) : std::string();
     if (!d->fixed && ly >= g.h - FOOT) { const bool onOff = d->cat == Cat::Trig || d->cat == Cat::Mod;
       if (lx >= g.w - 13) return helpOther("FOLD"); if (onOff && lx >= 3 && lx < 18) return helpOther("ON"); if (!onOff && lx >= 3 && lx < 12) return helpOther("M");
+      if (d->notesPass()) return lx >= 20 && lx < 29 ? std::string("Bypass|Notes go straight through, just as they came in, as if this module weren't there. OFF stops them altogether.") : std::string();
       if (lx >= 14 && lx < 23) return d->cat == Cat::Voice ? helpOther("S") : d->type == "xfade" ? std::string("Bypass|Only A goes through, at full level, wherever the fade was: as if the crossfader weren't there. B is silent until you switch it back.") : bypassable(d) ? helpOther("B") : std::string(); return {}; }
     if (d->type == "spectrum" && d->vis && ly >= g.vy && ly < g.vy + g.vh) {   // SPECTRUM: the frequency under the pointer, how loud it is there, and what the shading means
       const int w = g.w - 6; const float k = clampf((float)(lx - 3) / std::max(1, w) * 64, 0, 63.99f); const float hz = specHz(k); const int kb = (int)k;
@@ -1595,7 +1596,7 @@ void Ui::contextAt(float sx, float sy) {
   else if (pj >= 0) rows.push_back({d->params[pj].key, d->params[pj].label});
 
   else if (!d->fixed && (ly < HEAD || ly >= g.h - FOOT)) { const bool onOff = d->cat == Cat::Trig || d->cat == Cat::Mod; rows.push_back({"#mute", onOff ? "ON/OFF" : "MUTE"});
-    if (bypassable(d)) rows.push_back({"#bypass", "BYPASS"}); if (d->cat == Cat::Voice) rows.push_back({"#solo", "SOLO"}); }
+    if (bypassable(d) || d->notesPass()) rows.push_back({"#bypass", "BYPASS"}); if (d->cat == Cat::Voice) rows.push_back({"#solo", "SOLO"}); }
   for (auto& r : rows) { const std::string key = r.first, lab = r.second;
     it.push_back({"MIDI LEARN: " + lab, [this, id, key] { if (UiMod* m = byId(id)) startLearn(m, key); }});
     if (mapFor(*u, key)) it.push_back({"FORGET MIDI: " + lab, [this, id, key, lab] { if (UiMod* m = byId(id)) { forgetMap(*m, key); status("MIDI: " + lab + " LET GO", 2); } }}); }
@@ -1712,6 +1713,8 @@ void Ui::pointerDown(float sx, float sy) {
     const bool onOff = d->cat == Cat::Trig || d->cat == Cat::Mod;
     if (onOff && lx >= 3 && lx < 18) { u->m->mute.store(!u->m->mute.load()); status(d->name + (u->m->mute.load() ? " OFF" : " ON")); changed(); return; }
     if (!onOff && lx >= 3 && lx < 12) { u->m->mute.store(!u->m->mute.load()); status(std::string(u->m->mute.load() ? "MUTED " : "UNMUTED ") + d->name); changed(); return; }
+    if (d->notesPass() && lx >= 20 && lx < 29) { u->m->bypass.store(!u->m->bypass.load());
+      status(u->m->bypass.load() ? "BYPASS " + d->name + ": THE NOTES GO STRAIGHT THROUGH" : d->name + " BACK IN", 3); changed(); return; }
     if (bypassable(d) && lx >= 14 && lx < 23) { u->m->bypass.store(!u->m->bypass.load());
       status(u->m->bypass.load() ? "BYPASS " + d->name + ": THE DRY SOUND GOES STRAIGHT THROUGH" : d->name + " BACK IN", 3); changed(); return; }
     if (d->cat == Cat::Voice && lx >= 14 && lx < 23) { u->m->solo.store(!u->m->solo.load());

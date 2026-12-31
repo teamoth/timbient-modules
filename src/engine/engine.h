@@ -60,6 +60,7 @@ struct ModuleDef {
   int labelEnd = 39;   // where its sliders start: after its longest name (the module is widened to keep its sliders full length)
   int keyIdx = -1, scaleIdx = -1;   // sequencers: their own KEY and SCALE (0 = GLOBAL, the session's)
   int lpCut = -1, lpRes = -1;   // GRAIN LOOPER, STRETCH, TAPE LOOP, NOISE CLICK, WAVEFOLD: CUTOFF and RES, a low-pass the engine puts on their output
+  bool notesPass() const { return cat == Cat::Trig && !ins.empty() && ins[0].name == "NOTES IN" && !outs.empty() && outs[0].name == "NOTES OUT"; }   // notes go through it (TRIG TOOLS, NOTE LOOPER): BYPASS lets them by untouched
   std::vector<char> glides, dips;   // which settings glide, and which choices switch in a dip (see registerDef)
   int panIdx = -1;   // PAN: every module with an audio output (but MIXER, which pans each channel) has one, added last
   int paramIndex(const std::string& k) const { for (size_t i = 0; i < params.size(); i++) if (params[i].key == k) return (int)i; return -1; }
@@ -105,7 +106,7 @@ public:
   float panNow = 0;   // PAN as last applied (the engine ramps from it)
   Biquad postLp; float lpSig[2] = {-1, -1};   // the CUTOFF and RES some modules get from the engine
   std::atomic<float> outLev[8] = {};   // how loud each audio output is (peak, falling slowly): the screen shows it flowing along the cables
-  std::atomic<bool> bypass{false}; float byNow = 0;   // BYPASS: an effect fades over to its dry input
+  std::atomic<bool> bypass{false}; bool passing = false; float byNow = 0;   // BYPASS: an effect fades over to its dry input
   bool retiring = false; float retireT = 0, quietT = 0;   // being taken away, letting its tail ring out   // how many triggers each output has sent: the screen sends a pulse along its cables
   std::atomic<float> disp[160];     // values the screen draws (playheads, meters, shapes), written by the audio thread
   std::atomic<bool> clockedIn{false};   // something is patched into a CLOCK input

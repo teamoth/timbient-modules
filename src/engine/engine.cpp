@@ -103,6 +103,7 @@ float Module::note(int oct, int step) const { return midiOf(degOf(oct, step, sca
 
 void Module::emit(int port, Event ev) {
   if (mute.load(std::memory_order_relaxed)) return;
+  if (!passing && bypass.load(std::memory_order_relaxed) && def->notesPass()) return;   // BYPASS: only what comes in goes out; its own notes wait
   // VELOCITY 0: a sequencer's note at no velocity isn't sent at all (so it's silent whatever the voice's VEL SENS); clock pulses still go
   if (def->cat == Cat::Trig && ev.sw < 0 && ev.vel <= 0.001f && def->outs[port].name != "PULSE" && def->outs[port].name != "BAR") return;
   // CHANCE: each note a sequencer plays has this chance of sounding (clock pulses always pass)
@@ -277,6 +278,7 @@ void Engine::block(float* L, float* R, int n) {
       if (q.port[i] == SWITCH_PORT) { const int a = q.ev[i].sw >= 0 ? q.ev[i].sw : 2; m->mute.store(a == 0 ? true : a == 1 ? false : !m->mute.load()); continue; }   // the SWITCH socket: on, off, or over; any other trigger turns it over
       if (q.port[i] == 0 && q.ev[i].vel > 0 && q.ev[i].note > 0) m->waveHz = std::max(30.f, mtof(q.ev[i].note));
       for (auto& g : m->gl) m->e[g.k] = g.to;   // (a note starts with the settings as they've been set, not part way there)
+      if (q.port[i] == 0 && m->bypass.load(std::memory_order_relaxed) && d->notesPass()) { m->passing = true; m->emit(0, q.ev[i]); m->passing = false; }
       m->trig(q.port[i], q.ev[i]); }
     if (at < n) part(at, n);
     for (auto& g : m->gl) m->e[g.k] = d->params[g.k].fromNorm(g.n1);
