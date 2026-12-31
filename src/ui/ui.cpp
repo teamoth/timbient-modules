@@ -171,7 +171,7 @@ static int trRows(Module* m) { return std::min(16, trShown(m)); }   // the Track
 // its buttons (CLEAR last); what it does (PITCH with GLIDE under it...); tone (CUTOFF, RES); setup (CHANNELS); and
 // PAN, WIDTH, LEVEL last. A thin line between the parts.
 static const std::set<std::string> REC_BUTTON_TYPES = {"sample", "nloop", "tracker", "out"};
-static bool recButton(const ModuleDef* d, const ParamDef& q) { return q.key == "rec" && REC_BUTTON_TYPES.count(d->type); }
+static bool recButton(const ModuleDef* d, const ParamDef& q) { return (q.key == "rec" && REC_BUTTON_TYPES.count(d->type)) || (q.key == "live" && d->type == "tracker"); }
 struct Layout { std::vector<int> order; std::vector<int> part; };   // part: which part each row is in (a line between parts)
 static const Layout& layoutOf(const ModuleDef* d) {
   static std::map<const ModuleDef*, Layout> cache; auto it = cache.find(d); if (it != cache.end()) return it->second;
@@ -192,7 +192,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
     {"keys", {"vel", "chance", "oct", "size"}},
     {"qwerty", {"vel", "chance", "oct", "reset"}},
     {"bursts", {"vel", "chance", "hits", "clump", "mutate", "len", "rest", "range", "oct"}},
-    {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "div", "swing", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
+    {"tracker", {"len", "|", "live", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "div", "swing", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
     {"stage", {"open", "rec", "|", "source", "clip", "clipb", "mix", "|", "next", "nextdoes", "startat", "|", "pix", "pixb", "mosh", "fade", "speed", "dir", "ends", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "hitsens", "|", "folder"}},
     {"out", {"rec", "level", "|", "low", "mid", "high", "|", "mas", "louder", "glue", "warmth", "width", "lowcut", "ceil"}},
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
@@ -758,6 +758,7 @@ void Ui::trackerWatch(UiMod& u) {   // notes typed in through ENTER arrive from 
   const int v = u.m->seqVer.load(); if (v == u.seqVer) return; u.seqVer = v;
   const int en = (int)u.m->disp[4].load();
   if (en != u.entered) { u.entered = en; char b[32]; std::snprintf(b, 32, "STEP %03d  ", (int)u.m->disp[2].load() + 1); status(b + noteName((int)u.m->disp[3].load()), 1.2f); }
+  if (u.m->disp[5].load() > 1.5f) { u.hold = 0; changed(); return; }   // LIVE RECORD: the view stays with what's playing
   u.hold = 6; trShow(u, u.m->cursor.load()); changed();
 }
 
@@ -927,9 +928,9 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
     if (learningRow(u, q.key) && std::fmod(blink, 0.6f) < 0.35f) c.frame(x + 2, ry - 1, w - 4, 9, 12);   // MIDI LEARN: waiting for a knob or button
     if (mapFor(u, q.key)) { c.px(x + 1, ry + 1, 4); c.px(x + 1, ry + 2, 4); c.px(x + 1, ry + 3, 4); c.px(x + 1, ry + 4, 4); }   // moved by MIDI: a mark at the left edge
     if (recButton(d, q)) {   // RECORD: a big red button (filled while it records)
-      const bool outMod = d->type == "out"; const float st = d->type == "sample" ? u.m->disp[40].load() : 0; const bool waiting = st > 0.5f && st < 1.5f;
+      const bool outMod = d->type == "out"; const float st = d->type == "sample" ? u.m->disp[40].load() : q.key == "live" && v > 0.5f ? u.m->disp[5].load() : 0; const bool waiting = st > 0.5f && st < 1.5f;
       const bool on = outMod ? u.m->disp[1].load() > 0.5f : (v > 0.5f || st > 0.5f); const bool lit = on && !(waiting && std::fmod(blink, 1.f) > 0.5f);
-      std::string t = outMod ? (on ? "STOP + SAVE" : "RECORD") : d->type == "tracker" ? (on ? "STEP RECORD ON" : "STEP RECORD OFF") : on ? "RECORDING" : "RECORD";
+      std::string t = outMod ? (on ? "STOP + SAVE" : "RECORD") : q.key == "live" ? (!on ? "LIVE RECORD OFF" : waiting ? "WAITING FOR A NOTE" : "LIVE RECORDING") : d->type == "tracker" ? (on ? "STEP RECORD ON" : "STEP RECORD OFF") : on ? "RECORDING" : "RECORD";
       if (d->type == "sample" && on) { char b[32]; const bool od = u.m->p[d->paramIndex("recmode")].load() > 0.5f && !u.snd[0].peaks.empty();
         if (waiting) std::snprintf(b, 32, "WAITING FOR THE BAR"); else if (st > 2.5f) std::snprintf(b, 32, "FINISHING"); else std::snprintf(b, 32, "%s %.1fS", od ? "OVERDUB" : "REC", u.m->disp[41].load()); t = b; }
       if (lit) c.rect(x + 3, ry - 1, w - 6, 9, 14); else c.frame(x + 3, ry - 1, w - 6, 9, 14);
@@ -1810,7 +1811,9 @@ void Ui::pointerDown(float sx, float sy) {
       if (sceneAct(u, q.key)) return; if (onAction && onAction(u, q.key)) return;
       eng->action(u->m->id, q.key); return; }
     if (!q.opts.empty()) {
-      if (q.opts.size() == 2 && (q.play || q.tog || q.opts[0] == "OFF")) { const float v = u->m->p[pj].load() > 0.5f ? 0.f : 1.f; u->m->p[pj].store(v); status(d->name + "  " + q.label + "  " + q.opts[(int)v]); changed(); return; }
+      if (q.opts.size() == 2 && (q.play || q.tog || q.opts[0] == "OFF")) { const float v = u->m->p[pj].load() > 0.5f ? 0.f : 1.f; u->m->p[pj].store(v); status(d->name + "  " + q.label + "  " + q.opts[(int)v]);
+        if (q.key == "live" && v > 0.5f) { bool in = false; for (auto& cb : cables) if (cb.to == u->m->id && cb.toPort == 1) in = true; u->hold = 0; status(in ? "PLAY WHEN YOU'RE READY: IT RECORDS FROM YOUR FIRST NOTE" : "PATCH MIDI IN (OR QWERTY) INTO NOTES IN, THEN PLAY", 5); }
+        changed(); return; }
       Dropdown l; l.items = q.opts; l.cur = (int)std::lround(u->m->p[pj].load()); l.x = mX(u->x - viewX + 12); l.y = mX(u->y - viewY + g.py + rowPx(*u, pj) + 4);
       if (typeInfo(d->type, q.key) && typeInfo(d->type, q.key)->from < (int)q.opts.size()) {   // the light types, then the heavy ones under a heading
         const int H = typeInfo(d->type, q.key)->from; l.items.insert(l.items.begin() + H, "HEAVIER (MORE CPU):"); l.title = H; if (l.cur >= H) l.cur++;

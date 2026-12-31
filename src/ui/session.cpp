@@ -46,7 +46,7 @@ static int outIdx(const ModuleDef* d, const std::string& n) { const int i = d->o
   if (n == "NOTES" || n == "OUT") return d->outIndex("NOTES OUT");   // before 0.34: NOTES (MIDI IN, NOTE LOOPER), OUT (TRIG TOOLS)
   return -1; }
 static int inIdx(const ModuleDef* d, const std::string& n) { if (n == "SWITCH") return SWITCH_PORT; if (n == "KEY SOCKET") return KEY_PORT; const int i = d->inIndex(n); if (i >= 0) return i; if (n == "NOTES" || n == "IN") return d->inIndex("NOTES IN");   /* before 0.34 */
-  return n == "ENTER" ? d->inIndex("STEP ENTER") : -1; }   // (renamed inputs)
+  return n == "ENTER" || n == "STEP ENTER" ? d->inIndex("NOTES IN") : -1; }   // (renamed inputs)
 
 
 std::string readFile(const std::string& path) { std::ifstream f(path, std::ios::binary); if (!f) return ""; std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
@@ -238,6 +238,7 @@ std::string loadPatch(Ui& ui, const Json& data0) {
     if (const Json* p = m.get("p")) for (size_t k = 0; k < def->params.size(); k++) { const Json* v = p->get(def->params[k].key); if (v && v->t == Json::NUM) { const ParamDef& q = def->params[k]; u->m->p[k].store(q.key == "oct" ? clampf((float)v->n, q.min, q.max) : (float)v->n); } }   // OCTAVE: older sessions could go lower than 1
     if (u->m->seq) readSeq(u->m, m.get("p"));
     if (u->m->ev) evLoad(u->m, m.get("p"));
+    if (ty == "tracker") ui.set(u, "live", 0);   // (a session never opens recording)
     if (const Json* p = m.get("p")) { const std::string aid = p->str("audio"); if (!aid.empty()) u->snd[0].id = aid;
       if (const Json* a = p->get("sounds")) if (a->t == Json::ARR) for (size_t k = 0; k < a->a.size() && k < (size_t)UiMod::SLOTS; k++) { const Json& e = a->a[k];
         if (e.t == Json::ARR && e.a.size() >= 1 && e.a[0].t == Json::STR) { u->snd[k].id = e.a[0].s; if (e.a.size() > 1 && e.a[1].t == Json::NUM) u->snd[k].root = (float)e.a[1].n; if (e.a.size() > 2 && e.a[2].t == Json::STR) u->snd[k].name = e.a[2].s;
