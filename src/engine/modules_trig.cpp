@@ -12,7 +12,7 @@ struct ClockIn {
     last = t; ppb = ev.ppb > 0 ? ev.ppb : (ppb > 0 ? ppb : 1); pulses++;
   }
 };
-static const int PPB_TABLE[4] = {1, 2, 4, 3};
+static const float PPB_TABLE[8] = {1, 2, 4, 3, 0.5f, 0.25f, 0.125f, 0.0625f};   // pulses a beat: 1/4, 1/8, 1/16, 1/8T, then 1/2, and 1, 2 and 4 bars
 static const int ORBIT_TABLE[8] = {32, 16, 12, 8, 6, 4, 3, 2};
 static const float SYNC_TABLE[8] = {0.25f, 0.5f, 1, 2, 4, 8, 16, 32};
 static float bpmOf(Module* m, int syncK, int bpmK) { return m->e[syncK] > 0.5f ? m->eng->tempo.bpm.load(std::memory_order_relaxed) : m->e[bpmK]; }
@@ -22,24 +22,25 @@ struct Clock : Module {
   double next = -1; long n = 0; double now = 0;
   void render(int a, int b) override {
     const float run = mute.load(std::memory_order_relaxed) ? 0.f : 1.f;   // the footer's ON/OFF starts and stops it
-    const int div = (int)e[2]; const float ppb = (float)PPB_TABLE[div], per = 60.f / bpmOf(this, 0, 1) / ppb;
+    const int div = std::max(0, std::min(7, (int)e[2])); const float ppb = PPB_TABLE[div], tick = std::max(ppb, 0.25f), per = 60.f / bpmOf(this, 0, 1) / tick;   // (it ticks at least once a bar, for BAR; a slower PULSE comes on every second or fourth)
+    const long every = std::max(1L, std::lround(tick / ppb)), bars = std::max(1L, std::lround(tick * 4)); const float sw = tick > 0.25f ? e[3] : 0;
     for (int i = a; i < b; i++) {
       now = t + (i) / sr;
       if (run < 0.5f) { next = -1; continue; }
       if (next < 0 || now - next > 1) next = now;
       while (now >= next) {
         eng->pos = i;
-        Event ev; ev.note = note(4, 0); ev.vel = e[4]; ev.period = per; ev.ppb = ppb; emit(0, ev);
-        if (n % (long)(ppb * 4) == 0) { Event bar; bar.note = note(3, 0); bar.vel = e[4]; bar.period = per * ppb * 4; bar.ppb = 0.25f; emit(1, bar); }
-        next += per * (1 + (n % 2 == 0 ? 1 : -1) * e[3] * 0.5f); n++;
+        if (n % bars == 0) { Event bar; bar.note = note(3, 0); bar.vel = e[4]; bar.period = per * bars; bar.ppb = 0.25f; emit(1, bar); }   // (BAR first: into a sequencer's RESET, the pulse with it is then its first step)
+        if (n % every == 0) { Event ev; ev.note = note(4, 0); ev.vel = e[4]; ev.period = per * every; ev.ppb = ppb; emit(0, ev); }
+        next += per * (1 + (n % 2 == 0 ? 1 : -1) * sw * 0.5f); n++;
       }
     }
-    disp[0].store((float)((n - 1) / (long)ppb % 4)); disp[1].store(run);
+    disp[0].store((float)((long)std::floor((n - 1) / tick) % 4)); disp[1].store(run);
   }
 };
 static Reg rClock(new ModuleDef{"clock", "CLOCK", Cat::Trig, {}, {{"PULSE", PType::Trig}, {"BAR", PType::Trig}},
   {tog(OP("sync", "TEMPO", {"OWN", "SHARED"}, 1)), fmt([] { auto q = ST("bpm", "BPM", 20, 240, 72); q.step = 0.1f; return q; }(), [](float v) { return bpmText(v); }),   // on SHARED, this is the session's tempo (the top bar's)
-   OP("div", "EVERY", {"1/4", "1/8", "1/16", "1/8T"}, 1), pct("swing", "SWING", 0), pct("vel", "VELOCITY", 1)}, 5, 68, false, [] { return new Clock(); }});
+   OP("div", "EVERY", {"1/4", "1/8", "1/16", "1/8T", "1/2", "1 BAR", "2 BARS", "4 BARS"}, 1), pct("swing", "SWING", 0), pct("vel", "VELOCITY", 1)}, 5, 68, false, [] { return new Clock(); }});
 
 // ---------------- CLUMP SEQ ----------------
 struct Clump : Module {

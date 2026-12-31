@@ -49,7 +49,8 @@ struct Euclid : Module {
     disp[8].store((float)n);
   }
   void blockStart(int) override { clockedIn.store(patched(0)); }
-  void trig(int port, const Event& ev) override { if (port == 0) { ck.tick(t + eng->pos / sr, ev); if (!mute.load(std::memory_order_relaxed)) { if (ck.cp > 0) per = ck.cp; step(eng->pos); } } }
+  void trig(int port, const Event& ev) override { if (port == 1) { n = -1; return; }   // RESET: every lane from its first step
+    if (port == 0) { ck.tick(t + eng->pos / sr, ev); if (!mute.load(std::memory_order_relaxed)) { if (ck.cp > 0) per = ck.cp; step(eng->pos); } } }
   // one sample of a drum
   float play(int l, Drum& d) {
     if (d.t > 8 * sr) return 0;
@@ -117,7 +118,7 @@ static std::vector<ParamDef> euclidParams() {
   return v;
 }
 
-static Reg rEuclid(new ModuleDef{"euclid", "EUCLID DRUMS", Cat::Voice, {{"CLOCK", PType::Trig}},
+static Reg rEuclid(new ModuleDef{"euclid", "EUCLID DRUMS", Cat::Voice, {{"CLOCK", PType::Trig}, {"RESET", PType::Trig}},
   {{"OUT", PType::Audio}, {"KICK", PType::Trig}, {"SNARE", PType::Trig}, {"HAT", PType::Trig}, {"PERC", PType::Trig}},
   euclidParams(), 36, 96, false, [] { return new Euclid(); }});
 

@@ -15,16 +15,17 @@ struct DryWet {
 
 // ---------------- ENVELOPE VCA: each trigger opens it, then it closes again ----------------
 struct Vca : Module {
-  enum { ATK, DEC, SUS, HOLD, REL, MIX };
-  float g = 0, from = 0, tt = 1e9f; DryWet dw;
+  enum { ATK, DEC, SUS, HOLD, REL, MIX, VSENS };
+  float g = 0, from = 0, tt = 1e9f, top = 1;   // top: how far this trigger opens it (its velocity, by VEL SENS)
+  DryWet dw;
   void prepare() override { dw.init(sr, 1 - e[MIX], e[MIX]); }
-  void trig(int port, const Event&) override { if (port == 1) { from = g; tt = 0; } }
+  void trig(int port, const Event& ev) override { if (port == 1) { from = g; tt = 0; top = 1 - e[VSENS] + e[VSENS] * clampf(ev.vel, 0, 1); } }
   void render(int a, int b) override {
     dw.target(1 - e[MIX], e[MIX]); const float dt = 1.f / sr, atk = e[ATK] <= ATK_ZERO ? 1.f / sr : std::max(0.0005f, e[ATK]), endT = std::max(atk, e[HOLD]);
     const float kd = 1 - std::exp(-dt * 3 / std::max(0.01f, e[DEC])), kr = 1 - std::exp(-dt * 3 / std::max(0.01f, e[REL]));
     for (int i = a; i < b; i++) {
       tt += dt;
-      if (tt < atk) g = from + (1 - from) * tt / atk; else if (tt < endT) g += (e[SUS] - g) * kd; else g -= g * kr;
+      if (tt < atk) g = from + (top - from) * tt / atk; else if (tt < endT) g += (e[SUS] * top - g) * kd; else g -= g * kr;
       const float d = dw.d.tick(), w = dw.w.tick();
       for (int ch = 0; ch < 2; ch++) { const float x = in[0][ch][i]; out[0][ch][i] = x * d + x * g * w; }
     }
@@ -32,7 +33,7 @@ struct Vca : Module {
   }
 };
 static Reg rVca(new ModuleDef{"vca", "ENVELOPE VCA", Cat::Proc, {{"IN", PType::Audio}, {"TRIG", PType::Trig}}, {{"OUT", PType::Audio}},
-  {T("atk", "ATTACK", ATK_MIN, 4, 0.02f), T("dec", "DECAY", 0.01f, 4, 0.3f), pct("sus", "SUSTAIN", 0.6f), T("hold", "HOLD", 0.01f, 8, 0.6f), T("rel", "RELEASE", 0.01f, 8, 1.5f), pct("mix", "MIX", 1)},
+  {T("atk", "ATTACK", ATK_MIN, 4, 0.02f), T("dec", "DECAY", 0.01f, 4, 0.3f), pct("sus", "SUSTAIN", 0.6f), T("hold", "HOLD", 0.01f, 8, 0.6f), T("rel", "RELEASE", 0.01f, 8, 1.5f), pct("mix", "MIX", 1), pct("vsens", "VEL SENS", 1)},
   0, 68, false, [] { return new Vca(); }});
 
 // ---------------- RESONATOR: things that ring when the incoming sound excites them, tuned to notes of the chord on the key.

@@ -169,7 +169,7 @@ std::vector<int> addGroup(Ui& ui, const Json& g, int wx, int wy, std::vector<std
   std::map<int, int> idm;
   for (auto& m : gm->a) { const ModuleDef* def = findDef(m.str("type")); if (!def) { unknown = true; continue; }
     if (def->fixed) { for (auto& up : ui.mods) if (up->m->def == def) idm[(int)m.num("id")] = up->m->id; continue; }
-    Json c = m; const int nid = next++; idm[(int)m.num("id")] = nid; made.push_back(nid);
+    Json c = m; if (m.str("type") == "vca") if (Json* p = c.getm("p")) if (!p->get("vsens")) p->set("vsens", Json::number(0));   /* (a group from before VEL SENS) */ const int nid = next++; idm[(int)m.num("id")] = nid; made.push_back(nid);
     c.set("id", Json::number(nid)); c.set("x", Json::number(wx + m.num("x"))); c.set("y", Json::number(wy + m.num("y"))); mods->push(c); }
   if (made.empty()) return made;
   for (auto& m : mods->a) if (m.str("type") == "scenes" && std::find(made.begin(), made.end(), (int)m.num("id")) != made.end()) if (Json* p = m.getm("p")) {   // SCENES: about the copies now (and only what came with it)
@@ -222,6 +222,7 @@ std::string loadPatch(Ui& ui, const Json& data0) {
     if (ty == "ducker" && !p->get("dip")) {   // before 0.50 DEPTH was the share taken off (0.6 took 60%): the same dip, in dB
       const double d = p->num("depth", 0.6); p->set("dip", Json::number(d >= 0.999 ? 60.0 : std::min(60.0, -20 * std::log10(std::max(1e-3, 1 - d))))); oldDuck.insert((int)m.num("id")); }
     if (ty == "tracker" && !p->get("cellvel")) p->set("cellvel", Json::number(0));   // TRACKER: from before each note had its own velocity (VELOCITY played them all)
+    if (ty == "vca" && !p->get("vsens")) p->set("vsens", Json::number(0));   // ENVELOPE VCA: from before VEL SENS, it opened as far whatever the velocity
     if (ty == "looper" && !p->get("src")) p->set("src", Json::number(1));   // GRAIN LOOPER: from before LIVE, it played what it held
   }
   // sessions from before the modules grew 8 wider for their - and + buttons: spread them out so they don't overlap

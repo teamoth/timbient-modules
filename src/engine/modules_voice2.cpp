@@ -10,16 +10,16 @@ static std::vector<ParamDef> vp(std::vector<ParamDef> p, std::vector<ParamDef> e
 static std::vector<ParamDef> ENVD() { return envP(0.003f, 0.3f, 1, 4, 2); }
 
 // ---------------- NOISE CLICK: a burst of noise through a tuned band ----------------
-struct ClickV : VoiceBase { Biquad bp; float t = 0, d = 0.08f, kd = 0; int gc = 0; };
+struct ClickV : VoiceBase { Biquad bp; float am = 1, t = 0, d = 0.08f, kd = 0; int gc = 0; };
 struct Click : Poly<ClickV> {
   enum { PITCHK, Q, DECAY, TUNE };
   Click() { gainScale = 2.2f; }
-  void start(ClickV& x) override { x.t = 0; x.d = e[DECAY]; x.bp.reset(); x.bp.set(Biquad::BP, std::min(15000.f, x.f * e[TUNE]), e[Q], sr); x.kd = std::log(0.0001f) / std::max(0.005f, x.d - 0.002f); }
+  void start(ClickV& x) override { x.t = 0; x.d = e[DECAY]; x.bp.reset(); x.bp.set(Biquad::BP, std::min(15000.f, x.f * e[TUNE]), e[Q], sr); x.am = 9 * std::sqrt(e[Q] / 12 * 440 / clampf(x.f * e[TUNE], 60, 15000));   /* (a low or narrow band lets less of the noise through: made up for, so it is as loud all the way along) */ x.kd = std::log(0.0001f) / std::max(0.005f, x.d - 0.002f); }
   void voice(ClickV& x, float& l, float& r) override {
     x.t += 1.f / sr; if (x.t > x.d + 0.02f) { l = r = 0; return; }
     if (x.glLen > 0 && (++x.gc & 31) == 0) x.bp.set(Biquad::BP, std::min(15000.f, x.f * e[TUNE]), e[Q], sr);   // GLIDE: the band follows
     const float a = x.t < 0.002f ? x.t / 0.002f : std::exp(x.kd * (x.t - 0.002f));
-    l = r = x.bp.run(rng.bi()) * a;
+    l = r = x.bp.run(rng.bi()) * a * x.am;
   }
 };
 static Reg rClick(new ModuleDef{"click", "NOISE CLICK", Cat::Voice, {{"TRIG", PType::Trig}}, {{"OUT", PType::Audio}},

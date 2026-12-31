@@ -269,7 +269,7 @@ static Reg rLooper(new ModuleDef{"looper", "GRAIN LOOPER", Cat::Proc, {{"IN", PT
 // loud each frequency is, give every frequency a random phase, and lay the windows down further apart than they were
 // read. Here it can stretch what comes in (LIVE) or a loaded file (FILE), shift the pitch and add an octave shimmer.
 struct Stretch : Module {
-  enum { SRC, LOAD, AMT, WIN, POS, PITCHK, SHIM, FREEZE, MIX };
+  enum { SRC, LOAD, AMT, WIN, POS, PITCHK, SHIM, FREEZE, MIX, EDITK, EXPORTK, LEVELK };
   static constexpr int NMAX = 262144, R = 1 << 20, NS = 8;
   static constexpr int SIZES[NS] = {2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144};   // at 88.2K and up each WINDOW is one size bigger: the same length of time
   FFT* ffts[NS] = {}; int N = 4096, HOP = 2048, cur = -1;
@@ -353,12 +353,13 @@ struct Stretch : Module {
     qpos = 0;
   }
   void render(int a, int b) override {
+    const float lev = e[LEVELK] / 0.7f;   // (70%: as loud as it always was)
     dry.t = 1 - e[MIX]; wet.t = e[MIX] * 1.41f; const bool fz = frozen();   // (x1.41: windows with random phases add up in power, not in level: 3 dB lost, given back)
     for (int i = a; i < b; i++) {
       if (!fz) { const bool st = iChan >= 0 && e[iChan] > 0.5f; rg[(size_t)(wpos & (R - 1))] = st ? in[0][0][i] : 0.5f * (in[0][0][i] + in[0][1][i]); rgR[(size_t)(wpos & (R - 1))] = in[0][1][i]; wpos++; }   // STEREO: left here, right in rgR
       if (qpos >= HOP) frame();
       const float d = dry.tick(), w = wet.tick();
-      for (int c = 0; c < 2; c++) out[0][c][i] = in[0][c][i] * d + hp.run(sane(q[c][std::min(qpos, (int)q[c].size() - 1)]), c) * w;
+      for (int c = 0; c < 2; c++) out[0][c][i] = (in[0][c][i] * d + hp.run(sane(q[c][std::min(qpos, (int)q[c].size() - 1)]), c) * w) * lev;
       qpos++;
     }
     for (int k = 0; k < 32; k++) disp[64 + k].store(bands[k], std::memory_order_relaxed); disp[40].store(fz ? 1.f : 0.f, std::memory_order_relaxed);
@@ -368,7 +369,7 @@ static Reg rStretch(new ModuleDef{"stretch", "STRETCH", Cat::Proc, {{"IN", PType
   {OP("src", "SOURCE", {"LIVE", "FILE"}, 0), only(ACT("load", "LOAD FILE"), "file"),
    fmt([] { ParamDef q = prExp("amt", "STRETCH", 1, 1000, 10); q.step = 1; q.stepper = true; return q; }(), [](float v) { char b[16]; std::snprintf(b, 16, "%.0fX", v); return std::string(b); }),   // whole numbers: - 8X +
    OP("win", "WINDOW", {"0.04S", "0.09S", "0.17S", "0.34S", "0.68S", "1.4S", "2.7S"}, 4), only(pct("pos", "POSITION", 0), "file"), ST("pitch", "PITCH", -24, 24, 0),
-   pct("shim", "SHIMMER", 0), OP("freeze", "FREEZE", {"OFF", "ON"}, 0), pct("mix", "MIX", 1), only(ACT("edit", "EDIT SOUND"), "file"), only(ACT("export", "EXPORT WAV"), "file")}, 12, 68, false, [] { return new Stretch(); }});
+   pct("shim", "SHIMMER", 0), OP("freeze", "FREEZE", {"OFF", "ON"}, 0), pct("mix", "MIX", 1), only(ACT("edit", "EDIT SOUND"), "file"), only(ACT("export", "EXPORT WAV"), "file"), LEVEL()}, 12, 68, false, [] { return new Stretch(); }});
 
 // ---------------- BREAKS: a drum break cut into slices, played in time, and cut up as it goes ----------------
 // The break is played across BEATS at the tempo (faster or slower: its pitch moves with it, as on the old samplers), one slice at a

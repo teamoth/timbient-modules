@@ -106,7 +106,8 @@ struct Tracker : Module {
   static int wi(int row, int col) { return si(row, col + COLS); }   // each note's own RANDOM NOTE: in the unused columns 5 to 8 (-1: none)
   static constexpr int COLS = 4;   // always four columns
   int cols() const { return COLS; }
-  int pos = -1; double next = -1; ClockIn2 ck;
+  int pos = -1; double next = -1; ClockIn2 ck; long odd = 0; int iSwing = -1;   // odd: SWING's long and short, turn about
+  void prepare() override { iSwing = pi("swing"); }
   Tracker() { allocSeq(); }
   int len() const { return std::max(1, std::min(SEQ_MAX, (int)e[LEN])); }
   void step() {
@@ -128,6 +129,7 @@ struct Tracker : Module {
   void blockStart(int) override { clockedIn.store(patched(0)); int c = cursor.load(); if (c >= len()) cursor.store(len() - 1); if (cursorCol.load() >= cols()) cursorCol.store(cols() - 1); }
   void trig(int port, const Event& ev) override {
     if (port == 0) { ck.tick(t + eng->pos / sr, ev); if (!mute.load(std::memory_order_relaxed)) step(); return; }
+    if (port == 2) { pos = -1; return; }   // RESET: from the top
     if (e[REC] < 0.5f) return;   // STEP ENTER (when STEP RECORD is on): write at the cursor, then move on by ADVANCE
     const int c = std::min(cursor.load(), len() - 1), cc = std::min(cursorCol.load(), cols() - 1);
     seq[si(c, cc)].store(ev.note); seq[si(c, cc) + 1].store(std::round(ev.vel * 100) / 100);
@@ -148,21 +150,21 @@ struct Tracker : Module {
     else if (k == "clear") { for (int i = 0; i < SEQ_MAX * SEQ_COLS; i++) seq[i * 2].store(-1); cursor.store(0); cursorCol.store(0); seqVer.fetch_add(1); }
   }
   void render(int a, int b) override {
-    if (mute.load(std::memory_order_relaxed)) { pos = -1; next = -1; }   // the footer's ON/OFF starts and stops it
+    if (mute.load(std::memory_order_relaxed)) { pos = -1; next = -1; odd = 0; }   // the footer's ON/OFF starts and stops it
     else if (!clockedIn.load()) {
       const double per = 60.0 / (e[SYNC] > 0.5f ? eng->tempo.bpm.load(std::memory_order_relaxed) : e[BPM]) / TRK_DIV[(int)e[DIV]];
-      for (int i = a; i < b; i++) { const double now = t + i / sr; if (next < 0 || now - next > 1) next = now; while (now >= next) { eng->pos = i; step(); next += per; } }
+      for (int i = a; i < b; i++) { const double now = t + i / sr; if (next < 0 || now - next > 1) next = now; while (now >= next) { eng->pos = i; step(); next += per * (1 + (odd++ % 2 == 0 ? 0.5 : -0.5) * e[iSwing]); } }
     }
     disp[0].store((float)pos); disp[1].store((float)TRK_DIV[(int)e[DIV]]);
   }
 };
-static Reg rTracker(new ModuleDef{"tracker", "TRACKER", Cat::Trig, {{"CLOCK", PType::Trig}, {"STEP ENTER", PType::Trig}},
+static Reg rTracker(new ModuleDef{"tracker", "TRACKER", Cat::Trig, {{"CLOCK", PType::Trig}, {"STEP ENTER", PType::Trig}, {"RESET", PType::Trig}},
   {{"TRIG", PType::Trig}, {"PULSE", PType::Trig}, {"CHN 1", PType::Trig}, {"CHN 2", PType::Trig}, {"CHN 3", PType::Trig}, {"CHN 4", PType::Trig}},
   {only(tog(OP("sync", "TEMPO", {"OWN", "SHARED"}, 1)), "free"), only(fmt([] { auto q = ST("bpm", "BPM", 20, 240, 90); q.step = 0.1f; return q; }(), [](float v) { return bpmText(v); }), "own"),
    only(OP("div", "EVERY", {"1/4", "1/8", "1/16"}, 1), "free"), ST("len", "STEPS", 1, 128, 16), noMod(ST("estep", "STEP JUMP", 0, 8, 1)), OP("rec", "STEP RECORD", {"OFF", "ON"}, 0), only(pct("vel", "VELOCITY", 1), "never"), pct("chance", "CHANCE", 1),   /* (VELOCITY: each note has its own now; this only sets PULSE's) */
    ACT("del", "CLEAR STEP"), ACT("clear", "CLEAR ALL"),
    only(ST("w1", "RANDOM 1", 0, 7, 0), "never"), only(ST("w2", "RANDOM 2", 0, 7, 0), "never"), only(ST("w3", "RANDOM 3", 0, 7, 0), "never"), only(ST("w4", "RANDOM 4", 0, 7, 0), "never"), only(OP("cellvel", "NOTE VEL", {"OLD", "YES"}, 1), "never"),
-   only(ACT("ins", "INSERT STEP"), "touch"), only(ACT("delrow", "REMOVE STEP"), "touch")},   /* (TOUCH CONTROLS: RETURN and BACKSPACE as buttons; at the end, so the others keep their places) */
+   only(ACT("ins", "INSERT STEP"), "touch"), only(ACT("delrow", "REMOVE STEP"), "touch"), only(pct("swing", "SWING", 0), "free")},   /* (TOUCH CONTROLS: RETURN and BACKSPACE as buttons; at the end, so the others keep their places) */
   85, 98, false, [] { return new Tracker(); }});   /* (its velocities as little bars: as narrow as it was) */
 
 // ---------------- SIXTEEN: 64 steps in four pages of 16, made for a controller with 16 push knobs (each knob a step on the page
@@ -172,7 +174,8 @@ static const char* SIX_DIRS[4] = {"FORWARD", "BACKWARD", "BOUNCE", "RANDOM"};
 struct Sixteen : Module {
   enum { SYNC, BPM, DIV, STEPS, DIR, CHANCE, VEL, OCT, RANGE, PAGE, FOLLOW, LEARN, CLEAR };
   static constexpr int N = 64;
-  int pos = -1, way = 1; double next = -1; ClockIn2 ck;
+  int pos = -1, way = 1; double next = -1; ClockIn2 ck; long odd = 0; int iSwing = -1;
+  void prepare() override { iSwing = pi("swing"); }
   Sixteen() { allocSeq(); for (int i = 0; i < N; i++) seq[si(i, 0) + 1].store(0); }   // lengths start at 0 (the voice decides); a new one starts blank, every step off
   int len() const { return std::max(1, std::min(N, (int)std::lround(e[STEPS]))); }
   void step() {
@@ -193,10 +196,10 @@ struct Sixteen : Module {
   void trig(int port, const Event& ev) override { if (port == 0) { ck.tick(t + eng->pos / sr, ev); if (!mute.load(std::memory_order_relaxed)) step(); } else if (port == 1) { pos = -1; way = 1; } }   // RESET: from the top
   void action(const std::string& k) override { if (k == "clear") { for (int i = 0; i < N; i++) { seq[si(i, 0)].store(-1); seq[si(i, 0) + 1].store(0); seq[si(i, 1)].store(-1); seq[si(i, 1) + 1].store(0.8f); } seqVer.fetch_add(1); } }
   void render(int a, int b) override {
-    if (mute.load(std::memory_order_relaxed)) { pos = -1; next = -1; }
+    if (mute.load(std::memory_order_relaxed)) { pos = -1; next = -1; odd = 0; }
     else if (!clockedIn.load()) {
       const double per = 60.0 / (e[SYNC] > 0.5f ? eng->tempo.bpm.load(std::memory_order_relaxed) : e[BPM]) / TRK_DIV[(int)e[DIV]];
-      for (int i = a; i < b; i++) { const double now = t + i / sr; if (next < 0 || now - next > 1) next = now; while (now >= next) { eng->pos = i; step(); next += per; } }
+      for (int i = a; i < b; i++) { const double now = t + i / sr; if (next < 0 || now - next > 1) next = now; while (now >= next) { eng->pos = i; step(); next += per * (1 + (odd++ % 2 == 0 ? 0.5 : -0.5) * e[iSwing]); } }
     }
     if (pos < 0) disp[0].store(-1);
   }
@@ -208,7 +211,7 @@ static Reg rSixteen(new ModuleDef{"sixteen", "SIXTEEN", Cat::Trig, {{"CLOCK", PT
    ACT("learn", "LEARN 64 STEPS"), ACT("clear", "CLEAR ALL"),
    // the learned controller (LEARN 64 STEPS): its channel, the first knob's CC and how it sends turns, the first push (a note or a CC)
    only(ST("mch", "MIDI CH", -1, 15, -1), "never"), only(ST("tcc", "TURN CC", -1, 127, -1), "never"), only(ST("tmode", "TURN MODE", 0, 4, 0), "never"),
-   only(ST("pkind", "PUSH KIND", 0, 1, 0), "never"), only(ST("pnum", "PUSH NUM", -1, 127, -1), "never")},
+   only(ST("pkind", "PUSH KIND", 0, 1, 0), "never"), only(ST("pnum", "PUSH NUM", -1, 127, -1), "never"), only(pct("swing", "SWING", 0), "free")},
   54, 80, false, [] { return new Sixteen(); }});   // (the display: 54 high; 80 wide)
 }  // namespace tb
 
@@ -453,7 +456,7 @@ struct KeyJourney : Module {
   }
   void trig(int port, const Event& ev) override {
     if (port == 0) { pending = true; return; }   // NEXT: on the next bar
-    if (port == 1) { ck.tick(t + eng->pos / sr, ev); pulses++; const long per = std::max(1L, std::lround(ck.ppb * 4)); if (pulses % per == 0) bar(); }
+    if (port == 1) { ck.tick(t + eng->pos / sr, ev); pulses++; const long per = std::max(1L, std::lround(ck.ppb * 4)); if (pulses % per == 0) { const int k = (int)std::lround(0.25f / std::max(0.01f, ck.ppb)); if (k > 1 && barsLeft > 1) barsLeft = std::max(1, barsLeft - (k - 1)); bar(); } }   // (a clock slower than a bar: each pulse is that many)
   }
   void action(const std::string& k) override {
     if (k == "suggest") { home(); suggest(); plan(); }

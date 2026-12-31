@@ -58,7 +58,7 @@ void registerDef(ModuleDef* d) {
     d->keyIdx = (int)d->params.size(); d->params.push_back(a); d->scaleIdx = (int)d->params.size(); d->params.push_back(b); }
   static const char* CHANNELLED[] = {"sample", "looper", "stretch"};   // CHANNELS: MONO, or STEREO (left and right kept)
   for (const char* k : CHANNELLED) if (d->type == k) d->params.push_back(OP("chan", "CHANNELS", {"MONO", "STEREO"}, 1));
-  static const char* LOWPASSED[] = {"looper", "stretch", "click", "fold"};
+  static const char* LOWPASSED[] = {"looper", "stretch", "click", "fold", "breaks"};
   for (const char* k : LOWPASSED) if (d->type == k) { d->lpCut = (int)d->params.size(); d->params.push_back(prHz("cut", "CUTOFF", 40, 20000, d->type == "fold" ? 6000.f : 20000.f)); d->lpRes = (int)d->params.size(); d->params.push_back(pct("res", "RES", 0)); }
   if (d->cat == Cat::Voice && d->type != "euclid" && d->type != "acid" && d->type != "breaks" && d->type != "drone" && d->type != "chaos" && d->type != "radio") {   /* (DRONE, CHAOS and RADIO play themselves; ACID: one note at a time, and its SLIDE is its glide; BREAKS plays slices, not notes) */   // VOICES: POLY (up to 12 notes at once) or MONO (one: a new note fades the last out); GLIDE slides from note to note (MONO or POLY)
     d->params.push_back(OP("poly", "VOICES", {"POLY", "MONO"}, 0));    // TONE has a GLIDE of its own; FORMANT's "glide" is its vowel's MOVE TO, so its pitch glide has another key

@@ -540,7 +540,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"midiout.trans", "Transpose|Moves the notes up or down, in semitones."},
   {"midiout.clk", "Clock|ON sends the session's clock too, so the device keeps in time."},
   // CLOCK, SEQUENCERS
-  {"clock.div", "Every|How often PULSE fires: 1/4 every beat, 1/8 twice a beat, 1/16 four times; 1/8T in triplets."},
+  {"clock.div", "Every|How often PULSE fires: 1/4 every beat, 1/8 twice a beat, 1/16 four times; 1/8T in triplets; 1/2 every two beats, or once every 1, 2 or 4 BARS (of four beats)."},
   {"clock.vel", "Velocity|How hard the pulses play the notes they trigger."},
   {"clump.steps", "Steps|How many steps go round the ring."},
   {"clump.clump", "Clump|How much the steps bunch together: more makes tight clumps with gaps between."},
@@ -818,6 +818,8 @@ static const std::map<std::string, std::string> PORTS = {
   {"out<IN", "In|The session's sound: everything you want to hear. Plug in as many cables as you like (they add up), or fade between two with a CROSSFADER."},
   {"midi>CC", "CC Out|The controller chosen in CC NUM, as modulation for any modulation ring: it moves the control around where it's set. To have a knob set a control directly, right-click the control instead: MIDI LEARN."},
   {"midiout<CLOCK", "Clock In|A clock to send on to the device."},
+  {"tracker<RESET", "Reset|A trigger here starts it again from its first step. A CLOCK's BAR keeps it to the bar."},
+  {"euclid<RESET", "Reset|A trigger here starts every drum's rhythm again from its first step."},
   {"tracker<STEP ENTER", "Step Enter|Notes in, written at the cursor when STEP RECORD is on."},
   {"tracker>CHN 1", "Chn 1|The notes of column 1 only."}, {"tracker>CHN 2", "Chn 2|The notes of column 2 only."}, {"tracker>CHN 3", "Chn 3|The notes of column 3 only."}, {"tracker>CHN 4", "Chn 4|The notes of column 4 only."},
   {"tracker>TRIG", "Trig Out|All the columns' notes."},
