@@ -570,7 +570,6 @@ static const std::map<std::string, std::string> PARAMS = {
   {"lfo.steps", "Steps|Makes the LFO jump rather than glide. 4 STEPS, 8 STEPS and 16 STEPS work on anything: that many levels across its swing. The others work on pitches (PITCH, SHIFT, TRANSPOSE) and frequencies (CUTOFF and the like): 6 & 12 in jumps of 6 semitones (DEPTH decides how far: 6, 12, 18, 24), FIFTHS to fifths and octaves (7, 12, 19, 24), IN KEY to notes of the key and scale. On other settings those three glide as usual."},
   {"lfo.sync", "Sync|With a clock in CLOCK, how long one round of the wave takes, in beats."},
   {"out.rec", "Record|Records the whole session's sound to a WAV file. Tap again to stop: it asks where to save it (cancel, and it stays in Documents / Timbient Modules / Recordings)."},
-  {"out.again", "Recordings|Opens Documents / Timbient Modules / Recordings, where recordings go unless you chose somewhere else."},
   {"out.level", "Level|The main volume. Past full scale, a safety limiter at the very end holds the peaks at -1 dB (only those: below that, nothing touches the sound). For squeezing it together, MASTER's GLUE."},
   {"out.low", "Low|More or less bass."},
   {"out.mid", "Mid|More or less middle."},

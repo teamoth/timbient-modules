@@ -962,6 +962,9 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
     c.frame(x + 3, fy, 9, 7, 18); c.text(u.fold ? "+" : "-", x + 6, fy + 1, 9);
     for (int k = 0; k < 6; k++) for (int j = 0; j <= k; j += 2) c.px(x + w - 2 - k + j, fy + 6 - j, 18);   // the corner: drag to resize
     c.ink = nullptr; c.textInk = nullptr; return; }
+  if (d->type == "out") { const int fy = y + g.h - FOOT + 1; for (int i = 3; i < w - 3; i += 2) c.px(x + i, fy - 2, 21);   // OUTPUT: folds like the rest; folded, a small REC (filled while it records)
+    c.frame(x + w - 12, fy, 9, 7, 18); c.text(u.fold ? "+" : "-", x + w - 9, fy + 1, 9);
+    if (u.fold) { const bool on = u.m->disp[1].load() > 0.5f; if (on) c.rect(x + 3, fy, 17, 7, 14); else c.frame(x + 3, fy, 17, 7, 14); c.text("REC", x + 6, fy + 1, on ? 15 : 14); } }
   if (!d->fixed) { const int fy = y + g.h - FOOT + 1; for (int i = 3; i < w - 3; i += 2) c.px(x + i, fy - 2, 21);
     auto box = [&](int bx, bool on, const char* l, int col) { if (on) c.rect(bx, fy, 9, 7, col); else c.frame(bx, fy, 9, 7, 18); c.text(l, bx + 3, fy + 1, on ? 15 : 9); };
     if (d->cat == Cat::Trig || d->cat == Cat::Mod) {   // sequencers and mod sources: simply on or off
@@ -1104,7 +1107,7 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
   const int dw = drops.empty() ? 0 : Canvas::tw(drops) + 8;
   std::string bA = "BLEND"; const std::string bPs = blendPaused ? "GO" : "PAUSE", bN = "NOW", bK = "CANCEL"; int bBw = 60, bPw = Canvas::tw("100%") + 6;   // (bPw: how far, in percent; room for the widest, so nothing shifts as it counts)
   auto blendWidth = [&] { return blendAt >= 0 ? (bA.empty() ? 0 : Canvas::tw(bA) + 4) + bBw + 6 + bPw + Canvas::tw(bPs) + 6 + Canvas::tw(bN) + 6 + Canvas::tw(bK) + 12 : 0; }; int blendW = blendWidth();
-  bool open = false; for (auto& u : mods) if (!u->m->def->fixed && !u->fold) open = true;
+  bool open = false; for (auto& u : mods) if (!u->fold) open = true;
   auto shortOf = [](const std::string& l) -> std::string { if (l == "+ ADD") return "+"; if (l == "SESSIONS") return "SESS"; if (l == "SETTINGS") return "SET"; if (l == "NOTEPAD") return "NOTES";
     if (l == "FOLD ALL") return "FOLD"; if (l == "OPEN ALL") return "OPEN"; if (l == "SHIFT ON") return "SHFT+"; if (l == "SHIFT") return "SHFT"; if (l == "FULLSCREEN") return "FULL"; if (l == "WINDOW") return "WIN"; return l; };
   auto leftW = [&](bool sh) { auto L = [&](const std::string& l) { return Canvas::tw(sh ? shortOf(l) : l) + 8; }; int w = 3 + L("+ ADD"); for (auto& b : bar) w += L(b.label); w += L(open ? "FOLD ALL" : "OPEN ALL");
@@ -1131,7 +1134,7 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
   (void)fsOn;
   btn("+ ADD", 4, [this] { menuOpen = !menuOpen; dd.reset(); });
   for (auto& b : bar) { const int x0 = bx; auto fn = b.fn; btn(b.label, b.col, [fn, x0] { fn(x0); }); }
-  btn(open ? "FOLD ALL" : "OPEN ALL", 9, [this, open] { for (auto& u : mods) if (!u->m->def->fixed) u->fold = open; changed(); });
+  btn(open ? "FOLD ALL" : "OPEN ALL", 9, [this, open] { for (auto& u : mods) u->fold = open; changed(); });
   if (touchControls) btn(stickyShift == 2 ? "SHIFT ON" : "SHIFT", stickyShift ? 4 : 9, [this] { stickyShift = (stickyShift + 1) % 3;   // a tap: SHIFT for the next touch; again: kept on; again: off
     status(stickyShift == 1 ? "SHIFT FOR THE NEXT TOUCH (TAP AGAIN TO KEEP IT ON)" : stickyShift == 2 ? "SHIFT KEPT ON (TAP AGAIN FOR OFF)" : "SHIFT OFF", 2); });
   btn("NOTEPAD", padOpen ? 4 : 9, [this] { padOpen = !padOpen; if (!padOpen && noteEdit == PAD_ID) noteEdit = 0; padDirty = true; });
@@ -1260,6 +1263,7 @@ std::string Ui::helpAt(float sx, float sy) {
   int lx, ly; if (UiMod* u = hit(wx, wy, lx, ly)) { const ModuleDef* d = u->m->def; const Geom g = geom(*u);
     if (ly < HEAD) return !d->fixed && lx >= g.w - 8 ? helpOther("CLOSE") : helpModule(d->type);
     if (d->type == "tracker" && ly >= g.vy + trHead(u->m) && ly < g.vy + g.vh && lx >= 3 + 16) return helpOther("TRACKER STEPS");   // its steps: what the keys and SHIFT do
+    if (d->type == "out" && ly >= g.h - FOOT) return lx >= g.w - 13 ? helpOther("FOLD") : u->fold && lx < 20 ? helpParam(d, d->params[0]) : std::string();
     if (!d->fixed && ly >= g.h - FOOT) { const bool onOff = d->cat == Cat::Trig || d->cat == Cat::Mod;
       if (lx >= g.w - 13) return helpOther("FOLD"); if (onOff && lx >= 3 && lx < 18) return helpOther("ON"); if (!onOff && lx >= 3 && lx < 12) return helpOther("M");
       if (lx >= 14 && lx < 23) return d->cat == Cat::Voice ? helpOther("S") : d->type == "xfade" ? std::string("Bypass|Only A goes through, at full level, wherever the fade was: as if the crossfader weren't there. B is silent until you switch it back.") : bypassable(d) ? helpOther("B") : std::string(); return {}; }
@@ -1670,7 +1674,7 @@ void Ui::pointerDown(float sx, float sy) {
   if (!u) {   // cables run behind modules, so only where you can see them
     bool onControl = false;
     if (u) { const Geom g0 = geom(*u); const ModuleDef* d0 = u->m->def;
-      onControl = (!d0->fixed && ly >= g0.h - FOOT) || paramAt(u, ly) >= 0 || (visOf(d0) && ly >= g0.vy && ly < g0.vy + g0.vh && (d0->type == "keys" || d0->type == "sixteen" || d0->type == "xfade" || d0->type == "tracker" || d0->type == "sample" || (d0->type == "tombola" && ly < g0.vy + 7 && lx >= g0.w - 30))); }
+      onControl = ((!d0->fixed || d0->type == "out") && ly >= g0.h - FOOT) || paramAt(u, ly) >= 0 || (visOf(d0) && ly >= g0.vy && ly < g0.vy + g0.vh && (d0->type == "keys" || d0->type == "sixteen" || d0->type == "xfade" || d0->type == "tracker" || d0->type == "sample" || (d0->type == "tombola" && ly < g0.vy + 7 && lx >= g0.w - 30))); }
     const int ci = onControl ? -1 : cableAt(wx, wy, u ? 2.5f : 4.f);
     if (ci >= 0) { drag.kind = D_GRAB; drag.grab = cables[ci]; drag.vx0 = wx; drag.vy0 = wy; return; }   // (where it was taken hold of: nearer which end)
   }
@@ -1693,6 +1697,7 @@ void Ui::pointerDown(float sx, float sy) {
       if (u->fold) { u->fold = false; changed(); }
       notePress(u, u->m->id, lx, ly, g.vy); lastTouched = u->m->id; return; }
   }
+  if (d->type == "out" && ly >= g.h - FOOT) { if (lx >= g.w - 13 && lx < g.w - 2) { u->fold = !u->fold; changed(); return; } if (u->fold && lx >= 3 && lx < 20 && !viewOnly) { if (onAction) onAction(u, "rec"); return; } }
   if (!d->fixed && ly >= g.h - FOOT) {
     const bool onOff = d->cat == Cat::Trig || d->cat == Cat::Mod;
     if (onOff && lx >= 3 && lx < 18) { u->m->mute.store(!u->m->mute.load()); status(d->name + (u->m->mute.load() ? " OFF" : " ON")); changed(); return; }

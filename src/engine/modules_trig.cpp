@@ -165,7 +165,7 @@ static Reg rLfo(new ModuleDef{"lfo", "LFO", Cat::Mod, {{"CLOCK", PType::Trig}}, 
 // ---------------- OUTPUT: crossfade A/B, LOW / MID / HIGH EQ, level, to the master ----------------
 struct Out : Module {
   Biquad lo, mid, hi; float lev = 0.85f, peak = 0, sig[3] = {99, 99, 99};
-  enum { REC, AGAIN, LEVEL_, LOW, MID, HIGH };
+  enum { REC, LEVEL_, LOW, MID, HIGH };
   void render(int a, int b) override {
     const float k = 1 - std::exp(-1.f / (0.012f * sr));
     if (e[LOW] != sig[0] || e[MID] != sig[1] || e[HIGH] != sig[2]) { sig[0] = e[LOW]; sig[1] = e[MID]; sig[2] = e[HIGH];   // two gentle shelves and a broad middle
@@ -185,6 +185,6 @@ struct Out : Module {
 };
 static ParamDef eqP(const char* k, const char* l) { auto p = pr(k, l, -12, 12, 0); p.fmt = [](float v) { char b[16]; std::snprintf(b, 16, "%+.1fDB", v); return std::string(std::fabs(v) < 0.05f ? "0DB" : b); }; return p; }
 static Reg rOut(new ModuleDef{"out", "OUTPUT", Cat::Out, {{"IN", PType::Audio}}, {},
-  {ACT("rec", "RECORD"), ACT("again", "RECORDINGS"), pctX("level", "LEVEL", 1.5f, 0.85f), noMod(eqP("low", "LOW")), noMod(eqP("mid", "MID")), noMod(eqP("high", "HIGH"))}, 22, 68, true, [] { return new Out(); }});
+  {ACT("rec", "RECORD"), pctX("level", "LEVEL", 1.5f, 0.85f), noMod(eqP("low", "LOW")), noMod(eqP("mid", "MID")), noMod(eqP("high", "HIGH"))}, 22, 68, true, [] { return new Out(); }});
 
 }  // namespace tb

@@ -454,7 +454,6 @@ int main(int argc, char** argv) {
       d.pick = [&, names, id](int i) { UiMod* t = ui.byId(id); if (!t) return; t->dev = names[i]; t->m->devSlot.store(midi.openOutput(names[i])); dirty = true; saveT = 0.5f;
         std::string up = names[i]; for (auto& ch : up) ch = (char)std::toupper((unsigned char)ch); ui.status("MIDI OUT TO " + up); };
       d.stay = true; ui.openDropdown(d); return true; }
-    if (ty == "out" && k == "again") { SDL_OpenURL(fileUrl(recDir).c_str()); ui.status("OPENING YOUR RECORDINGS"); return true; }
     if (ty == "stage" && k == "open") { stageWant = !stageWant; ui.status(stageWant ? "STAGE WINDOW OPEN: DRAG IT ONTO THE PROJECTOR'S SCREEN, DOUBLE-CLICK IT FOR FULL SCREEN" : "STAGE WINDOW CLOSED", 5); return true; }
     if (ty == "stage" && k == "rec") {   // RECORD STAGE: starts with the next stage window frame (opening the window if need be)
       if (stageRec.on() || recWant) { recWant = false; return true; }
