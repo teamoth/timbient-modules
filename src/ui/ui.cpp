@@ -188,7 +188,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
     {"tools", {"chance", "div", "|", "rat", "hits", "vary", "shape", "climb", "swell", "|", "rep", "gap", "fall", "|", "steps", "oct", "quant"}},
     {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
     {"lens", {"sees", "sens", "space", "|", "size", "movx", "movy", "|", "vel", "chance", "range", "oct", "|", "moddepth", "moddir"}},
-    {"mixer", {"chans", "|", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "|", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "|", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "|", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "|", "ina", "inb", "ret"}},
+    {"mixer", {"chans", "|", "ina", "inb", "ret", "|", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "|", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "|", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "|", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"}},
     {"keys", {"vel", "chance", "oct", "size"}},
     {"qwerty", {"vel", "chance", "oct", "reset"}},
     {"bursts", {"vel", "chance", "hits", "clump", "mutate", "len", "rest", "range", "oct"}},
