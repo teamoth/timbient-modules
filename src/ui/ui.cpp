@@ -92,7 +92,8 @@ void Ui::deletePicked() {
   Dropdown q; q.items = {"DELETE " + std::to_string(ids.size()) + (ids.size() > 1 ? " MODULES?" : " MODULE?"), "YES, DELETE", "NO, KEEP THEM"}; q.title = 0; q.danger = 1; q.x = (int)lastPX + 4; q.y = (int)lastPY + 4;
   q.pick = [this, ids](int i) { if (i != 1) return; for (int id : ids) if (UiMod* u = byId(id)) removeGently(u); picked.clear(); status("REMOVED " + std::to_string(ids.size()) + (ids.size() > 1 ? " MODULES" : " MODULE")); changed(); }; openDropdown(q); }
 bool Ui::connect(UiMod* a, int fp, UiMod* b, int tp) {
-  if (!a || !b || a == b || fp < 0 || tp < 0) return false;
+  if (!a || !b || a == b || fp < 0 || tp < 0 || fp >= (int)a->m->def->outs.size()) return false;
+  if (tp != SWITCH_PORT && tp != KEY_PORT && (tp >= (int)b->m->def->ins.size() || a->m->def->outs[fp].type != b->m->def->ins[tp].type)) return false;   // (sound to sound, notes to notes: whatever a file says)
   if (tp == SWITCH_PORT && (a->m->def->outs[fp].type != PType::Trig || !hasSwitch(*b))) return false;
   if (tp == KEY_PORT && (a->m->def->outs[fp].name != "KEY" || !hasKey(*b))) { status("THE KEY SOCKET TAKES A KEY JOURNEY'S KEY", 3); return false; }
   for (auto& c : cables) if (c.from == a->m->id && c.fromPort == fp && c.to == b->m->id && c.toPort == tp) return false;
@@ -221,7 +222,7 @@ static bool hiddenRow(const UiMod& u, int j, const std::vector<UiCable>* cables 
   if (q.only == "wander" && P("path") < 4.5f) return true;              // KEY JOURNEY: HOME PULL is for WANDER
   if (q.only == "held" && P("src") < 0.5f) return true;                 // GRAIN LOOPER LIVE: nothing held to edit
   if (q.only == "overdub" && P("recmode") < 0.5f) return true;          // SAMPLER: KEEP is for OVERDUB
-  if (q.only == "adsr" && u.m->p[6].load() < 0.5f) return true;
+  if (q.only == "adsr" && u.m->p[6].load() < 0.5f && !(q.key == "hold" && std::lround(u.m->p[0].load()) == 4)) return true;   // (SIX-OP FM holds its key for HOLD, ADSR or not)
   if (q.only == "never") return true;
   if (q.only == "ch8" && d->type == "mixer" && P("chans") < 0.5f) { bool plugged = false; if (cables) for (auto& c : *cables) if (c.to == u.m->id && c.type != PType::Mod && c.toPort >= 4 && c.toPort <= 7) plugged = true; if (!plugged) return true; }   // MIXER: channels 5 to 8 only with CHANNELS 8 (or something plugged in)
   if (q.only == "touch" && !touchOn) return true;   // TOUCH CONTROLS only (a setting)   // kept with the session, but set somewhere else (the Tracker's RANDOM NOTE: on its column numbers)

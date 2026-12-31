@@ -6,7 +6,7 @@
 
 namespace tb {
 static const std::map<std::string, std::string> MODULES = {
-  {"breaks", "Breaks|Plays a drum break in time, cut into slices, and cuts it up as it goes. LOAD FILE a break (it guesses how many BEATS it is); it plays at the tempo (faster or slower, its pitch moving with it, as on the old samplers). CHOP, STUTTER and REVERSE rearrange it. With a CLOCK patched in, each pulse plays the next slice."},
+  {"breaks", "Breaks|Plays a drum break in time, cut into slices, and cuts it up as it goes. LOAD FILE a break (it guesses how many BEATS it is); it plays at the tempo, its pitch staying put or (KEEP PITCH off) moving with it, as on the old samplers. CHOP, STUTTER and REVERSE rearrange it. With a CLOCK patched in, each pulse plays the next slice."},
   {"sample", "Sampler|Plays a sound file or a recording, from triggers. Record into it through IN with the RECORD button; each take becomes its sound."},
   {"looper", "Grain Looper|A cloud of tiny grains: LIVE takes them from the last few seconds coming in, HELD from a sound it caught or loaded."},
   {"stretch", "Stretch|Stretches sound out hugely in time without changing its pitch, into slow, smeared washes (like PaulStretch)."},
@@ -207,7 +207,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"stage.fade", "Fade|How strongly the video shows: all the way left, none of it (the plain background)."},
   {"stage.speed", "Speed|How fast the video plays: 1 as it was filmed, lower for slower, 0 holds the picture still."},
   {"stage.open", "Stage Window|Opens the stage window (or closes it). Drag it onto the projector's screen and double-click it for full screen. It shows the patch as you play it, but none of the menus. To show every module folded shut there, choose SETTINGS > STAGE MODULES. To leave some out altogether, right-click them: HIDE ON STAGE."},
-  {"stage.rec", "Record Stage|Records the stage window, as you see it there, to a video file (.mp4) in Videos / Timbient Modules / Recordings. Press it again to stop. It needs FFmpeg, the converter the clips need too. It records the picture only: record the sound with OUT's RECORD at the same time."},
+  {"stage.rec", "Record Stage|Records the stage window, as you see it there, to a video file (.mp4) in Videos / Timbient Modules / Recordings. Press it again to stop. It needs FFmpeg, the converter the clips need too. It records the picture only: record the sound with OUTPUT's RECORD at the same time."},
   {"stage.next", "Next Video|Moves on to the next clip."},
   {"stage.folder", "Video Folder|Opens the folder the clips go in."},
   {"stage.colour", "Colour|What the video's drawn in: THEME, the theme's own shades; TINT, shades of one colour (HUE picks it); OWN, the video's own colours, a few of each."},
@@ -481,7 +481,7 @@ static const std::map<std::string, std::string> PARAMS = {
   {"vca.atk", "Attack|How quickly it opens on each trigger."},
   {"vca.hold", "Hold|How long it stays open before it starts to close."},
   // RESONATOR
-  {"resonator.notes", "Strings|How many strings (or bars, or tubes), tuned to the chord on the session's key. For RINGS: how many notes ring at once."},
+  {"resonator.notes", "Strings|How many strings (or bars, or tubes), tuned to the chord on the session's key."},
   {"resonator.type", "Type|What rings."},
   {"resonator.rmodel", "Model|Which of Rings' resonators: MODAL (bars, bells, plates), SYMPATHY (strings ringing along), STRING, FM (a metallic two-operator voice), CHORDS (strings tuned to a chord: STRUCTURE picks it) or STR+VERB (a string in a reverb)."},
   {"resonator.rstruct", "Structure|Rings' structure: for MODAL, from wood to glass to metal; for strings, how the strings are tuned against each other; for CHORDS, which chord."},

@@ -258,6 +258,7 @@ void Engine::block(float* L, float* R, int n) {
         for (int ch = 0; ch < 2; ch++) { float* dst = m->in[c.toPort][ch].data(); const float* src = s->out[c.fromPort][ch].data(); for (int i = 0; i < n; i++) dst[i] += src[i] * (g0 + (g1 - g0) * (i + 1) / n); }
         const_cast<Cable&>(c).g = g1; }
     }
+    for (size_t i = 0; i < d->ins.size(); i++) if (d->ins[i].type == PType::Audio) for (auto& ch : m->in[i]) for (int k = 0; k < n; k++) if (const float x = ch[k]; !(std::fabs(x) < 64.f)) ch[k] = x > 0 ? 64.f : x < 0 ? -64.f : 0.f;   // feedback running away stops here (36 dB over full), so nothing downstream is left roaring
     if (d->keyIdx >= 0) {   // the KEY socket: the key of whatever KEY JOURNEY is patched in (it ran first)
       int kr = -1, ks = -1, sm = 0; for (auto& c : cables) if (c.to == m->id && c.toPort == KEY_PORT && c.type == PType::Trig) if (Module* s = byId(c.from)) if (s->keyOut >= 0) { kr = s->keyOut; ks = s->scaleOut; sm = s->softOut; }
       m->keyIn.store(kr, std::memory_order_relaxed); m->scaleIn.store(ks, std::memory_order_relaxed); m->softIn = sm; }

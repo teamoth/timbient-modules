@@ -16,9 +16,10 @@ namespace tb {
 namespace {
 
 struct SpliceShifter {
-  DelayLine d; float L = 2000, XF = 500, dmin = 480, R = 300; float dA = 0, dB = 0, xf = -1; bool useB = false; float ratio = 1;
-  void init(float sr) { d.init(0.3f, sr); L = 0.04f * sr; XF = 0.012f * sr; dmin = 0.012f * sr; R = 0.007f * sr; dA = dmin + L * 0.5f; dB = dA; xf = -1; useB = false; }
-  void clear() { d.clear(); dA = dB = dmin + L * 0.5f; xf = -1; useB = false; }
+  DelayLine d, ds; float side = 0; int sideOn = 0;   // ds: what's different between left and right, shifted by the very same heads, so a stereo sound stays stereo
+  float L = 2000, XF = 500, dmin = 480, R = 300; float dA = 0, dB = 0, xf = -1; bool useB = false; float ratio = 1;
+  void init(float sr) { d.init(0.3f, sr); ds.init(0.3f, sr); L = 0.04f * sr; XF = 0.012f * sr; dmin = 0.012f * sr; R = 0.007f * sr; dA = dmin + L * 0.5f; dB = dA; xf = -1; useB = false; }
+  void clear() { d.clear(); ds.clear(); side = 0; sideOn = 0; dA = dB = dmin + L * 0.5f; xf = -1; useB = false; }
   float corr(float da, float dc, int n) const {   // how alike two heads' next n samples are (1: the same shape)
     const int size = d.mask + 1; double ab = 0, aa = 1e-12, cc = 1e-12; const float base = (float)d.w;
     for (int k = 0; k < n; k += 2) {
@@ -26,8 +27,8 @@ struct SpliceShifter {
       const float a = d.buf[ia], c = d.buf[ic]; ab += a * c; aa += a * a; cc += c * c; }
     return (float)(ab / std::sqrt(aa * cc));
   }
-  inline float run(float x, float r) {
-    d.write(x); ratio = r; const float rate = 1 - r;
+  inline float run(float x, float r, float s = 0) {
+    d.write(x); ds.write(s); if (std::fabs(s) > 1e-6f) sideOn = d.mask; else if (sideOn > 0) sideOn--; ratio = r; const float rate = 1 - r;
     float& act = useB ? dB : dA; float& nxt = useB ? dA : dB;
     if (xf < 0 && std::fabs(rate) > 1e-6f && ((rate < 0 && act + rate * XF < dmin) || (rate > 0 && act + rate * XF > dmin + L))) {
       // time for the other head: where to start it so the hand-over doesn't show
@@ -36,9 +37,9 @@ struct SpliceShifter {
       float best = tgt, bc = -2; for (float c = std::max(dmin * 0.5f, tgt - R); c <= tgt + R; c += 1) { const float q = corr(act, c, n); if (q > bc) { bc = q; best = c; } }
       nxt = best; xf = 0; }
     float o;
-    if (xf >= 0) { const float a = readCubic(d, std::max(2.f, act)), b = readCubic(d, std::max(2.f, nxt)); o = a * (1 - xf) + b * xf; xf += 1.f / XF; nxt += rate;
+    if (xf >= 0) { const float a = readCubic(d, std::max(2.f, act)), b = readCubic(d, std::max(2.f, nxt)); o = a * (1 - xf) + b * xf; side = sideOn ? readCubic(ds, std::max(2.f, act)) * (1 - xf) + readCubic(ds, std::max(2.f, nxt)) * xf : 0; xf += 1.f / XF; nxt += rate;
       if (xf >= 1) { xf = -1; useB = !useB; } }
-    else o = readCubic(d, std::max(2.f, act));
+    else { o = readCubic(d, std::max(2.f, act)); side = sideOn ? readCubic(ds, std::max(2.f, act)) : 0; }
     act += rate; act = std::max(2.f, std::min((float)d.mask - 4, act)); nxt = std::max(2.f, std::min((float)d.mask - 4, nxt));
     return o;
   }
@@ -104,7 +105,7 @@ struct PitchShift : Module {
     const float dl = std::max(0.f, e[DELAY]) * sr;
     for (int i = a; i < b; i++) {
       const float d = dry.tick(), w = wet.tick(), fb = fbS.tick();
-      const float xl = in[0][0][i], xr = in[0][1][i], x = 0.5f * (xl + xr);
+      const float xl = in[0][0][i], xr = in[0][1][i], x = 0.5f * (xl + xr), sd = 0.5f * (xl - xr);
       pf.push(x);
       float src = x + (dl > 1 ? fbd.read(dl) : last[0]) * fb;   // what goes into the shifter: the sound, and some of what came out
       float L = 0, R = 0;
@@ -113,19 +114,19 @@ struct PitchShift : Module {
         if (lpcCnt == 0) for (int k = 1; k <= P; k++) lpc[k] = lpcTo[k];   // a new look at the shape, every 256 samples (each one steady on its own)
         for (int k = P; k > 0; k--) fir[k] = fir[k - 1]; fir[0] = src; float res = 0; for (int k = 0; k <= P; k++) res += lpc[k] * bw[k] * fir[k];
         const float rr = rS[0].tick(); for (int v = 1; v < 4; v++) rS[v].tick();
-        float y = sh[0].run(res, rr);
+        float y = sh[0].run(res, rr, sd);
         float yy = y; for (int k = 1; k <= P; k++) yy -= lpc[k] * bw[k] * iir[k];   // the shape put back (very slightly softened, so it always stays steady)
         yy = softLimit(yy * 0.8f) / 0.8f; for (int k = P; k > 1; k--) iir[k] = iir[k - 1]; iir[1] = sane(yy);
-        L = R = yy * 1.5f;
+        L = yy * 1.5f + sh[0].side; R = yy * 1.5f - sh[0].side;   // (its sides are only shifted: the shape is the middle's)
       } else {
         for (int v = 0; v < nv; v++) {
-          const float y = sh[v].run(src, rS[v].tick());
-          if (m == 1) { const float g = v == 0 ? e[SUB] : v == 1 ? e[SUB2] : e[UP]; L += y * g; R += y * g; }
-          else if (m == 2) { if (v == 0) L += y; else R += y; }
-          else if (m == 3) { if (std::lround(e[H1 + v]) == 0) continue; const float pan = v == 0 ? 0.25f : v == 1 ? 0.75f : 0.5f; L += y * (1 - pan) * 1.2f; R += y * pan * 1.2f; }
-          else { L += y; R += y; } }
+          const float y = sh[v].run(src, rS[v].tick(), sd), s = sh[v].side;
+          if (m == 1) { const float g = v == 0 ? e[SUB] : v == 1 ? e[SUB2] : e[UP]; L += (y + s) * g; R += (y - s) * g; }
+          else if (m == 2) { if (v == 0) L += y + s; else R += y - s; }
+          else if (m == 3) { if (std::lround(e[H1 + v]) == 0) continue; const float pan = v == 0 ? 0.25f : v == 1 ? 0.75f : 0.5f; L += (y + s) * (1 - pan) * 1.2f; R += (y - s) * pan * 1.2f; }
+          else { L += y + s; R += y - s; } }
         for (int v = nv; v < 4; v++) rS[v].tick();
-        if (m == 1 || m == 3) { L += x; R += x; }   // OCTAVER and HARMONY: the original stays in, with the new voices round it
+        if (m == 1 || m == 3) { L += xl; R += xr; }   // OCTAVER and HARMONY: the original stays in, with the new voices round it
       }
       last[0] = 0.5f * (L + R); if (dl > 1) fbd.write(sane(softLimit(last[0])));
       if (fading) { xf -= 1.f / (0.03f * sr); if (xf <= 0) { xf = 0; fading = false; cur = want; clearAll(); } } else if (xf < 1) xf = std::min(1.f, xf + 1.f / (0.03f * sr));

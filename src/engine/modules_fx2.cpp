@@ -99,7 +99,7 @@ struct Resonator : Module {
   }
 };
 static Reg rResonator(new ModuleDef{"resonator", "RESONATOR", Cat::Proc, {{"IN", PType::Audio}}, {{"OUT", PType::Audio}},
-  {ST("notes", "STRINGS", 1, 6, 4), OCTP("oct", 1, 5, 3), fmt(prExp("decay", "DECAY", 0.2f, 12, 3), [](float v) { char b[16]; std::snprintf(b, 16, "%.1fS", v); return std::string(b); }),
+  {only(ST("notes", "STRINGS", 1, 6, 4), "v:0,1,2"), OCTP("oct", 1, 5, 3), fmt(prExp("decay", "DECAY", 0.2f, 12, 3), [](float v) { char b[16]; std::snprintf(b, 16, "%.1fS", v); return std::string(b); }),
    pct("damp", "DAMP", 0.4f), only(pct("inharm", "INHARM", 0), "v:0,1,2"), pct("spread", "WIDTH", 0.4f), pct("mix", "MIX", 0.5f),
    noMod(OP("type", "TYPE", {"STRINGS", "MODAL", "TUBE", "RINGS"}, 0)), only(noMod(OP("rmodel", "MODEL", {"MODAL", "SYMPATHY", "STRING", "FM", "CHORDS", "STR+VERB"}, 1)), "v:3"),
    only(pct("rstruct", "STRUCTURE", 0.4f), "v:3"), only(pct("rpos", "POSITION", 0.4f), "v:3")}, 0, 68, false, [] { return new Resonator(); }});
