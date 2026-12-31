@@ -144,12 +144,13 @@ inline void panGains(float p, float& l, float& r) { const float a = (clampf(p, -
 // could hardly pass -8 dBFS however far up OUTPUT went)
 struct Compressor {
   enum { LA = 160 };   // room for the look-ahead (72 samples at 48 kHz, 144 at 96 kHz)
+  float ceil = 0.891f;   // -1 dBFS (OUTPUT's MASTER has its own, with a CEILING)
   float sr = 48000, gainRed = 1, g = 1, env = 0;   // env: unused, kept so an engine's state can be copied as before
   float dl[LA] = {}, dr[LA] = {}, req[LA], mins[LA]; double sum = 0; int pos = 0, win = 0;
   void prime(int w) { win = w; for (int i = 0; i < LA; i++) { req[i] = 1; mins[i] = 1; } sum = win; g = 1; }
   void process(float* L, float* R, int n) {
     const int w = std::max(8, std::min((int)LA - 2, (int)std::lround(0.0015f * sr))); if (w != win) prime(w);
-    const float ceil = 0.891f, kr = 1.f - std::exp(-1.f / (0.15f * sr));   // -1 dBFS; letting go over ~150 ms
+    const float kr = 1.f - std::exp(-1.f / (0.15f * sr));   // letting go over ~150 ms
     for (int i = 0; i < n; i++) {
       const float xl = sane(L[i]), xr = sane(R[i]), a = std::max(std::fabs(xl), std::fabs(xr));
       req[pos] = a > ceil ? ceil / a : 1.f;   // what this sample needs

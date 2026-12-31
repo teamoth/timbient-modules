@@ -66,7 +66,7 @@ static int typeCol(PType t) { return t == PType::Audio ? 43 : t == PType::Trig ?
 static const std::vector<std::pair<std::string, std::vector<std::string>>> MENU = {
   {"RHYTHM", {"clock", "tracker", "sixteen", "keys", "clump", "bursts", "orbits", "hops", "walker", "tombola", "tools", "nloop", "journey", "midi", "midiout", "qwerty"}},
   {"VOICES", {"tone", "pluck", "epiano", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "bow", "complex", "pulsar", "drone", "chaos", "radio", "noinput", "audioin"}},
-  {"PROCESS", {"amp", "vca", "filter", "phaser", "echo", "reverb", "pitchshift", "stretch", "resonator", "ducker", "looper", "tape", "comp", "limit", "master", "mixer", "xfade", "level", "listen", "pitchnotes", "spectrum"}},
+  {"PROCESS", {"amp", "vca", "filter", "phaser", "echo", "reverb", "pitchshift", "stretch", "resonator", "ducker", "looper", "tape", "comp", "limit", "mixer", "xfade", "level", "listen", "pitchnotes", "spectrum"}},
   {"MOD", {"lfo", "env", "rand", "follow"}},
   {"MISC", {"notes", "stage", "lens", "scenes"}}};
 
@@ -194,6 +194,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
     {"bursts", {"vel", "chance", "hits", "clump", "mutate", "len", "rest", "range", "oct"}},
     {"tracker", {"len", "|", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "div", "swing", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
     {"stage", {"open", "rec", "|", "source", "clip", "clipb", "mix", "|", "next", "nextdoes", "startat", "|", "pix", "pixb", "mosh", "fade", "speed", "dir", "ends", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "hitsens", "|", "folder"}},
+    {"out", {"rec", "level", "|", "low", "mid", "high", "|", "mas", "louder", "glue", "warmth", "width", "lowcut", "ceil"}},
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
   };
   auto sp = SPEC.find(d->type);
@@ -230,6 +231,7 @@ static bool hiddenRow(const UiMod& u, int j, const std::vector<UiCable>* cables 
   if (q.only == "overdub" && P("recmode") < 0.5f) return true;          // SAMPLER: KEEP is for OVERDUB
   if (q.only == "adsr" && u.m->p[6].load() < 0.5f && !(q.key == "hold" && std::lround(u.m->p[0].load()) == 4)) return true;   // (SIX-OP FM holds its key for HOLD, ADSR or not)
   if (q.only == "never") return true;
+  if (q.only == "mas" && P("mas") < 0.5f) return true;                  // OUTPUT: its MASTER's, while it's on
   if (q.only == "ch8" && d->type == "mixer" && P("chans") < 0.5f) { bool plugged = false; if (cables) for (auto& c : *cables) if (c.to == u.m->id && c.type != PType::Mod && c.toPort >= 4 && c.toPort <= 7) plugged = true; if (!plugged) return true; }   // MIXER: channels 5 to 8 only with CHANNELS 8 (or something plugged in)
   if (q.only == "touch" && !touchOn) return true;   // TOUCH CONTROLS only (a setting)   // kept with the session, but set somewhere else (the Tracker's RANDOM NOTE: on its column numbers)
   if (q.only.rfind("l:", 0) == 0) return std::to_string(std::lround(P("lane"))) != q.only.substr(2);   // EUCLID DRUMS: only the chosen LANE's settings
@@ -296,7 +298,7 @@ int Ui::visOf(const ModuleDef* d) const { if (displays == 0 || !d->vis) return d
 Ui::Geom Ui::geom(const UiMod& u) const {
   const ModuleDef* d = u.m->def; const int jr = (int)std::max(d->type == "mixer" && !mixWide(u) ? d->ins.size() - 4 : d->ins.size(), outInHead(u) ? (size_t)0 : d->type == "tracker" ? std::min((size_t)2, d->outs.size()) : d->outs.size()),   /* (TRACKER: CHN 1 to 4 sit on its column numbers) */ np = u.fold ? 0 : (int)rowOrder(u).size();
   int cw = 15, ch = 9; keysCell(u, cw, ch);
-  const int vh = d->type == "tracker" && d->vis ? trRows(u.m) * 6 + 1 + trHead(u.m) : d->type == "keys" ? ch * 4 : visOf(d);
+  const int vh = d->type == "tracker" && d->vis ? trRows(u.m) * 6 + 1 + trHead(u.m) : d->type == "keys" ? ch * 4 : visOf(d) + (d->type == "out" && u.m->p[d->paramIndex("mas")].load() > 0.5f ? 15 : 0);   // (OUTPUT's MASTER: two more readings)
   Geom g; g.jr = jr; g.vh = vh; g.vy = HEAD + jr * ROW + (vh ? 1 : 0); g.py = HEAD + jr * ROW + (vh ? vh + 2 : 0); g.h = g.py + (np ? rowsHeight(u, rowOrder(u)) : 0) + (np ? 2 : 0) + FOOT;   // a little room under the last row (for the tails of g, p, y)
   if (trackerGap(u) && np) { g.py = HEAD + jr * ROW + 1; g.vy = g.py + ROW + 2; g.h = g.py + rowsHeight(u, rowOrder(u)) + 2 + FOOT; }   // TRACKER: STEPS above its steps, so it stays put as they grow and shrink
   g.w = d->width + (d->type == "keys" ? 8 * (cw - 15) : 0);
@@ -685,6 +687,10 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     if (m->disp[1].load() > 0.5f) { const int sec = (int)m->disp[2].load(); char b[24]; std::snprintf(b, 24, "REC %d:%02d", sec / 60, sec % 60);
       if (((int)(blink * 2)) % 2) c.rect(x + 2, y + 16, 3, 3, 14); c.text(b, x + 8, y + 15, 14); }
     else c.text("NOT RECORDING", x + 2, y + 15, 18);
+    if (m->p[m->def->paramIndex("mas")].load() > 0.5f) {   // MASTER: how much CEILING is holding down (and GLUE, a thin line under it), and how loud it all is
+      const int bx = x + 10, bw = w - 10, gy = y + 24; const float gr = clampf(-D(5) / 18, 0, 1), gg = clampf(-D(4) / 12, 0, 1); c.text("GR", x, gy - 1, 18); c.rect(bx, gy, bw, 2, 21);
+      if (gr > 0.003f) c.rect(bx + bw - (int)std::lround(gr * bw), gy, (int)std::lround(gr * bw), 2, 14); if (gg > 0.003f) c.rect(bx + bw - (int)std::lround(gg * bw), gy + 1, (int)std::lround(gg * bw), 1, 12);
+      const std::string t = (D(6) < -69 ? std::string("--") : std::to_string((int)std::lround(D(6)))) + " LUFS"; c.text("LOUD", x, y + 31, 18); c.text(t, x + w - Canvas::tw(t), y + 31, 9); }
   }
 }
 
@@ -1617,6 +1623,7 @@ void Ui::contextAt(float sx, float sy) {
       it.push_back({(allHid ? "SHOW THE " : "HIDE THE ") + n + " SELECTED ON STAGE", [this, allHid] { for (int pid : picked) if (UiMod* m = byId(pid)) m->stageHide = !allHid; status(allHid ? "SHOWN IN THE STAGE WINDOW" : "HIDDEN IN THE STAGE WINDOW (STILL HERE)", 3); }}); }
     it.push_back({"DELETE THE " + n + " SELECTED...", [this] { deletePicked(); }}); }
   else if (!d->fixed) {
+    if (canSend(*u)) it.push_back({"MOVE TO A MIXER", [this, id] { if (UiMod* m = byId(id)) sendToMixer(m); }});
     it.push_back({"DUPLICATE", [this, id] { if (UiMod* m = byId(id)) if (onDuplicate) onDuplicate(m); }});
     it.push_back({"COPY", [this, id] { if (onCopy) onCopy({id}); }});
     it.push_back({"SAVE AS A GROUP...", [this, id] { if (onSaveGroup) onSaveGroup({id}); }});
@@ -1936,6 +1943,35 @@ void Ui::insertInto(const UiCable& c0, int mid) { UiMod *a = byId(c0.from), *b =
       if (md->type == "mixer" && md->ins[ii].name == "1") m->m->p[md->paramIndex("l1")].store(1);   // MIXER: channel 1 at full, so the sound goes through as loud as it was
       if (md->type == "xfade") { m->m->p[md->paramIndex("fade")].store(0); m->m->p[md->paramIndex("move")].store(0); }   // CROSSFADER: all A and still, so nothing changes until B is plugged in
       status("INSERTED " + md->name + (mi >= 0 ? " (FULLY DRY: RAISE ITS MIX)" : md->type == "xfade" ? " (ALL A: PLUG SOMETHING INTO B)" : ""), 4); changed(); }
+
+// MOVE TO A MIXER: an effect several sounds go through becomes one they're sent to. Each sound gets a channel, at the level the effect's MIX
+// let it past; all of it goes to the effect by SEND A; the effect plays only its own sound, back in at RETURN, as loud as it was. So nothing changes, until you change it
+bool Ui::canSend(const UiMod& u) const { static const std::set<std::string> OK = {"reverb", "echo", "resonator", "pitchshift"}; if (!OK.count(u.m->def->type)) return false;
+  int n = 0; for (auto& c : cables) if (c.to == u.m->id && c.type == PType::Audio && c.toPort == 0) { const UiMod* a = const_cast<Ui*>(this)->byId(c.from); if (a && a->m->def->outs[c.fromPort].name.rfind("SEND", 0) == 0) return false; n++; }   // (sent to already)
+  return n > 0; }
+void Ui::sendToMixer(UiMod* fx) {
+  const ModuleDef* d = fx->m->def; const int id = fx->m->id, mi = d->paramIndex("mix"), oi = d->outIndex("OUT"); if (mi < 0 || oi < 0) return;
+  std::vector<UiCable> ins, outs, mods0; for (auto& c : cables) { if (c.to == id && c.type == PType::Audio && c.toPort == 0) ins.push_back(c); if (c.from == id && c.type == PType::Audio && c.fromPort == oi) outs.push_back(c); if (c.to == id && c.type == PType::Mod && c.toParam == mi) mods0.push_back(c); }
+  if (ins.empty()) return; const int fxW = geom(*fx).w; UiMod* mx = add("mixer", fx->x + fxW + 14, fx->y); if (!mx) return; fx = byId(id); const ModuleDef* md = mx->m->def; auto P = [&](const std::string& k) -> std::atomic<float>& { return mx->m->p[md->paramIndex(k)]; };
+  const float mix = clampf(fx->m->p[mi].load(), 0, 1); const int pi = d->paramIndex("pan"); const float pan = pi >= 0 ? fx->m->p[pi].load() : 0;
+  if (ins.size() > 4) P("chans").store(1);
+  { std::map<int, int> seen; for (size_t k = 0; k < ins.size(); k++) seen[(int)std::min<size_t>(k, 7)]++;
+    for (auto& s : seen) { const std::string n = std::to_string(s.first + 1); P("l" + n).store(1 - mix); P("s" + n).store(1); P("p" + n).store(pan); } }
+  P("ret").store(mix); mx->m->mute.store(fx->m->mute.load()); fx->m->mute.store(false);
+  // the free place nearest to the right of it, in sight if there's one
+  { const Geom g = geom(*mx); const int x0 = fx->x + fxW + 14, y0 = fx->y, x1 = viewX + (int)(lastW * pz) - g.w - 4, y1 = viewY + (int)(lastH * pz) - g.h - 4; float best = 1e9f; int bx = x0, by = y0;
+    for (int dy = -300; dy <= 300; dy += 10) for (int dx = -400; dx <= 500; dx += 10) { const int x = x0 + dx, y = y0 + dy; bool free = true; for (auto& o : mods) { if (o.get() == mx) continue; const Geom q = geom(*o); if (x < o->x + q.w + 6 && o->x < x + g.w + 6 && y < o->y + q.h + 6 && o->y < y + g.h + 6) { free = false; break; } } if (!free) continue;
+      const float c = std::hypot((float)dx, (float)dy) + (dx < 0 ? 40.f : 0.f) + 0.7f * (std::max(0, x - x1) + std::max(0, viewX + 2 - x) + std::max(0, y - y1) + std::max(0, viewY + pTop() + 2 - y)); if (c < best) { best = c; bx = x; by = y; } }
+    mx->x = bx; mx->y = by; }
+  fullAtOnce = true; for (size_t k = 0; k < ins.size(); k++) { UiMod* a = byId(ins[k].from); unplug(ins[k]); connect(a, ins[k].fromPort, mx, (int)std::min<size_t>(k, 7)); }
+  connect(mx, md->outIndex("SEND A"), fx, 0); fullAtOnce = false;
+  for (auto& c : outs) { UiMod* b = byId(c.to); unplug(c); connect(mx, 0, b, c.toPort); }
+  fullAtOnce = true; connect(fx, oi, mx, md->inIndex("RETURN")); fullAtOnce = false;
+  for (auto& c : mods0) { UiMod* a = byId(c.from); unplug(c); modulate(a, mx, md->paramIndex("ret"), c.fromPort); }   // what moved MIX moves RETURN
+  for (auto& m : midiMaps) if (!m.global && m.mod == id && m.key == "mix") { m.mod = mx->m->id; m.key = "ret"; m.engaged = false; }   // (a MIDI knob on it too)
+  for (auto& u : mods) if (u->scn) for (auto& s : u->scn->s) if (s.on) { auto it = s.mods.find(id); if (it != s.mods.end() && mi < (int)it->second.p.size()) it->second.p[(size_t)mi] = 1; }   // SCENES: it stays fully wet
+  fx->m->p[mi].store(1); lastTouched = mx->m->id; const size_t n = ins.size();
+  status(d->name + " IS NOW ON SEND A: " + (n == 1 ? std::string("ITS SOUND HAS A CHANNEL") : std::to_string(n) + (n > 8 ? " SOUNDS (FROM 8 ON, THEY SHARE THE LAST CHANNEL)" : " SOUNDS, A CHANNEL EACH")), 5); changed(); }
 
 void Ui::pointerUp(float sx, float sy) {
   if (stickyUsed) { stickyShift = 0; stickyUsed = false; shiftHeld = false; }

@@ -162,29 +162,64 @@ static Reg rLfo(new ModuleDef{"lfo", "LFO", Cat::Mod, {{"CLOCK", PType::Trig}}, 
    only(OP("sync", "SYNC", {"1/4 BEAT", "1/2 BEAT", "1 BEAT", "2 BEATS", "4 BEATS", "8 BEATS", "16 BEATS", "32 BEATS"}, 4), "clock"),   // (dimmed until a clock is patched in, as ECHO's NOTE is)
    pct("depth", "DEPTH", 0.5f), OP("dir", "DIRECTION", {"BOTH", "UP", "DOWN"}, 0), OP("steps", "STEPS", {"OFF", "6 & 12", "FIFTHS", "IN KEY", "4 STEPS", "8 STEPS", "16 STEPS"}, 0)}, 7, 68, false, [] { return new Lfo(); }});
 
-// ---------------- OUTPUT: crossfade A/B, LOW / MID / HIGH EQ, level, to the master ----------------
+// ---------------- OUTPUT: LOW / MID / HIGH EQ, an optional MASTER (rumble out, glue, warmth, width, louder, a ceiling), level, to the speakers.
+// Its OUT carries what it makes, for SPECTRUM and the like ----------------
+static inline float toDb(float x) { return 20 * std::log10(std::max(1e-7f, x)); }
+struct FinishChain {   // MASTER. It follows how loud the patch is, so it does as much for a quiet one as for a loud one, and adds no loudness but LOUDER's
+  float sr = 48000; Biquad hp, sc, sideHp; Compressor lim; Smooth glueS, warmS, widS, loudS; float cutWas = -1; bool fresh = true;
+  float env = -90, slow = -90, heard = 0; double in2 = 1e-9, out2 = 1e-9, ref2 = 1e-9; float worstG = 0, worstL = 1;
+  static float over(float x, float knee, float slope) { return x <= -knee / 2 ? 0.f : x >= knee / 2 ? -slope * x : -slope * (x + knee / 2) * (x + knee / 2) / (2 * knee); }
+  void run(float* L, float* R, int n, float cut, float glue, float warm, float width, float louder, float ceilDb) {
+    if (fresh) { fresh = false; for (Smooth* q : {&glueS, &warmS, &widS, &loudS}) q->setTime(0.02f, sr); glueS.snap(glue); warmS.snap(warm); widS.snap(width); loudS.snap(dbToGain(louder)); sc.set(Biquad::HP, 140, 0.707f, sr); sideHp.set(Biquad::HP, 140, 0.707f, sr); lim.sr = sr; }
+    if (cut != cutWas) { cutWas = cut; hp.set(Biquad::HP, cut, 0.707f, sr); }
+    glueS.t = glue; warmS.t = warm; widS.t = width; loudS.t = dbToGain(louder); lim.ceil = dbToGain(ceilDb); worstG = 0;
+    const float aC = std::exp(-1.f / (0.03f * sr)), rC = std::exp(-1.f / (0.3f * sr)), m1 = 1 / (0.4f * sr), up = 1 / (0.15f * sr), dn = 1 / (1.5f * sr);
+    for (int i = 0; i < n; i++) {
+      float l = hp.run(sane(L[i]), 0), r = hp.run(sane(R[i]), 1); const float gl = glueS.tick(), wm = warmS.tick(), wd = widS.tick(), ld = loudS.tick();
+      const float lev = toDb(std::max(std::fabs(sc.run(l, 0)), std::fabs(sc.run(r, 1))) + 1e-6f); env = lev > env ? lev + aC * (env - lev) : lev + rC * (env - lev);   // how loud it is now (hardly hearing the deep bass)
+      if (env > -70) { heard += 1 / sr; const float tc = heard < 0.6f ? 0.05f : env > slow ? 1.5f : 5.f; slow += (env - slow) / (tc * sr); }   // and usually
+      if (gl > 0.0005f) { const float slope = 1 - 1 / (1 + 2 * gl), d = 10 * gl; const float g = std::max(-10.f, std::min(7.f, over(env - slow + d, 8, slope) - over(d, 8, slope))); worstG = std::min(worstG, g); const float k = dbToGain(g); l *= k; r *= k; }   // GLUE: what's louder than usual comes down, what's quieter comes up a little
+      const double pw = 0.5 * ((double)l * l + (double)r * r); ref2 += (pw - ref2) * (pw > ref2 ? up : dn);
+      if (wm > 0.0005f) { const float ref = 2.5f * (float)std::sqrt(ref2) + 1e-3f, k = (0.5f + 2 * wm) / ref; const float yl = l * (1 - wm) + std::tanh(l * k) / k * wm, yr = r * (1 - wm) + std::tanh(r * k) / k * wm;
+        in2 += (pw - in2) * m1; out2 += (0.5 * ((double)yl * yl + (double)yr * yr) - out2) * m1; const float mk = (float)std::sqrt((in2 + 1e-10) / (out2 + 1e-10)); const float g = std::max(1.f, std::min(3.f, mk)); l = yl * g; r = yr * g; }   // WARMTH: rounded off, as loud as it was
+      else in2 = out2 = pw;
+      const float m = (l + r) * 0.5f, s = (l - r) * 0.5f, hi = sideHp.run(s, 0), lo = s - hi, sd = hi * wd + lo * std::min(1.f, wd);   // WIDTH: wider only above the bass
+      L[i] = (m + sd) * ld; R[i] = (m - sd) * ld; }
+    lim.process(L, R, n); worstL = lim.gainRed; }
+};
+struct Loudness {   // short-term loudness (the last 3 seconds) as BS.1770 has it: LUFS
+  Biquad sh, hp; float sr = 0; double sum = 0, ring[30] = {}; int cnt = 0, at = 0; float now = -99;
+  void run(const float* L, const float* R, int n, float rate) { if (sr != rate) { sr = rate; sh.setShelf(true, 1499.f, 4, sr); hp.set(Biquad::HP, 38.135f, 0.5003f, sr); }
+    for (int i = 0; i < n; i++) { const double l = hp.run(sh.run(L[i], 0), 0), r = hp.run(sh.run(R[i], 1), 1); sum += l * l + r * r;
+      if (++cnt >= (int)(sr * 0.1f)) { ring[at] = sum / cnt; at = (at + 1) % 30; sum = 0; cnt = 0; double t = 0; for (double q : ring) t += q; now = (float)(-0.691 + 10 * std::log10(t / 30 + 1e-12)); } } }
+};
 struct Out : Module {
-  Biquad lo, mid, hi; float lev = 0.85f, peak = 0, sig[3] = {99, 99, 99};
-  enum { REC, LEVEL_, LOW, MID, HIGH };
+  Biquad lo, mid, hi; float lev = 0.85f, peak = 0, sig[3] = {99, 99, 99}; FinishChain fin; Loudness loud; float on = 0;
+  enum { REC, LEVEL_, LOW, MID, HIGH, MAS, LOUDER, GLUE, WARMTH, WIDTH, LOWCUT, CEIL };
+  void prepare() override { fin.sr = sr; on = e[MAS] > 0.5f ? 1.f : 0.f; }
   void render(int a, int b) override {
     const float k = 1 - std::exp(-1.f / (0.012f * sr));
     if (e[LOW] != sig[0] || e[MID] != sig[1] || e[HIGH] != sig[2]) { sig[0] = e[LOW]; sig[1] = e[MID]; sig[2] = e[HIGH];   // two gentle shelves and a broad middle
       lo.setShelf(false, 200, e[LOW], sr); mid.set(Biquad::PEAK, 1000, 0.6f, sr, e[MID]); hi.setShelf(true, 4000, e[HIGH], sr); }
-    const bool flat = std::fabs(e[LOW]) < 0.05f && std::fabs(e[MID]) < 0.05f && std::fabs(e[HIGH]) < 0.05f;
-    for (int i = a; i < b; i++) {
-      lev += (e[LEVEL_] - lev) * k;
-      for (int ch = 0; ch < 2; ch++) {
-        float v = in[0][ch][i];
-        if (!flat) v = hi.run(mid.run(lo.run(v, ch), ch), ch);
-        v = sane(v) * lev; (ch ? eng->masterR : eng->masterL)[i] += v; float& pk = ch ? peakR : peak; pk = std::max(pk * 0.99995f, std::fabs(v));
-      }
-    }
+    const bool flat = std::fabs(e[LOW]) < 0.05f && std::fabs(e[MID]) < 0.05f && std::fabs(e[HIGH]) < 0.05f, want = e[MAS] > 0.5f; const int n = b - a;
+    float x[2][BLOCK], y[2][BLOCK]; for (int ch = 0; ch < 2; ch++) for (int i = 0; i < n; i++) { const float v = in[0][ch][a + i]; x[ch][i] = sane(flat ? v : hi.run(mid.run(lo.run(v, ch), ch), ch)); }
+    if (want || on > 0) {   // MASTER: switched in and out over 30 ms
+      for (int ch = 0; ch < 2; ch++) std::copy(x[ch], x[ch] + n, y[ch]); fin.run(y[0], y[1], n, e[LOWCUT], e[GLUE], e[WARMTH], e[WIDTH], e[LOUDER], e[CEIL]);
+      const float st = 1 / (0.03f * sr); for (int i = 0; i < n; i++) { on = want ? std::min(1.f, on + st) : std::max(0.f, on - st); for (int ch = 0; ch < 2; ch++) x[ch][i] += (y[ch][i] - x[ch][i]) * on; }
+      if (!want && on <= 0) { const float r = fin.sr; fin = FinishChain(); fin.sr = r; } }
+    for (int i = 0; i < n; i++) { lev += (e[LEVEL_] - lev) * k;
+      for (int ch = 0; ch < 2; ch++) { const float v = x[ch][i] * lev; x[ch][i] = v; out[0][ch][a + i] = v; (ch ? eng->masterR : eng->masterL)[a + i] += v; float& pk = ch ? peakR : peak; pk = std::max(pk * 0.99995f, std::fabs(v)); } }
+    if (want) { loud.run(x[0], x[1], n, sr); disp[4].store(fin.worstG); disp[5].store(toDb(fin.worstL)); disp[6].store(loud.now); } else if (loud.sr > 0) { loud = Loudness(); disp[6].store(-99); }
     disp[0].store(peak); disp[3].store(peakR);   // left, right
   }
   float peakR = 0;
 };
 static ParamDef eqP(const char* k, const char* l) { auto p = pr(k, l, -12, 12, 0); p.fmt = [](float v) { char b[16]; std::snprintf(b, 16, "%+.1fDB", v); return std::string(std::fabs(v) < 0.05f ? "0DB" : b); }; return p; }
-static Reg rOut(new ModuleDef{"out", "OUTPUT", Cat::Out, {{"IN", PType::Audio}}, {},
-  {ACT("rec", "RECORD"), pctX("level", "LEVEL", 1.5f, 0.85f), noMod(eqP("low", "LOW")), noMod(eqP("mid", "MID")), noMod(eqP("high", "HIGH"))}, 22, 68, true, [] { return new Out(); }});
+static ParamDef mas(ParamDef q) { q.only = "mas"; return q; }   // (these show with MASTER on)
+static std::string dbs(float v) { char b[16]; std::snprintf(b, 16, "%.1fDB", v); return b; }
+static Reg rOut(new ModuleDef{"out", "OUTPUT", Cat::Out, {{"IN", PType::Audio}}, {{"OUT", PType::Audio}},
+  {ACT("rec", "RECORD"), pctX("level", "LEVEL", 1.5f, 0.85f), noMod(eqP("low", "LOW")), noMod(eqP("mid", "MID")), noMod(eqP("high", "HIGH")), [] { ParamDef q = noMod(OP("mas", "MASTER", {"OFF", "ON"}, 0)); q.tog = true; return q; }(),
+   mas(fmt(pr("louder", "LOUDER", 0, 24, 0), dbs)), mas(pct("glue", "GLUE", 0.3f)), mas(pct("warmth", "WARMTH", 0.2f)), mas(fmt(pr("width", "WIDTH", 0, 2, 1), [](float v) { return std::to_string((int)std::lround(v * 100)) + "%"; })),
+   mas(noMod(fmt(prExp("lowcut", "LOW CUT", 15, 200, 30), [](float v) { return std::to_string((int)std::lround(v)) + "HZ"; }))), mas(noMod(fmt(pr("ceil", "CEILING", -12, -1, -1), dbs)))}, 22, 68, true, [] { return new Out(); }});
 
 }  // namespace tb
