@@ -349,6 +349,7 @@ public:
   bool hasKey(const UiMod& u) const; int kyX(const UiMod& u) const;
   bool feedsBack(int id, int port) const;
   std::vector<int> shownRows(const UiMod& u) const;   // its rows, in the order shown (folded ones left out)
+  int rowAt(UiMod* u, int ly) { return paramAt(u, ly); }   // which setting is at this height on it (-1: none)
   std::vector<std::string> cutOff() const;            // names and choices too long for their module   // does this module's sound find its way, by the cables, back into this input of its own?
   int swX(const UiMod& u) const;
   int swY(const UiMod& u) const;

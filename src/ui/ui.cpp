@@ -53,10 +53,13 @@ struct TypeInfo { const char* type; const char* key; int from; const char* prefi
 static const TypeInfo TYPE_INFO[] = {{"reverb", "type", 8, "VERB "}, {"echo", "type", 6, "ECHO "}, {"pitchshift", "mode", 3, "PITCH "}, {"filter", "type", 5, "FILTER "}, {"amp", "type", 6, "DRIVE "}, {"phaser", "type", 4, "MOVE "}, {"pluck", "type", 5, "PLUCK "}, {"resonator", "type", 3, "RES "}, {"pad", "type", 2, "PAD "}, {"analog", "type", 2, "ANALOG "}, {"breath", "type", 3, "BREATH "}, {"formant", "type", 1, "FORMANT "}, {"fold", "type", 1, "FOLD "}, {"tape", "type", 4, "TAPE "}, {"comp", "type", 4, "COMP "}};
 static const TypeInfo* typeInfo(const std::string& ty, const std::string& key) { for (const TypeInfo& t : TYPE_INFO) if (ty == t.type && key == t.key) return &t; return nullptr; }
 // REVERB: a new TYPE brings its usual DECAY (a ROOM doesn't ring for 6 seconds); INFINITE stays INFINITE
+static const float VERB_DEC[13] = {0.9f, 2.5f, 6, 10, 10, 8, 8, 1.5f, 12, 5, 10, 14, 14};   // each TYPE's usual DECAY
+// where a setting starts out (REVERB's DECAY: its TYPE's usual length)
+static float defaultOf(const UiMod& u, int k) { const ModuleDef* d = u.m->def; if (d->type == "reverb" && d->params[k].key == "decay") return VERB_DEC[std::max(0, std::min(12, (int)std::lround(u.m->p[d->paramIndex("type")].load())))]; return d->params[k].def; }
 static void verbTypeSet(UiMod* u, int k, float old, float v) {
   const ModuleDef* d = u->m->def; if (d->type != "reverb" || d->params[k].key != "type" || std::lround(old) == std::lround(v)) return;
-  static const float DEC[13] = {0.9f, 2.5f, 6, 10, 10, 8, 8, 1.5f, 12, 5, 10, 14, 14}; const int di = d->paramIndex("decay"), t = std::max(0, std::min(12, (int)std::lround(v)));
-  if (di >= 0 && u->m->p[di].load() < 99.f) u->m->p[di].store(DEC[t]); }
+  const int di = d->paramIndex("decay"), t = std::max(0, std::min(12, (int)std::lround(v)));
+  if (di >= 0 && u->m->p[di].load() < 99.f) u->m->p[di].store(VERB_DEC[t]); }
 static int typeCol(PType t) { return t == PType::Audio ? 43 : t == PType::Trig ? 44 : 45; }
 
 // the ADD menu, in the web version's order (types not built yet are skipped)
@@ -1593,6 +1596,10 @@ void Ui::contextAt(float sx, float sy) {
   for (auto& r : rows) { const std::string key = r.first, lab = r.second;
     it.push_back({"MIDI LEARN: " + lab, [this, id, key] { if (UiMod* m = byId(id)) startLearn(m, key); }});
     if (mapFor(*u, key)) it.push_back({"FORGET MIDI: " + lab, [this, id, key, lab] { if (UiMod* m = byId(id)) { forgetMap(*m, key); status("MIDI: " + lab + " LET GO", 2); } }}); }
+  if (pj >= 0 && !d->params[pj].act && !recButton(d, d->params[pj])) {   // back to where it starts out
+    auto say = [this](UiMod& m, int k, float v) { const ParamDef& q = m.m->def->params[k]; return !q.opts.empty() ? q.opts[(size_t)std::max(0, std::min((int)q.opts.size() - 1, (int)std::lround(v)))] : valueText(m, k, v, eng->key.root.load()); };
+    it.push_back({"BACK TO DEFAULT: " + say(*u, pj, defaultOf(*u, pj)), [this, id, pj, say] { UiMod* m = byId(id); if (!m) return; takeOwnTempo(m, pj, *eng); const float v0 = m->m->p[pj].load(), v = defaultOf(*m, pj); verbTypeSet(m, pj, v0, v); m->m->p[pj].store(v); m->valK = pj; m->valT = 1.2f;
+      status(m->m->def->name + "  " + statusLabel(*m, m->m->def->params[pj]) + "  BACK TO " + say(*m, pj, v), 2); changed(); }}); }
   if (isPicked(id) && picked.size() > 1) {   // one of a selection: what can be done to them all
     const std::string n = std::to_string(picked.size());
     it.push_back({"DUPLICATE THE " + n + " SELECTED", [this] { if (onDuplicateMany) onDuplicateMany(picked); }});
