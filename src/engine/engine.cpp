@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <chrono>
+#include <set>
 
 namespace tb {
 
@@ -69,6 +70,11 @@ void registerDef(ModuleDef* d) {
   for (auto& q : d->params) if (q.opts.empty() && !q.act && q.step >= 1 && std::fabs(q.step - std::round(q.step)) < 1e-4f && (q.max - q.min) / q.step + 1 <= 16.5f) q.stepper = true;   // up to 16 whole numbers: a stepper
   { int end = 39; for (auto& q : d->params) if (q.opts.empty() && !q.act) end = std::max(end, 3 + (int)std::min<size_t>(11, q.label.size()) * 4 - 1 + 2 - (q.noMod ? 7 : 0));
     d->labelEnd = end; d->width += end - 39; }   // a long name widens the module rather than shortening its sliders
+  d->glides.assign(d->params.size(), 0); d->dips.assign(d->params.size(), 0);
+  if (d->cat == Cat::Voice || d->cat == Cat::Proc) for (size_t k = 0; k < d->params.size(); k++) { const ParamDef& q = d->params[k];   // sliders glide; pitches, times and whole numbers go straight there (they mean something exactly)
+    if (q.opts.empty() && !q.act && !q.noMod && q.step == 0 && !q.time && q.key != "pitch" && q.key != "start" && q.key != "len" && q.key != "pos" && q.max > q.min) d->glides[k] = 1;
+    static const std::set<std::string> DIP = {"filter type", "amp type", "comp type", "phaser type", "phaser stages", "pitchshift mode", "resonator type", "resonator rmodel", "resonator oct", "resonator notes", "tone wave", "analog type", "analog wave", "bow type", "breath type", "formant type", "echo pattern", "drone voices", "epiano type", "tape type"};
+    if (DIP.count(d->type + " " + q.key)) d->dips[k] = (d->type == "phaser" || d->type == "pitchshift") && q.key != "stages" ? 2 : 1; }   // (2: a longer one, while its delay fills)
   allDefs().push_back(d);
 }   // +8: room for the - and + beside every slider
 const ModuleDef* findDef(const std::string& type) { for (auto* d : allDefs()) if (d->type == type) return d; return nullptr; }
@@ -80,6 +86,7 @@ Module* Engine::create(const std::string& type, int id) {
   m->p.reset(new std::atomic<float>[np]); for (size_t i = 0; i < np; i++) m->p[i].store(d->params[i].def);
   m->e.assign(np, 0.f); for (size_t i = 0; i < np; i++) m->e[i] = d->params[i].def;
   m->eff.reset(new std::atomic<float>[np]); for (size_t i = 0; i < np; i++) m->eff[i].store(d->params[i].def);
+  m->eN.assign(np, -1.f); m->gl.reserve(np); m->optWas.assign(np, -1e9f);
   m->in.resize(d->ins.size()); m->out.resize(d->outs.size());
   for (auto& b : m->in) for (auto& c : b) c.fill(0.f);
   for (auto& b : m->out) for (auto& c : b) c.fill(0.f);
@@ -204,8 +211,10 @@ void Engine::block(float* L, float* R, int n) {
     struct Lap { std::chrono::steady_clock::time_point& c; Module* m; ~Lap() { const auto t = std::chrono::steady_clock::now(); m->busy += std::chrono::duration<double>(t - c).count(); c = t; } } lap{clock, m};
     const ModuleDef* d = m->def;
     // effective settings: base value plus any modulation cables
+    m->gl.clear(); bool dipping = false; const bool quiet = m->outLev[0].load(std::memory_order_relaxed) < 0.002f;   // nothing coming out: settings go straight there
     for (size_t k = 0; k < d->params.size(); k++) {
-      const ParamDef& q = d->params[k]; const float b = m->p[k].load(std::memory_order_relaxed);
+      const ParamDef& q = d->params[k]; float b = m->p[k].load(std::memory_order_relaxed);
+      if (d->dips[k]) { float& w = m->optWas[k]; if (w < -1e8f) w = b; if (w != b) { if (m->dip > 0) { dipping = true; b = w; } else { w = b; m->dipRest = (int)((d->dips[k] == 2 ? 0.045f : 0.0065f) * sr / BLOCK); } } }   // the old choice until the dip is at its bottom
       if (!q.opts.empty() || q.act) { m->e[k] = b; m->eff[k].store(b, std::memory_order_relaxed); continue; }   // (eff too: the screen reads choices from it, as STAGE's COLOUR)
       float nn = q.toNorm(b); bool modded = false;
       const bool semis = (q.key == "pitch" || q.key == "shift" || q.key == "trans") && !q.exp && q.max - q.min == 48;   // a pitch in semitones, +-24
@@ -234,6 +243,8 @@ void Engine::block(float* L, float* R, int n) {
         nn += add; modded = true;
       }
       m->e[k] = modded ? q.fromNorm(nn) : b;
+      if (d->glides[k]) { const float to = clampf(q.toNorm(m->e[k]), 0, 1); float& at = m->eN[k]; if (at < 0 || quiet) at = to; const float dn = to - at;   // at most a tenth of the way across in a block (so end to end in about 13 ms)
+        if (std::fabs(dn) > 0.004f) { const float n1 = std::fabs(dn) <= 0.1f ? to : at + (dn > 0 ? 0.1f : -0.1f); m->gl.push_back({(int)k, at, n1, m->e[k]}); at = n1; } else at = to; }
       m->eff[k].store(m->e[k], std::memory_order_relaxed);
     }
     // audio inputs: the sum of every open cable into each input
@@ -255,14 +266,19 @@ void Engine::block(float* L, float* R, int n) {
     EventQueue q = m->events; m->events.n = 0;
     int idx[MAX_EVENTS]; for (int i = 0; i < q.n; i++) { int j = i; while (j > 0 && q.ev[idx[j - 1]].offset > q.ev[i].offset) { idx[j] = idx[j - 1]; j--; } idx[j] = i; }   // in time order
     int at = 0;
+    auto part = [&](int a, int b) {   // (settings on the move: in short runs, a little further each time)
+      if (m->gl.empty()) { pos = a; m->render(a, b); return; }
+      for (int i = a; i < b;) { const int j = std::min(b, (i / 8 + 1) * 8); for (auto& g : m->gl) { const float u = (float)j / n; m->e[g.k] = u >= 1 && std::fabs(g.n1 - clampf(d->params[g.k].toNorm(g.to), 0, 1)) < 1e-6f ? g.to : d->params[g.k].fromNorm(g.n0 + (g.n1 - g.n0) * u); } pos = i; m->render(i, j); i = j; } };
     for (int ii = 0; ii < q.n; ii++) { const int i = idx[ii]; const int off = std::min(std::max(q.ev[i].offset, 0), n - 1);
-      if (off > at) { pos = at; m->render(at, off); at = off; }
+      if (off > at) { part(at, off); at = off; }
       pos = at;
       if (q.port[i] == KEY_PORT) continue;   // the KEY socket's pulses only show on the cable
       if (q.port[i] == SWITCH_PORT) { const int a = q.ev[i].sw >= 0 ? q.ev[i].sw : 2; m->mute.store(a == 0 ? true : a == 1 ? false : !m->mute.load()); continue; }   // the SWITCH socket: on, off, or over; any other trigger turns it over
       if (q.port[i] == 0 && q.ev[i].vel > 0 && q.ev[i].note > 0) m->waveHz = std::max(30.f, mtof(q.ev[i].note));
+      for (auto& g : m->gl) m->e[g.k] = g.to;   // (a note starts with the settings as they've been set, not part way there)
       m->trig(q.port[i], q.ev[i]); }
-    if (at < n) { pos = at; m->render(at, n); }
+    if (at < n) part(at, n);
+    for (auto& g : m->gl) m->e[g.k] = d->params[g.k].fromNorm(g.n1);
     if (d->lpCut >= 0 && !m->out.empty()) {   // CUTOFF and RES (fully open: nothing)
       const float fc = m->e[d->lpCut], rs = m->e[d->lpRes];
       if (fc < 19500 || rs > 0.01f) {   // moved from where it was to where it is now across the block, re-tuned every 8 samples (it jumped once a block: a zipper when swept)
@@ -293,7 +309,10 @@ void Engine::block(float* L, float* R, int n) {
       const bool holds = d->cat == Cat::Voice || d->type == "looper" || d->type == "stretch";
       if (m->quietT > 0.3f || m->retireT > (holds ? 1.f : 20.f)) for (auto& k : cables) if (k.from == m->id && !k.dieAtZero) { k.gt = 0; k.dieAtZero = true; } }
     const bool silent = (m->mute.load(std::memory_order_relaxed) && d->cat != Cat::Out) || (anySolo && d->cat == Cat::Voice && !m->solo.load(std::memory_order_relaxed));
-    if (silent) { for (auto& o : m->out) for (auto& ch : o) std::fill(ch.begin(), ch.begin() + n, 0.f); for (auto& lv : m->outLev) lv.store(0, std::memory_order_relaxed); }
+    if (dipping || m->dip < 1) { const bool rest = !dipping && m->dipRest > 0; if (rest) m->dipRest--; const float d0 = m->dip, d1 = rest ? 0.f : clampf(d0 + (dipping ? -1.f : 1.f) * n / sr / 0.004f, 0, 1); m->dip = d1; for (auto& o : m->out) for (auto& ch : o) for (int i = 0; i < n; i++) ch[i] *= d0 + (d1 - d0) * (i + 1) / n; }
+    if (m->t <= n / sr * 1.5) m->muteNow = silent ? 0.f : 1.f;   // (its first block: as it is, at once)
+    if (m->muteNow != (silent ? 0.f : 1.f)) { const float g0 = m->muteNow, g1 = clampf(g0 + (silent ? -1.f : 1.f) * n / sr / 0.008f, 0, 1); m->muteNow = g1; for (auto& o : m->out) for (auto& ch : o) for (int i = 0; i < n; i++) ch[i] *= g0 + (g1 - g0) * (i + 1) / n; }
+    else if (silent) { for (auto& o : m->out) for (auto& ch : o) std::fill(ch.begin(), ch.begin() + n, 0.f); for (auto& lv : m->outLev) lv.store(0, std::memory_order_relaxed); }
     if (d->scope && !m->out.empty()) { if (m->waveAt >= 60 && m->waveWait < -12000 && m->wavePk < 2e-4f && m->waveWait > -1000000) { for (auto& q : m->wave) q.store(0, std::memory_order_relaxed); m->waveWait = -1000001; }   // gone quiet: flat, and ready for the next sound
       if (m->waveWait < -2000000) m->waveWait = -1000001;
       // the displays: starts where the sound rises past a fifth of its height, so the picture holds still, and clicks far apart are caught rather than the silence between; about 20 a second

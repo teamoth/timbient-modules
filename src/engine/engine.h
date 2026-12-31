@@ -60,6 +60,7 @@ struct ModuleDef {
   int labelEnd = 39;   // where its sliders start: after its longest name (the module is widened to keep its sliders full length)
   int keyIdx = -1, scaleIdx = -1;   // sequencers: their own KEY and SCALE (0 = GLOBAL, the session's)
   int lpCut = -1, lpRes = -1;   // GRAIN LOOPER, STRETCH, TAPE LOOP, NOISE CLICK, WAVEFOLD: CUTOFF and RES, a low-pass the engine puts on their output
+  std::vector<char> glides, dips;   // which settings glide, and which choices switch in a dip (see registerDef)
   int panIdx = -1;   // PAN: every module with an audio output (but MIXER, which pans each channel) has one, added last
   int paramIndex(const std::string& k) const { for (size_t i = 0; i < params.size(); i++) if (params[i].key == k) return (int)i; return -1; }
   int inIndex(const std::string& n) const { for (size_t i = 0; i < ins.size(); i++) if (ins[i].name == n) return (int)i; return -1; }
@@ -84,6 +85,9 @@ public:
   int id = 0;
   // settings: base values written by the screen thread, read by the audio thread
   std::unique_ptr<std::atomic<float>[]> p;
+  std::vector<float> eN; struct Glide { int k; float n0, n1, to; }; std::vector<Glide> gl;   // a slider that jumps (a MIDI knob, a square LFO, a tap) moves there over a few milliseconds instead: where each is (0..1), and those on the way this block
+  std::vector<float> optWas; float dip = 1; int dipRest = 0;   // a choice that changes the sound outright (TYPE...): it waits for a very short dip, so the switch doesn't click
+  float muteNow = 1;               // ON / M and SOLO, faded over a few milliseconds
   std::vector<float> e;            // effective values this block (base + modulation), audio thread only
   std::unique_ptr<std::atomic<float>[]> eff;   // the same, published for the screen (a modulated slider shows where it really is)
   // audio buffers: [port][channel][sample]

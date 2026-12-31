@@ -21,10 +21,14 @@ struct AP {   // a diffuser: smears a sound into many small echoes without colou
   float run(float x, float extra = 0) { const float z = readCubic(d, std::max(2.f, n + extra) - 1); const float w = x + g * z; d.write(w); return z - g * w; }
 };
 
+// a gain (or how much of a filter) on its way to a new value, a little each sample: FREEZE, DECAY and the like change what goes round without a click
+static inline void ease(float& v, float to) { if (v != to) { v += (to - v) * 0.005f; if (std::fabs(to - v) < 1e-4f) v = to; } }
+
 // ---- the network: eight lines, each read, filtered, scaled for the decay, mixed and written back ----
 struct FDN {
   static constexpr int N = 8;
-  DelayLine d[N]; float len[N] = {}, g[N] = {}, lp[N] = {}, hp[N] = {};
+  DelayLine d[N]; float len[N] = {}, was[N] = {}, g[N] = {}, gn[N] = {}, fm = 1, lp[N] = {}, hp[N] = {};   // was: how long each was a moment ago (they stretch smoothly from one to the other)
+  void setLen(int i, float v) { was[i] = len[i] > 0 ? len[i] : v; len[i] = v; }
   float m0[N] = {}, m1[N] = {};   // the drift at the start and end of this block (in samples)
   double ph[N] = {}; float rate[N] = {}, wander[N] = {};
   void init(float maxSec, float sr) { for (int i = 0; i < N; i++) { d[i].init(maxSec, sr); rate[i] = 0.07f + 0.053f * i; ph[i] = 0.137 * i; } }
@@ -38,13 +42,13 @@ struct FDN {
   // one sample: inL feeds the even lines, inR the odd ones; f = how far through the block (for the drift)
   inline void tick(float inL, float inR, float& oL, float& oR, float f, float aLP, float aHP, bool filt, bool limit) {
     float y[N];
-    for (int i = 0; i < N; i++) { const float md = m0[i] + (m1[i] - m0[i]) * f; y[i] = md == 0.f && len[i] == std::floor(len[i]) ? d[i].read(len[i] - 1) : readCubic(d[i], std::max(2.f, len[i] + md) - 1); }
+    for (int i = 0; i < N; i++) { const float md = m0[i] + (m1[i] - m0[i]) * f, ln = was[i] == len[i] ? len[i] : was[i] + (len[i] - was[i]) * f; y[i] = md == 0.f && ln == std::floor(ln) ? d[i].read(ln - 1) : readCubic(d[i], std::max(2.f, ln + md) - 1); }
     oL = 0.5f * (y[0] - y[2] + y[4] - y[6] + 0.5f * (y[1] - y[7]));   // listen at different lines on each side: a wide sound
     oR = 0.5f * (y[1] - y[3] + y[5] - y[7] + 0.5f * (y[2] - y[6]));
-    float x[N];
-    for (int i = 0; i < N; i++) { float v = y[i];
-      if (filt) { lp[i] += aLP * (v - lp[i]); v = lp[i]; hp[i] += aHP * (v - hp[i]); v -= hp[i]; }   // TONE and LOW CUT, every trip round
-      x[i] = v * g[i]; }
+    float x[N]; ease(fm, filt ? 1.f : 0.f);
+    for (int i = 0; i < N; i++) { float v = y[i]; ease(gn[i], g[i]);
+      if (fm > 0) { lp[i] += aLP * (v - lp[i]); hp[i] += aHP * (lp[i] - hp[i]); v += (lp[i] - hp[i] - v) * fm; }   // TONE and LOW CUT, every trip round
+      x[i] = v * gn[i]; }
     for (int h = 1; h < N; h <<= 1) for (int i = 0; i < N; i += h * 2) for (int j = i; j < i + h; j++) { const float a = x[j], b = x[j + h]; x[j] = a + b; x[j + h] = a - b; }   // every line into every other, keeping the energy
     for (int i = 0; i < N; i++) { float v = x[i] * 0.35355339f + ((i & 1) ? inR : inL); if (limit) v = softLimit(v); d[i].write(sane(v)); }
   }
@@ -52,7 +56,7 @@ struct FDN {
 
 // ---- the plate tank ----
 struct Tank {
-  DelayLine pre; AP inAp[4]; AP mAp[2], ap2[2]; DelayLine dl1[2], dl2[2]; float n1[2] = {}, n2[2] = {}, lp[2] = {}, hp[2] = {}, bw = 0, fbk[2] = {};
+  DelayLine pre; AP inAp[4]; AP mAp[2], ap2[2]; DelayLine dl1[2], dl2[2]; float n1[2] = {}, n2[2] = {}, lp[2] = {}, hp[2] = {}, bw = 0, fbk[2] = {}, gn = 0, fm = 1;
   double ph[4] = {0, 0.3, 0.55, 0.8}; float drift[4] = {}, dTo[4] = {}; Smooth size; float sr = 48000;
   float sc() const { return sr / 29761.f; }
   void init(float sr_) {
@@ -70,7 +74,7 @@ struct Tank {
   }
   // diff: how much the input is smeared first (PLATE more); mot: MOTION
   inline void tick(float x, float& oL, float& oR, float g, float aLP, float aHP, bool filt, bool limit, float mot, float diff) {
-    const float s0 = sc(), S = size.tick(), k2 = s0 * S;
+    const float s0 = sc(), S = size.tick(), k2 = s0 * S; ease(gn, g); ease(fm, filt ? 1.f : 0.f);
     bw += 0.7f * (x - bw); float v = bw;
     for (int i = 0; i < 4; i++) { inAp[i].g = (i < 2 ? 0.75f : 0.625f) * diff; v = inAp[i].run(v); }
     for (int k = 0; k < 4; k++) { ph[k] += (0.11 + k * 0.067) / sr; if (ph[k] >= 1) ph[k] -= 1; }
@@ -81,10 +85,10 @@ struct Tank {
       float t = v + fbk[1 - h];
       mAp[h].n = (h ? 908 : 672) * k2; t = mAp[h].run(t, wob);
       dl1[h].write(t); n1[h] = (h ? 4217 : 4453) * k2; t = readCubic(dl1[h], std::max(2.f, n1[h] + mot * std::sin((float)(ph[h + 2] * TAU)) * 6 * s0) - 1);
-      if (filt) { lp[h] += aLP * (t - lp[h]); t = lp[h]; hp[h] += aHP * (t - hp[h]); t -= hp[h]; }
-      t *= g;
+      if (fm > 0) { lp[h] += aLP * (t - lp[h]); hp[h] += aHP * (lp[h] - hp[h]); t += (lp[h] - hp[h] - t) * fm; }
+      t *= gn;
       ap2[h].n = (h ? 2656 : 1800) * k2; t = ap2[h].run(t);
-      dl2[h].write(t); n2[h] = (h ? 3163 : 3720) * k2; t = readCubic(dl2[h], std::max(2.f, n2[h]) - 1) * g;
+      dl2[h].write(t); n2[h] = (h ? 3163 : 3720) * k2; t = readCubic(dl2[h], std::max(2.f, n2[h]) - 1) * gn;
       fbk[h] = limit ? softLimit(t) : t;
       const float tap = dl1[h].read(n1[h] * 0.37f) + dl1[h].read(n1[h] * 0.81f) - dl2[h].read(n2[h] * 0.55f);
       (h ? oL : oR) += tap; (h ? oR : oL) -= 0.4f * dl2[h].read(n2[h] * 0.21f);
@@ -109,13 +113,13 @@ struct Shifter {
 // ---- DENSE: sixteen lines, each with a little diffuser of its own, and three decay times (lows, mids, highs) ----
 struct Dense {
   static constexpr int N = 16;
-  DelayLine d[N]; AP ap[N]; float len[N] = {}, gl[N] = {}, gm[N] = {}, gh[N] = {}, lo[N] = {}, mi[N] = {};
+  DelayLine d[N]; AP ap[N]; float len[N] = {}, was[N] = {}, gl[N] = {}, gm[N] = {}, gh[N] = {}, nl[N] = {}, nm[N] = {}, nh[N] = {}, lo[N] = {}, mi[N] = {};
   float m0[N] = {}, m1[N] = {}; double ph[N] = {}; float rate[N] = {}, wander[N] = {};
   void init(float maxSec, float sr) { for (int i = 0; i < N; i++) { d[i].init(maxSec, sr); ap[i].d.init(0.02f, sr); rate[i] = 0.05f + 0.031f * i; ph[i] = 0.071 * i; } }
   void clear() { for (int i = 0; i < N; i++) { d[i].clear(); ap[i].d.clear(); lo[i] = mi[i] = 0; } }
   void setLens(float k, float sr, bool still) {
     static const float base[N] = {1.0f, 1.07f, 1.13f, 1.21f, 1.29f, 1.37f, 1.43f, 1.53f, 1.61f, 1.71f, 1.79f, 1.87f, 1.97f, 2.09f, 2.17f, 2.29f};
-    for (int i = 0; i < N; i++) { const float v = k * base[(i * 7) & 15] * sr; len[i] = still ? std::round(v) : v; ap[i].n = std::round((0.0023f + 0.00041f * i) * sr * std::min(1.5f, k / 0.06f)); ap[i].g = 0.5f; }
+    for (int i = 0; i < N; i++) { const float v = k * base[(i * 7) & 15] * sr; { const float to = still ? std::round(v) : v; was[i] = len[i] > 0 ? len[i] : to; len[i] = to; } ap[i].n = std::round((0.0023f + 0.00041f * i) * sr * std::min(1.5f, k / 0.06f)); ap[i].g = 0.5f; }
   }
   // t60 for the mids; lows and highs as multiples of it
   void setDecay(float t60, float lowMul, float hiMul, float sr, bool inf) {
@@ -131,10 +135,10 @@ struct Dense {
     float x[N]; oL = oR = 0;
     for (int i = 0; i < N; i++) {
       const float md = m0[i] + (m1[i] - m0[i]) * f;
-      float y = md == 0.f && len[i] == std::floor(len[i]) ? d[i].read(len[i] - 1) : readCubic(d[i], std::max(2.f, len[i] + md) - 1);
+      const float ln = was[i] == len[i] ? len[i] : was[i] + (len[i] - was[i]) * f; float y = md == 0.f && ln == std::floor(ln) ? d[i].read(ln - 1) : readCubic(d[i], std::max(2.f, ln + md) - 1);
       if (i & 1) oR += (i & 2) ? -y : y; else oL += (i & 2) ? -y : y;
       lo[i] += aLo * (y - lo[i]); mi[i] += aHi * (y - mi[i]);   // the lows, and everything below the highs
-      x[i] = lo[i] * gl[i] + (mi[i] - lo[i]) * gm[i] + (y - mi[i]) * gh[i];
+      ease(nl[i], gl[i]); ease(nm[i], gm[i]); ease(nh[i], gh[i]); x[i] = lo[i] * nl[i] + (mi[i] - lo[i]) * nm[i] + (y - mi[i]) * nh[i];
     }
     oL *= 0.3f; oR *= 0.3f;
     for (int h = 1; h < N; h <<= 1) for (int i = 0; i < N; i += h * 2) for (int j = i; j < i + h; j++) { const float a = x[j], b = x[j + h]; x[j] = a + b; x[j + h] = a - b; }
@@ -236,7 +240,7 @@ struct Reverb : Module {
   enum { TYPE, DECAY, SIZE, PRE, TONE, LOWCUT, MOTION, SHIFT, AMOUNT, SPREAD, FREEZE, WIDTH, MIX, LOWDEC, HIDEC, FALL, BLUR, TILT, HOLD, DRIVE, WOW, DENSITY, SCATTER };
   FDN net, swell; Tank tank; Shifter4 shL, shR, shD; DelayLine pdl[2]; AP diff[2][4];
   Dense dense; Shifter4 p4[4]; Spectral spec; Swarm swarm; DelayLine tape; double wowPh = 0, flutPh = 0; float wowDrift = 0, wowTo = 0, wowRate = 0.45f, tapeLp[2] = {}, tapeHp[2] = {}, pz[4] = {};
-  Smooth dry, wet, pd, sz, spr; float outLP = 1, outHP = 0, oz[2][2] = {}, sz2[4] = {}; float shEnv = 0, fbL = 0, fbR = 0, frzRms = 0, frzG = 1, holdLeft = 0, inEnv = 0, xf = 1;
+  Smooth dry, wet, pd, sz, spr; float outLP = 1, outHP = 0, lpNow = 1, hpNow = 0, oz[2][2] = {}, sz2[4] = {}; float shEnv = 0, fbL = 0, fbR = 0, frzRms = 0, frzG = 1, holdLeft = 0, inEnv = 0, xf = 1;
   int cur = -1, want = HALL; bool fading = false;
   static constexpr float MAXLINE = 1.6f;
   void prepare() override {
@@ -249,6 +253,7 @@ struct Reverb : Module {
     cur = -1;
   }
   static float hallScale(float s, int ty) { return ty == PLATE ? 0.3f + s * 0.55f : 0.4f + s * 1.8f; }
+  float inGate = 1, fzStep = 0, tapeG = 0; float gate(bool fz) { inGate = clampf(inGate + (fz ? -fzStep : fzStep), 0, 1); return inGate; }   // FREEZE shuts what comes in out over a hundredth of a second (cut dead, it left a click going round for ever)
   bool frozen() const { return e[FREEZE] > 0.5f || eng->freeze.load(std::memory_order_relaxed); }
   void trig(int port, const Event&) override { if (port == 1) p[FREEZE].store(p[FREEZE].load() > 0.5f ? 0.f : 1.f); }   // FREEZE in: each trigger flips it
 
@@ -265,8 +270,8 @@ struct Reverb : Module {
       default: { const float k = 0.04f * (0.6f + s * 1.6f); for (int i = 0; i < 8; i++) L[i] = k * base[i]; break; }   // SHIMMER, BLOOM
     }
     const bool still = std::fabs(sz.t - sz.v) < 1e-4f && std::fabs(spr.t - spr.v) < 1e-4f;   // whole samples once SIZE is still (nothing lost between them); in between while it moves, so it glides
-    for (int i = 0; i < 8; i++) { const float v = std::min(MAXLINE * 0.98f, L[i]) * sr; net.len[i] = still ? std::round(v) : v; }
-    if (ty == BLOOM) for (int i = 0; i < 8; i++) swell.len[i] = std::round(0.018f * base[(i + 3) & 7] * (0.7f + s) * sr);
+    for (int i = 0; i < 8; i++) { const float v = std::min(MAXLINE * 0.98f, L[i]) * sr; net.setLen(i, still ? std::round(v) : v); }
+    if (ty == BLOOM) for (int i = 0; i < 8; i++) swell.setLen(i, std::round(0.018f * base[(i + 3) & 7] * (0.7f + s) * sr));
     // input smearing: ROOM short and light, CATHEDRAL long and thick, NEBULA as much as SPREAD says
     static const float dl[4] = {0.0047f, 0.0036f, 0.0127f, 0.0093f};
     const float dk = ty == ROOM ? 0.6f : ty == CATHEDRAL ? 4.5f : ty == NEBULA ? 3.f : 1.5f;
@@ -281,7 +286,7 @@ struct Reverb : Module {
     want = std::max(0, std::min(NTYPES - 1, (int)std::lround(e[TYPE])));
     if (cur < 0) { cur = want; xf = 1; }   /* (no clearing: prepare() has just made every line, empty. Clearing them all here, on the sound thread, made the first block late as a session or blend began) */
     if (want != cur && !fading) fading = true;   // a new TYPE: the old tail fades out quickly, then the new one starts clean
-    const int ty = cur; const bool fz = frozen();
+    const int ty = cur; const bool fz = frozen(); fzStep = 1 / (0.01f * sr);
     const bool inf = e[DECAY] >= 99.f;
     const float T60 = e[DECAY];
     sz.t = e[SIZE]; const float S = sz.v;   // SIZE moves slowly (the lines stretch rather than jump)
@@ -305,7 +310,7 @@ struct Reverb : Module {
       for (int i = a; i < b; i++) {
         const float d = dry.tick(), w = wet.tick(), pdt = pd.tick();
         const float x0 = 0.5f * (in[0][0][i] + in[0][1][i]);
-        pdl[0].write(x0); const float x = fz ? 0.f : (pdt >= 1 ? pdl[0].read(pdt) : x0);
+        pdl[0].write(x0); const float x = gate(fz) * (pdt >= 1 ? pdl[0].read(pdt) : x0);
         float oL, oR; tank.tick(x, oL, oR, g, aLP, aHP, filt, inf || fz, m, diffAmt);
         finish(i, oL * 0.5f * lvl, oR * 0.5f * lvl, d, w, wd);
       }
@@ -336,19 +341,19 @@ struct Reverb : Module {
       if (ty == FROZEN) { const float lv = std::max(std::fabs(xl), std::fabs(xr)); inEnv = lv > inEnv ? lv : inEnv * 0.9995f; }
       pdl[0].write(xl); pdl[1].write(xr);
       if (pdt >= 1) { xl = pdl[0].read(pdt); xr = pdl[1].read(pdt); }
-      if (fz) xl = xr = 0;
+      { const float gt = gate(fz); xl *= gt; xr *= gt; }
       for (int k = 0; k < 4; k++) { xl = diff[0][k].run(xl); xr = diff[1][k].run(xr); }
       xl *= 0.35f; xr *= 0.35f;
-      if (ty == SHIMMER && !fz) {   // the tail, shifted, goes back in: each trip round it climbs (or falls) again
+      if (ty == SHIMMER && inGate > 0) {   // the tail, shifted, goes back in: each trip round it climbs (or falls) again
         float sl = shL.run(fbL, SH[si][0]), sr2 = SH[si][1] > 0 ? shD.run(fbR, SH[si][1]) : shR.run(fbR, SH[si][0]);
         // the shifted part is always darkened and trimmed (even on INFINITE), or each octave up would climb out of hearing
         sz2[0] += shA * (sl - sz2[0]); sl = sz2[0]; sz2[1] += shH * (sl - sz2[1]); sl -= sz2[1];
         sz2[2] += shA * (sr2 - sz2[2]); sr2 = sz2[2]; sz2[3] += shH * (sr2 - sz2[3]); sr2 -= sz2[3];
         shEnv += (std::fabs(fbL) + std::fabs(fbR) - shEnv) * 0.0005f;
-        const float k = amt * 0.55f / (1 + std::max(0.f, shEnv - 0.3f) * 6);   // if it builds up too far, it backs off
+        const float k = inGate * amt * 0.55f / (1 + std::max(0.f, shEnv - 0.3f) * 6);   // if it builds up too far, it backs off
         xl += sl * k; xr += sr2 * k;
       }
-      if (ty == BLOOM && !fz) { float sl, sr2; swell.tick(xl, xr, sl, sr2, f, 1.f, 0.f, false, fz); xl = sl * 0.6f; xr = sr2 * 0.6f; }
+      if (ty == BLOOM && inGate > 0) { float sl, sr2; swell.tick(xl, xr, sl, sr2, f, 1.f, 0.f, false, fz); xl = sl * 0.6f * inGate; xr = sr2 * 0.6f * inGate; }
       if (ty == FROZEN && (holdLeft <= 0 && !inf)) { xl *= 0; xr *= 0; }   // the gate has shut: nothing new comes in until the next sound
       float oL, oR; net.tick(xl, xr, oL, oR, f, aLP, aHP, filt && ty != FROZEN, netInf || ty == SHIMMER);
       fbL = oL; fbR = oR;
@@ -381,7 +386,7 @@ struct Reverb : Module {
     const float aLo = onePoleA(250, sr), aHi = onePoleA(3500, sr);
     // TAPE SPACE: the tape loop's three heads, its speed wobbling (WOW), and how hard it's driven (SATURATE)
     const float tT = 0.12f + S * 0.9f, wowD = e[WOW], drive = 1 + e[DRIVE] * e[DRIVE] * 24;
-    const float tg = inf || fz ? 0.97f : std::min(0.97f, std::pow(10.f, -3.f * tT / std::max(0.1f, T60)));
+    const float tgTo = inf || fz ? 0.97f : std::min(0.97f, std::pow(10.f, -3.f * tT / std::max(0.1f, T60)));
     if (ty == TAPE) { if (rng.uni() < (float)n / sr * 0.7f) wowTo = rng.uni() * 2 - 1;   // the tape's speed wanders: a new place to drift towards now and then, reached slowly
       wowRate = 0.38f + 0.12f * wowDrift; net.drift(mot * 0.0015f * sr, n, sr, rng); }
     if (ty == SWARM) net.drift(mot * 0.0018f * sr, n, sr, rng);
@@ -395,17 +400,17 @@ struct Reverb : Module {
       const float d = dry.tick(), w = wet.tick(), pdt = pd.tick();
       float xl = in[0][0][i], xr = in[0][1][i];
       pdl[0].write(xl); pdl[1].write(xr); if (pdt >= 1) { xl = pdl[0].read(pdt); xr = pdl[1].read(pdt); }
-      if (fz) xl = xr = 0;
+      { const float gt = gate(fz); xl *= gt; xr *= gt; }
       for (int k = 0; k < 4; k++) { xl = diff[0][k].run(xl); xr = diff[1][k].run(xr); }
       xl *= 0.35f; xr *= 0.35f;
       float L = 0, R = 0;
       if (ty == GRAND || ty == PRISM) {
-        if (ty == PRISM && !fz) {   // climbing (SHIFT, by SHIMMER) and falling an octave (by FALL) at the same time
+        if (ty == PRISM && inGate > 0) {   // climbing (SHIFT, by SHIMMER) and falling an octave (by FALL) at the same time
           float up = p4[0].run(fbL, SH[si][0]) + p4[1].run(fbR, SH[si][1] > 0 ? SH[si][1] : SH[si][0]), dn = p4[2].run(fbL + fbR, 0.5f);
           pz[0] += shA * (up - pz[0]); up = pz[0]; pz[1] += shH * (up - pz[1]); up -= pz[1];
           pz[2] += shA * (dn - pz[2]); dn = pz[2]; pz[3] += shH * (dn - pz[3]); dn -= pz[3];
           shEnv += (std::fabs(fbL) + std::fabs(fbR) - shEnv) * 0.0005f;
-          const float back = 1 / (1 + std::max(0.f, shEnv - 0.3f) * 6), ku = e[AMOUNT] * 0.3f * back, kd = e[FALL] * 0.35f * back;
+          const float back = inGate / (1 + std::max(0.f, shEnv - 0.3f) * 6), ku = e[AMOUNT] * 0.3f * back, kd = e[FALL] * 0.35f * back;
           xl += up * ku + dn * kd; xr += up * ku - dn * kd * 0.3f; }
         dense.tick(xl, xr, L, R, f, aLo, aHi, inf || fz || ty == PRISM);
       } else if (ty == TAPE) {
@@ -415,16 +420,16 @@ struct Reverb : Module {
         wowPh += wowRate / sr; if (wowPh >= 1) wowPh -= 1; flutPh += 6.1 / sr; if (flutPh >= 1) flutPh -= 1; wowDrift += (wowTo - wowDrift) * (1.5f / sr);
         const float wob = wowD * (std::sin((float)(wowPh * TAU)) * 0.0028f + std::sin((float)(flutPh * TAU)) * 0.00006f + wowDrift * 0.0035f) * sr;
         const float h1 = readCubic(tape, std::max(2.f, tT * 0.33f * sr + wob)), h2 = readCubic(tape, std::max(2.f, tT * 0.62f * sr + wob * 1.1f)), h3 = readCubic(tape, std::max(2.f, tT * sr + wob * 1.2f));
-        float fb = (h1 * 0.25f + h2 * 0.3f + h3 * 0.45f) * tg;
+        ease(tapeG, tgTo); float fb = (h1 * 0.25f + h2 * 0.3f + h3 * 0.45f) * tapeG;
         tapeLp[0] += tapeHz * (fb - tapeLp[0]); fb = tapeLp[0]; tapeHp[0] += tapeHpA * (fb - tapeHp[0]); fb -= tapeHp[0];
         float v = softLimit(((xl + xr) * 0.7f + fb) * drive) / std::pow(drive, 0.95f);   // SATURATE: driven harder (and brought back down part of the way), so it rounds and thickens
         tapeLp[1] += tapeBw * (v - tapeLp[1]); v = tapeLp[1]; tape.write(sane(v));   // the tape's own bandwidth: the saturation's harshest edges never make it on
         float nl, nr; net.tick(h1 * 0.5f + h3 * 0.3f, h2 * 0.5f + h3 * 0.3f, nl, nr, f, aLP, aHP, !(inf || fz), true);
         L = (h1 * 0.4f + h3 * 0.25f) + nl * 1.2f; R = (h2 * 0.4f + h3 * 0.25f) + nr * 1.2f;
       } else {   // SWARM: the tail, then a cloud of grains from it; some of the cloud goes back into the tail
-        float tl, tr2; const float gfb = inf || fz ? 0.f : 0.15f; net.tick(xl + fbL * gfb, xr + fbR * gfb, tl, tr2, f, aLP, aHP, !(inf || fz), true);
+        float tl, tr2; const float gfb = inf ? 0.f : 0.15f * inGate; net.tick(xl + fbL * gfb, xr + fbR * gfb, tl, tr2, f, aLP, aHP, !(inf || fz), true);
         float gl, gr; swarm.tick(tl, tr2, gl, gr, sr, grains, S, e[SCATTER]);
-        gl *= 0.55f; gr *= 0.55f; fbL = fz ? 0.f : gl; fbR = fz ? 0.f : gr;
+        gl *= 0.55f; gr *= 0.55f; fbL = gl; fbR = gr;
         L = tl * 0.35f + gl; R = tr2 * 0.35f + gr; }
       if (ty == GRAND || ty == PRISM) { fbL = L; fbR = R; }
       if (ty == SWARM) { L = softLimit(L * lvl); R = softLimit(R * lvl); finish(i, L, R, d, w, wd); } else finish(i, L * lvl, R * lvl, d, w, wd);
@@ -432,10 +437,12 @@ struct Reverb : Module {
   }
   // WIDTH, the type change fade, and the mix
   inline void finish(int i, float L, float R, float d, float w, float wd) {
-    if (outLP < 1.f || outHP > 0.f) { oz[0][0] += outLP * (L - oz[0][0]); L = oz[0][0]; oz[0][1] += outHP * (L - oz[0][1]); L -= oz[0][1];
-      oz[1][0] += outLP * (R - oz[1][0]); R = oz[1][0]; oz[1][1] += outHP * (R - oz[1][1]); R -= oz[1][1]; }
+    lpNow += (outLP - lpNow) * 0.004f; if (outLP - lpNow < 1e-4f && lpNow - outLP < 1e-4f) lpNow = outLP; hpNow += (outHP - hpNow) * 0.004f; if (hpNow < 1e-7f) hpNow = 0;   // (they come and go with FREEZE: smoothly)
+    if (lpNow >= 1.f && hpNow <= 0.f) { oz[0][0] = L; oz[1][0] = R; }
+    else { oz[0][0] += lpNow * (L - oz[0][0]); L = oz[0][0]; oz[0][1] += hpNow * (L - oz[0][1]); L -= oz[0][1];
+      oz[1][0] += lpNow * (R - oz[1][0]); R = oz[1][0]; oz[1][1] += hpNow * (R - oz[1][1]); R -= oz[1][1]; }
     const float mid = 0.5f * (L + R), side = 0.5f * (L - R) * wd; L = mid + side; R = mid - side;
-    if (fading) { xf -= 1.f / (0.03f * sr); if (xf <= 0) { xf = 0; fading = false; cur = want; clearAll(); setLines(cur, sz.v); tank.size.snap(hallScale(sz.v, cur)); } }
+    if (fading) { xf -= 1.f / (0.03f * sr); if (xf <= 0) { xf = 0; fading = false; cur = want; clearAll(); setLines(cur, sz.v); setLines(cur, sz.v); tank.size.snap(hallScale(sz.v, cur)); } }
     else if (xf < 1) xf = std::min(1.f, xf + 1.f / (0.03f * sr));
     const float g = w * xf;
     out[0][0][i] = in[0][0][i] * d + sane(L) * g; out[0][1][i] = in[0][1][i] * d + sane(R) * g;
