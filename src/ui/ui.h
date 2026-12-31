@@ -378,7 +378,8 @@ private:
   // cables as curves you can touch
  public:
   bool cableEnds(const UiCable& c, float& ax, float& ay, float& bx, float& by);
-  int cableAt(int wx, int wy, float maxD, bool audioOnly = false);
+  bool fitsInto(const ModuleDef* md, const UiCable& c, int& ii, int& oi);   // can this kind of module be dropped into this cable, and by which of its sockets
+  int cableAt(int wx, int wy, float maxD, const std::function<bool(const UiCable&)>& ok = nullptr);
   std::string cableName(const UiCable& c);
  private:
   UiCable sel{}; float selT = 0;      // a cable tapped: shown brighter for a moment

@@ -123,6 +123,9 @@ void Ui::removeGently(UiMod* u) {
   const bool fx = !d->ins.empty() && d->ins[0].type == PType::Audio && !d->outs.empty() && d->outs[0].type == PType::Audio;
   if (fx) { std::vector<UiCable> ins, outs; for (auto& c : cables) { if (c.to == id && c.type == PType::Audio && c.toPort == 0) ins.push_back(c); if (c.from == id && c.type == PType::Audio && c.fromPort == 0) outs.push_back(c); }
     for (auto& a : ins) for (auto& b : outs) { UiMod *s = byId(a.from), *t = byId(b.to); if (s && t) connect(s, a.fromPort, t, b.toPort); } }
+  if (const int ni = d->inIndex("NOTES IN"), no = d->outIndex("NOTES OUT"); ni >= 0 && no >= 0) {   // TRIG TOOLS and NOTE LOOPER: what they stood between is joined up again
+    std::vector<UiCable> ins, outs; for (auto& c : cables) { if (c.to == id && c.type == PType::Trig && c.toPort == ni) ins.push_back(c); if (c.from == id && c.type == PType::Trig && c.fromPort == no) outs.push_back(c); }
+    for (auto& a : ins) for (auto& b : outs) { UiMod *s = byId(a.from), *t = byId(b.to); if (s && t) connect(s, a.fromPort, t, b.toPort); } }
   cables.erase(std::remove_if(cables.begin(), cables.end(), [&](const UiCable& c) { return c.from == id || c.to == id; }), cables.end());
   eng->retire(id);
   mods.erase(std::remove_if(mods.begin(), mods.end(), [&](const std::unique_ptr<UiMod>& p) { return p.get() == u; }), mods.end());
@@ -349,9 +352,9 @@ bool Ui::cableEnds(const UiCable& cb, float& ax, float& ay, float& bx, float& by
   else { bx = (float)inJackX(*b); by = (float)(b->y + inY(*b, cb.toPort)); }
   return true;
 }
-int Ui::cableAt(int wx, int wy, float maxD, bool audioOnly) {   // the nearest cable within maxD pixels, or -1
+int Ui::cableAt(int wx, int wy, float maxD, const std::function<bool(const UiCable&)>& ok) {   // the nearest cable (of those that will do) within maxD pixels, or -1
   int best = -1; float bd = maxD;
-  for (size_t k = 0; k < cables.size(); k++) { const UiCable& cb = cables[k]; if (audioOnly && cb.type != PType::Audio) continue; float ax, ay, bx, by; if (!cableEnds(cb, ax, ay, bx, by)) continue;
+  for (size_t k = 0; k < cables.size(); k++) { const UiCable& cb = cables[k]; if (ok && !ok(cb)) continue; float ax, ay, bx, by; if (!cableEnds(cb, ax, ay, bx, by)) continue;
     float x0 = ax, y0 = ay;
     for (int i = 1; i <= 20; i++) { float x1, y1; cablePt(ax, ay, bx, by, i / 20.f, x1, y1);
       const float vx = x1 - x0, vy = y1 - y0, l = std::max(1e-6f, vx * vx + vy * vy), t = clampf(((wx - x0) * vx + (wy - y0) * vy) / l, 0, 1), d = std::hypot(wx - x0 - t * vx, wy - y0 - t * vy);
@@ -1836,6 +1839,16 @@ static bool soundThrough(const ModuleDef* md, int& ii, int& oi) {
   for (int k = 0; k < (int)md->outs.size() && oi < 0; k++) if (md->outs[k].type == PType::Audio) oi = k;
   return ii >= 0 && oi >= 0 && !md->fixed; }
 
+// and the same for notes and pulses: NOTES IN to NOTES OUT (TRIG TOOLS, NOTE LOOPER) or TOMBOLA's ADD to TRIG, into any trig cable;
+// a sequencer's CLOCK to its TRIG, only into a cable that brings a clock (it plays its own notes, not the ones coming in)
+static bool notesThrough(const ModuleDef* md, const std::string& from, int& ii, int& oi) {
+  ii = md->inIndex("NOTES IN"); oi = md->outIndex("NOTES OUT"); if (ii >= 0 && oi >= 0) return true;
+  if (md->type == "tombola") { ii = md->inIndex("ADD"); oi = md->outIndex("TRIG"); return true; }
+  ii = md->inIndex("CLOCK"); oi = md->outIndex("TRIG"); return md->cat == Cat::Trig && ii >= 0 && oi >= 0 && (from == "PULSE" || from == "BAR" || from == "CLOCK"); }
+bool Ui::fitsInto(const ModuleDef* md, const UiCable& c, int& ii, int& oi) {
+  if (md->fixed) return false; if (c.type == PType::Audio) return soundThrough(md, ii, oi);
+  UiMod* a = byId(c.from); return c.type == PType::Trig && c.toPort != KEY_PORT && a && notesThrough(md, a->m->def->outs[c.fromPort].name, ii, oi); }
+
 void Ui::pointerMove(float sx, float sy) {
   if (std::fabs(sx - hoverX) + std::fabs(sy - hoverY) > 1.5f) { hoverX = sx; hoverY = sy; hoverT = 0; }   // the pointer moved: the note goes, and the wait starts again
   lastPX = sx; lastPY = sy;
@@ -1858,10 +1871,10 @@ void Ui::pointerMove(float sx, float sy) {
     const int nx = wx - drag.ox, ny = std::max(viewY + pTop() + 1, wy - drag.oy); int dx = 0, dy = 0; for (auto& a : drag.group) if (a.id == drag.m->m->id) { dx = nx - a.x; dy = ny - a.y; }
     for (auto& a : drag.group) if (UiMod* p = byId(a.id)) { p->x = a.x + dx; p->y = a.y + dy; } drag.splice = -1; }
   else if (drag.kind == D_MOVE) { drag.m->x = wx - drag.ox; drag.m->y = std::max(viewY + pTop() + 1, wy - drag.oy);
-    // an unpatched effect dragged over an audio cable can be dropped into it
-    int ii, oi; bool free = soundThrough(drag.m->m->def, ii, oi);
+    // an unpatched effect dragged over an audio cable can be dropped into it (and TRIG TOOLS and the like, into a trig cable)
+    bool free = !drag.m->m->def->fixed;
     for (auto& cb : cables) if (cb.from == drag.m->m->id || cb.to == drag.m->m->id) free = false;
-    drag.splice = free ? cableAt(wx, wy, 5, true) : -1; if (drag.splice >= 0) status("DROP TO INSERT INTO " + cableName(cables[drag.splice]), 0.3f); }
+    drag.splice = free ? cableAt(wx, wy, 5, [&](const UiCable& cb) { int ii, oi; return fitsInto(drag.m->m->def, cb, ii, oi); }) : -1; if (drag.splice >= 0) status("DROP TO INSERT INTO " + cableName(cables[drag.splice]), 0.3f); }
   else if (drag.kind == D_GRAB || drag.kind == D_PULL) {
     if (std::hypot(sx - drag.sx, sy - drag.sy) > 5) {   // moved far enough to mean it: carry the cable's end (it stays plugged in until it lands)
       const UiCable c0 = drag.grab; UiMod* src = byId(c0.from); UiMod* dst = byId(c0.to);
@@ -1909,7 +1922,8 @@ void Ui::insertInto(const UiCable& c0, int mid) { UiMod *a = byId(c0.from), *b =
       if (!a || !b || !m || !still) { status("THAT CABLE HAS GONE", 3); return; }
       // its IN (or, with none, its first sound input: CROSSFADER's A, MIXER's 1) and its OUT (or its first sound output)
       const ModuleDef* md = m->m->def; int ii, oi;
-      if (!soundThrough(md, ii, oi)) { status(md->name + " HAS NO SOUND IN AND OUT TO INSERT", 3); return; }
+      if (!fitsInto(md, c0, ii, oi)) { status(md->name + " DOESN'T FIT INTO THAT CABLE", 3); return; }
+      if (c0.type == PType::Trig) { unplug(c0); connect(a, c0.fromPort, m, ii); connect(m, oi, b, c0.toPort); status("INSERTED " + md->name, 4); changed(); return; }
       unplug(c0); fullAtOnce = true; connect(a, c0.fromPort, m, ii); fullAtOnce = false; connect(m, oi, b, c0.toPort);   // (only its way out fades in, as the old cable fades out: no dip between)
       const int mi = md->paramIndex("mix"); if (mi >= 0) m->m->p[mi].store(0);   // fully dry, as the web version does, so nothing jumps out
       if (md->type == "mixer" && md->ins[ii].name == "1") m->m->p[md->paramIndex("l1")].store(1);   // MIXER: channel 1 at full, so the sound goes through as loud as it was

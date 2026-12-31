@@ -75,7 +75,7 @@ struct Tools : Module {
     if (!pass) return;
     Event ev = in; const int st = (int)e[STEPS];
     if (e[QUANT] > 0.5f || st != 0) ev.note = midiOf(nearDeg(ev.note, root(), scale()) + st, root(), scale());
-    ev.note += e[OCT] * 12; const float step = in.period; if (ev.period > 0) ev.period *= e[DIV];
+    ev.note += e[OCT] * 12; const float step = in.period; if (ev.period > 0) ev.period *= e[DIV]; if (ev.ppb > 0) ev.ppb /= std::max(1.f, (float)(int)e[DIV]);   // (a clock divided is a slower clock)
     if (rat) ratchet(ev, now, step); else emit(0, ev);
     for (int i = 1; i <= (int)e[REP]; i++) { Event r = ev; r.vel = ev.vel * std::pow(1 - e[FALL], (float)i); push(now + i * e[GAP], r, false); }
   }
