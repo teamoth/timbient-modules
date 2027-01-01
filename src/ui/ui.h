@@ -93,6 +93,8 @@ public:
   // 127 down), 3 relative sign and size (1 up, 65 down), 4 absolute 14-bit (CC n then n+32). key: a row's key, or #bypass, #mute, #solo.
   // A global mapping (EVERY SESSION) names its module by type and which of that type (gNth), as ids change from session to session
   // TRACKER and SIXTEEN, one step at a time: STEP, NOTE and the rest take what the chosen step has (each frame), and a change to one goes into the step
+  // rows that are a slider inside but pick from a list (SIX-OP FM's PRESET, a CHORD...): one - or + is one choice, the name shows, a tap lists them
+  int picks(const UiMod& u, int k) const; int pickOf(const UiMod& u, int k, float v) const; float pickAt(const UiMod& u, int k, int i) const; std::string pickName(const UiMod& u, int k, int i) const; std::string pickText(const UiMod& u, int k, float v) const; float pickMove(const UiMod& u, int k, float v, int by) const;
   void editPull(UiMod& u); void editPut(UiMod& u, int k, float v); int editTop(const UiMod& u, const std::string& key) const;
   struct MidiMap { std::string dev; int ch = 0, kind = 0, num = 0, mode = 0, mod = 0; std::string key; bool global = false; std::string gType; int gNth = 0;
     float hw = -1, told = -1, last = -1e9f; /* (told: where the device was last asked to put its knob; last: what this knob last set: both for the one-step-at-a-time rows) */ bool engaged = false; int fb = -1; float acc = 0, keep = 0; int msb = -1; bool down = false, lsbSeen = false; };

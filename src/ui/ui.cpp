@@ -786,6 +786,25 @@ static std::string valueText(const UiMod& u, int j, float v, int root) {
   if (u.m->def->type == "nloop" && (q.key == "lenb" || q.key == "start")) { const float bs = u.m->disp[7].load(); if (bs > 0) return fmtParam(q, v, root) + " (" + timeText(v * bs) + ")"; }   // beats, and how long that is now
   return fmtParam(q, v, root);
 }
+// ---- rows that pick from a list ----
+// SPEECH's TYPE is both: a blend up to a third of the way (2 of Plaits' 6), then the spoken sounds and five banks of words
+enum { PK_NONE, PK_SIXOP, PK_CHORD, PK_SPEECH, PK_RINGS, PK_PAIRS, PK_ORBITS };
+static int pickKind(const UiMod& u, int k) { const ModuleDef* d = u.m->def; const std::string& key = d->params[k].key; auto P = [&](const char* n) { const int i = d->paramIndex(n); return i >= 0 ? (int)std::lround(u.m->p[i].load()) : -1; };
+  if (d->type == "mi" && key == "harm") { const int v = P("voice"); return v == 4 ? PK_SIXOP : v == 10 || v == 11 ? PK_CHORD : v == 12 ? PK_SPEECH : PK_NONE; }
+  if (key == "rstruct" && P("rmodel") == 4) return d->type == "pluck" && P("poly") < 1 ? PK_PAIRS : PK_RINGS;   // (with VOICES on POLY each string has just two notes)
+  if (d->type == "orbits" && key == "speed" && u.m->clockedIn.load()) return PK_ORBITS;
+  return PK_NONE; }
+int Ui::picks(const UiMod& u, int k) const { switch (pickKind(u, k)) { case PK_SIXOP: return 32; case PK_CHORD: case PK_RINGS: case PK_PAIRS: return 11; case PK_SPEECH: return 6; case PK_ORBITS: return 8; } return 0; }
+int Ui::pickOf(const UiMod& u, int k, float v) const { const int n = picks(u, k), kind = pickKind(u, k); if (!n) return -1; if (kind == PK_SPEECH && v * 6 <= 2.0001f) return -1;
+  const float i = kind == PK_SPEECH ? (v * 6 - 2) * 1.65f : kind == PK_ORBITS ? v * 8 : kind == PK_RINGS || kind == PK_PAIRS ? v * 10 + 0.5f : v * 1.02f * n; return std::max(0, std::min(n - 1, (int)i)); }
+float Ui::pickAt(const UiMod& u, int k, int i) const { const int n = picks(u, k), kind = pickKind(u, k); i = std::max(0, std::min(n - 1, i)); return kind == PK_SPEECH ? std::min(1.f, (2 + (i + 0.5f) / 1.65f) / 6) : kind == PK_ORBITS ? (i + 0.5f) / 8 : kind == PK_RINGS || kind == PK_PAIRS ? i / 10.f : (i + 0.5f) / (1.02f * n); }
+float Ui::pickMove(const UiMod& u, int k, float v, int by) const { const int i = pickOf(u, k, v);
+  if (i < 0) { const float to = v + by * 0.01f; return by > 0 && to * 6 > 2 ? pickAt(u, k, 0) : clampf(to, 0, 1.f / 3); }   // SPEECH's blend
+  if (i + by < 0 && pickKind(u, k) == PK_SPEECH) return 1.f / 3; return pickAt(u, k, i + by); }
+std::string Ui::pickName(const UiMod& u, int k, int i) const {
+  static const char* CH[11] = {"OCTAVE", "FIFTH", "SUS 4", "MINOR", "MINOR 7", "MINOR 9", "MINOR 11", "6/9", "MAJOR 9", "MAJOR 7", "MAJOR"}; static const char* PR[11] = {"OCT DOWN", "2ND", "MINOR 3RD", "MAJOR 3RD", "4TH", "5TH", "6TH", "MINOR 7TH", "MAJOR 7TH", "OCT UP", "2 OCTAVES"};
+  static const char* OR[8] = {"32 STEPS", "16 STEPS", "12 STEPS", "8 STEPS", "6 STEPS", "4 STEPS", "3 STEPS", "2 STEPS"};
+  switch (pickKind(u, k)) { case PK_SIXOP: return sixOpPreset(i); case PK_CHORD: case PK_RINGS: return CH[i]; case PK_PAIRS: return PR[i]; case PK_SPEECH: return i < 1 ? "SPOKEN" : "WORDS " + std::to_string(i); case PK_ORBITS: return OR[i]; } return ""; }
 static std::string statusLabel(const UiMod& u, const ParamDef& q) {
   if (u.m->def->type != "mi") return q.label;
   const int w3 = q.key == "harm" ? 0 : q.key == "timb" ? 1 : q.key == "morph" ? 2 : -1; if (w3 < 0) return q.label;
@@ -956,7 +975,7 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
     if (q.only == "side") { bool sp = false; for (auto& cb : cables) if (cb.to == u.m->id && cb.toPort == 2) sp = true; if (!sp) idle = true; }   // DUCKER: THRESHOLD is for SIDE
     std::string lab = d->type == "mi" ? statusLabel(u, q) : q.label;   // MI VOICES: the chosen model's own names for its three controls
     const bool showVal = (active || (u.valK == (int)j && u.valT > 0)) && q.opts.empty() && !q.stepper;
-    if (showVal && !isStepEdit(q.key)) lab = fmtParam(q, v, root);   // while it's dragged (or just after - or +): its value where its name was
+    if (showVal && !isStepEdit(q.key) && !picks(u, (int)j)) lab = fmtParam(q, v, root);   // while it's dragged (or just after - or +): its value where its name was
     const int lx0 = x + 3 + (jacksIn && modulatable(q) ? 7 : 0);
     if (showVal && lx0 + Canvas::tw(lab) > x + minusX(u, (int)j) - 2) {   // a value too long for the name's place (BRIGHTER 60%): across the row, for as long as it shows, the bar hidden
       bool modded = false; for (auto& cb : cables) if (cb.type == PType::Mod && cb.to == u.m->id && cb.toParam == (int)j) modded = true;
@@ -972,6 +991,9 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
     if (!q.opts.empty()) { std::string s = (fromJ ? ((int)j == d->keyIdx ? std::string(KEY_NAMES[kIn % 12]) : std::string(scales()[std::max(0, std::min((int)scales().size() - 1, sIn))].name)) : fmtParam(q, v, root)).substr(0, (size_t)std::max(6, (w - Canvas::tw(lab.substr(0, 11)) - 10 - (jacksIn ? 7 : 0)) / 4)); /* as much of the choice as fits beside its name */ c.text(s, x + w - 3 - Canvas::tw(s), ry + 1, active ? 4 : idle ? 21 : fromJ ? 11 : 9); c.px(x + w - 3 - Canvas::tw(s) - 3, ry + 3, idle ? 21 : 18); continue; }
     const bool stepping = drag.kind == D_STEP && drag.m == &u && drag.k == (int)j;
     const int mx = x + minusX(u, (int)j); c.text("-", mx, ry + 1, stepping && drag.dir < 0 ? 4 : idle ? 21 : 9); c.text("+", x + w - 6, ry + 1, stepping && drag.dir > 0 ? 4 : idle ? 21 : 9);   // nudge it a little at a time
+    if (picks(u, (int)j)) {   // a slider that picks from a list: - E.PIANO 1 +
+      const float sv = modded ? u.m->eff[j].load(std::memory_order_relaxed) : v; const int pi = pickOf(u, (int)j, sv); const int l = mx + 5, r = x + w - 7; std::string t = pi >= 0 ? pickName(u, (int)j, pi) : fmtParam(q, sv, root); if (Canvas::tw(t) > r - l) t = t.substr(0, (size_t)std::max(1, (r - l + 1) / 4));
+      c.text(t, l + (r - l - Canvas::tw(t)) / 2, ry + 1, active ? 4 : idle ? 21 : modded ? 11 : 9); continue; }
     if (q.stepper) {   // a small whole number: - 3 + (what it's moved to, when something modulates it)
       const float sv = modded ? std::round(u.m->eff[j].load(std::memory_order_relaxed) / q.step) * q.step : v; const std::string t = isStepEdit(q.key) ? valueText(u, (int)j, v, root) : fmtParam(q, clampf(sv, q.min, q.max), root);
       const int l = mx + 5, r = x + w - 8; c.text(t, l + (r - l - Canvas::tw(t)) / 2, ry + 1, active ? 4 : idle ? 21 : modded ? 11 : 9); continue; }
@@ -1881,8 +1903,10 @@ void Ui::nudge(UiMod* u, int k, int dir) {
   float v = q.step > 0 ? clampf(v0 + dir * q.step, std::min(q.min, q.max), std::max(q.min, q.max)) : q.fromNorm(q.toNorm(v0) + dir * q.nudge);
   if (q.step > 0 && q.rev) v = clampf(v0 - dir * q.step, q.min, q.max);
   if (q.step > 0) v = std::round(v / q.step) * q.step;   // onto the steps (a value from an older session may sit between them)
-  verbTypeSet(u, k, v0, v); u->m->p[k].store(v); clockToTempo(u, k, *eng); status(u->m->def->name + "  " + statusLabel(*u, q) + "  " + valueText(*u, k, v, eng->key.root.load()), 1.5f);
+  if (picks(*u, k)) v = pickMove(*u, k, v0, dir);
+  verbTypeSet(u, k, v0, v); u->m->p[k].store(v); clockToTempo(u, k, *eng); status(u->m->def->name + "  " + statusLabel(*u, q) + "  " + pickText(*u, k, v), 1.5f);
 }
+std::string Ui::pickText(const UiMod& u, int k, float v) const { const int i = pickOf(u, k, v); return i < 0 ? valueText(u, k, v, eng->key.root.load()) : pickName(u, k, i) + "  (" + std::to_string(i + 1) + " OF " + std::to_string(picks(u, k)) + ")"; }
 void Ui::selectCable(const UiCable& c, float sx, float sy) {
   sel = c; selOn = true; selT = 1; ubx = (int)sx + 4; uby = (int)sy - 12; status(cableName(c), 3);
 }
@@ -1949,8 +1973,9 @@ void Ui::pointerMove(float sx, float sy) {
   else if (drag.kind == D_PARAM && drag.held) {}
   else if (drag.kind == D_PARAM && isStepEdit(drag.m->m->def->params[drag.k].key)) { const ParamDef& q = drag.m->m->def->params[drag.k]; drag.moved = true; editPut(*drag.m, drag.k, q.fromNorm(drag.n0) + (sx - drag.sx) / (q.key == "ecol" ? 8.f : q.key == "evel" || q.key == "echn" ? 1.f : 3.f)); }   // (3 pixels a step)
   else if (drag.kind == D_PARAM) { drag.moved = true; const ParamDef& q = drag.m->m->def->params[drag.k]; const float span = q.pctFmt && q.max - q.min > 1 ? q.max - q.min : 1.f;   // a percentage going past 100%: the same distance for each 1% as on every other
-    const float v = q.fromNorm(drag.n0 + (sx - drag.sx) / ((q.step > 0 && !q.exp ? 40.f : 70.f) * span));
-    verbTypeSet(drag.m, drag.k, drag.m->m->p[drag.k].load(), v); drag.m->m->p[drag.k].store(v); clockToTempo(drag.m, drag.k, *eng); status(drag.m->m->def->name + "  " + statusLabel(*drag.m, q) + "  " + valueText(*drag.m, drag.k, v, eng->key.root.load()), 1.5f); }
+    float v = q.fromNorm(drag.n0 + (sx - drag.sx) / ((q.step > 0 && !q.exp ? 40.f : 70.f) * span));
+    if (const int pn = picks(*drag.m, drag.k)) { const int i0 = pickOf(*drag.m, drag.k, drag.n0); if (i0 >= 0) v = pickMove(*drag.m, drag.k, drag.n0, std::max(-i0 - (pickKind(*drag.m, drag.k) == PK_SPEECH ? 1 : 0), std::min(pn - 1 - i0, (int)std::lround((sx - drag.sx) / std::max(3.f, 60.f / pn))))); else if (pickOf(*drag.m, drag.k, v) >= 0) v = pickAt(*drag.m, drag.k, pickOf(*drag.m, drag.k, v)); }   // (a few pixels a choice)
+    verbTypeSet(drag.m, drag.k, drag.m->m->p[drag.k].load(), v); drag.m->m->p[drag.k].store(v); clockToTempo(drag.m, drag.k, *eng); status(drag.m->m->def->name + "  " + statusLabel(*drag.m, q) + "  " + pickText(*drag.m, drag.k, v), 1.5f); }
   else if (drag.kind == D_TEMPO) { const float tx = tp.x + 17.f, tw = TPW - 34.f; const float b = roundBpm(20 + clampf((sx - tx) / (tw - 1), 0, 1) * 220); if (b != roundBpm(eng->tempo.bpm.load())) { eng->tempo.bpm.store(b); status("SHARED TEMPO " + bpmText(b) + " BPM", 1.5f); } }
   else if (drag.kind == D_EDIT) editorMove(sx, sy);
   else if (drag.kind == D_BRBAR) browserBarTo(sy);
@@ -2037,6 +2062,10 @@ void Ui::pointerUp(float sx, float sy) {
     const bool b = d.m->m->def->params[d.k].key == "clipb"; Dropdown q; if (b) q.items.push_back("OFF"); for (auto& n : stageClipNames) q.items.push_back(n);
     q.x = (int)msx + 2; q.y = (int)msy + 2; const int id = d.m->m->id, k = d.k;
     q.pick = [this, id, k, b](int i) { UiMod* t = byId(id); if (!t || i < 0) return; const float v = (float)(b ? i : i + 1); t->m->p[k].store(v); changed(); };
+    q.stay = true; openDropdown(q); return; }
+  if (d.kind == D_PARAM && !d.moved && !d.held && d.m && picks(*d.m, d.k)) {   // one that picks from a list: a tap shows it
+    Dropdown q; const int n = picks(*d.m, d.k); const bool six = n == 32; for (int i = 0; i < n; i++) q.items.push_back((six ? (i < 9 ? " " : "") + std::to_string(i + 1) + " " : std::string()) + pickName(*d.m, d.k, i)); q.cur = pickOf(*d.m, d.k, d.m->m->p[d.k].load());
+    q.x = (int)msx + 2; q.y = (int)msy + 2; const int id = d.m->m->id, k = d.k; q.pick = [this, id, k](int i) { UiMod* t = byId(id); if (!t || i < 0 || i >= picks(*t, k)) return; t->m->p[k].store(pickAt(*t, k, i)); status(t->m->def->name + "  " + pickText(*t, k, t->m->p[k].load()), 1.5f); changed(); };
     q.stay = true; openDropdown(q); return; }
   if (d.kind == D_PARAM && !d.moved && !d.held && d.m) { tapRow(d.m, d.k); }   // a tap that didn't drag: three or more in rhythm set a speed row
   if (d.kind == D_SCENE) { drag = d; sceneDrag(wx, wy, true); drag = Drag(); return; }
@@ -2209,7 +2238,8 @@ void Ui::mapApply(MidiMap& m, float v, int delta, int press) {
     if (press != 1) return; if (tapRow(u, k)) { done(); return; } if (tapKind(d, q)) { status(d->name + "  " + q.label + ": KEEP TAPPING", 1); return; }
     if (q.toNorm(v0) > 0.001f) { m.keep = v0; set(q.fromNorm(0)); } else set(m.keep > 0 ? m.keep : q.def); done(); return; }
   float nv;
-  if (delta) { const float n0 = q.toNorm(v0); nv = q.step > 0 ? clampf(v0 + delta * q.step * (q.rev ? -1 : 1), std::min(q.min, q.max), std::max(q.min, q.max)) : q.fromNorm(clampf(n0 + delta / 128.f, 0, 1)); }
+  if (delta && picks(*u, k)) nv = pickMove(*u, k, v0, delta > 0 ? 1 : -1);   // (a click is a choice)
+  else if (delta) { const float n0 = q.toNorm(v0); nv = q.step > 0 ? clampf(v0 + delta * q.step * (q.rev ? -1 : 1), std::min(q.min, q.max), std::max(q.min, q.max)) : q.fromNorm(clampf(n0 + delta / 128.f, 0, 1)); }
   else if (v >= 0) {
     const float cur = q.toNorm(v0);
     if (!m.engaged) {   // PICKUP: the knob takes over once it reaches where the control is (so nothing jumps)

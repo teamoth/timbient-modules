@@ -120,7 +120,7 @@ static Reg rDucker(new ModuleDef{"ducker", "DUCKER", Cat::Proc, {{"IN", PType::A
 struct Amp : Module {
   enum { GAIN, LIMIT, TYPE, AMT, TONE, MIX, RATE };
   enum { CLEAN, OD, FUZZ, RECT, FOLDT, CRUSH, TUBE };
-  Smooth g, amS, toS, mxS, rtS; float peak[2] = {0, 0}, uPrev[2] = {}, lp[2] = {}, dcX[2] = {}, dcY[2] = {}, hold[2] = {}, ph = 1, sag[2] = {}, xPrev[2] = {}, tlp[2] = {}; int cur = -1;
+  Smooth g, amS, toS, mxS, rtS; float peak[2] = {0, 0}, uPrev[2] = {}, lp[2] = {}, dcX[2] = {}, dcY[2] = {}, hold[2] = {}, ph = 1, sag[2] = {}, xPrev[2] = {}, tlp[2] = {}, top = 0, topHeld = 1e-3f; int cur = -1;   // top: how loud it has been lately (BITCRUSH)
   void prepare() override { g.setTime(0.012f, sr); g.snap(dbToGain(e[GAIN])); for (Smooth* q : {&amS, &toS, &mxS, &rtS}) q->setTime(0.012f, sr); amS.snap(e[AMT]); toS.snap(e[TONE]); mxS.snap(e[MIX]); rtS.snap(e[RATE]); }
   static float shape(int ty, float x, float a, float& sg) {
     switch (ty) {
@@ -135,15 +135,16 @@ struct Amp : Module {
     g.t = dbToGain(e[GAIN]); const bool lim = e[LIMIT] > 0.5f; const int ty = std::max(0, std::min(6, (int)std::lround(e[TYPE])));
     if (ty != cur) { cur = ty; for (int c = 0; c < 2; c++) { uPrev[c] = lp[c] = dcX[c] = dcY[c] = hold[c] = sag[c] = xPrev[c] = tlp[c] = 0; } }
     amS.t = e[AMT]; toS.t = e[TONE]; mxS.t = e[MIX]; rtS.t = e[RATE];
-    const float dcR = 1 - TAU * 12 / sr;
+    const float dcR = 1 - TAU * 12 / sr, topR = 1 - std::exp(-1.f / (0.25f * sr));
     for (int i = a; i < b; i++) { const float k = g.tick(), am = amS.tick(), to = toS.tick(), mx = mxS.tick(), rt = rtS.tick();
       const float tc = 1 - std::exp(-TAU * (400 * std::pow(45.f, to)) / sr);   // TONE: 400 Hz to 18 kHz
       const float tk = ty == OD ? 0.52f : ty == FOLDT ? 0.66f : ty == TUBE ? 0.8f : 1.f, tr = 1 + (tk - 1) * std::min(1.f, am * 2.5f);   // eased in as DRIVE goes up (gently driven, they're barely louder)
       const float comp = (ty == FUZZ ? 0.3f : ty == RECT ? 1.2f : ty == CRUSH ? 1.f : 1 / std::sqrt(1 + 4 * am)) * tr;   // roughly the same loudness all the way up DRIVE
+      if (ty == CRUSH) { const float ax = std::max(std::fabs(in[0][0][i]), std::fabs(in[0][1][i])) * k; top = ax > top ? ax : top + (ax - top) * topR; topHeld = std::max(1e-3f, std::min(1.f, top)); }
       bool step = true; if (ty == CRUSH) { ph += std::pow(2.f, -rt * 6); step = ph >= 1; if (step) ph -= std::floor(ph); }
       for (int ch = 0; ch < 2; ch++) { const float x = in[0][ch][i] * k; float y = x;
         if (ty != CLEAN) {
-          if (ty == CRUSH) { if (step) { const float lv = std::pow(2.f, 15 - am * 13); hold[ch] = std::round(std::max(-1.f, std::min(1.f, x)) * lv) / lv; } y = hold[ch]; }
+          if (ty == CRUSH) { if (step) { const float lv = std::pow(2.f, 15 - am * 13); hold[ch] = std::round(std::max(-1.f, std::min(1.f, x / topHeld)) * lv) / lv * topHeld; } y = hold[ch]; }   // steps as big as the sound is loud (fixed ones, as they were, rounded anything quiet away to nothing)
           else if (ty == TUBE) { const float mid = shape(TUBE, 0.5f * (xPrev[ch] + x), am, sag[ch]); const float o2 = shape(TUBE, x, am, sag[ch]); tlp[ch] = 0.5f * (mid + o2); y = tlp[ch]; xPrev[ch] = x; }
           else if (ty == FUZZ) {   // the hardest clip: worked out from its integral between this sample and the last, so it doesn't alias
             auto F = [](float v) { const float a = std::fabs(v); return a - 0.15f * std::log1p(a / 0.15f); }; const float k2 = 2 + am * 50;

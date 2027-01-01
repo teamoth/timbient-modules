@@ -32,6 +32,11 @@ inline const MiEngine* miEngines() {
   return E;
 }
 constexpr int MI_ENGINES = 21;
+// SIX-OP FM's presets (Plaits' second bank of DX7 patches), by the names they carry
+inline const char* sixOpPreset(int i) {
+  static const char* N[32] = {"E.PIANO 1", "FENDER 1", "WINTRHODES", "RS-EP C", "MARK III", "CLAV-E.PNO", "SYN-CLAV", "CLAVINET", "PIANO 5", "GRD PIANO", "STEINWAY", "GUIT ACOUS", "SITAR", "KOTO", "HARPSICH", "CLAV 3",
+    "XYLOPHONE", "MARIMBA", "VIBE 1", "GLOKENSPL", "BELL C", "BELLS", "TUB BELLS", "GONG 2", "KETTLE 6", "MID DRM 3", "ORI DRUM 1", "WOOD 6", "LATN DRM 4", "CIMBAL", "SYNDM 25", "B.DRM-SNAR"};
+  return N[i < 0 ? 0 : i > 31 ? 31 : i]; }
 // what each model's three controls do (the HARMONICS, TIMBRE and MORPH knobs of Plaits, after its manual), for the help notes
 inline const char* miHelp(int model, int knob) {
   static const char* H[21][3] = {

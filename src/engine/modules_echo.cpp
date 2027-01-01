@@ -34,7 +34,7 @@ struct Echo : Module {
   // DIFFUSE
   DelayLine ad[2][4]; float adN[4] = {}, adC[4] = {}, smG = 0.5f;
   // LO-FI
-  float hold[2] = {}, holdT = 0;
+  float hold[2] = {}, loTop = 0, holdT = 0;
   // CLOUD
   static constexpr int G = 48; EGrain gr[G]; double nextG = 0;
   // STRUM: four strings
@@ -140,7 +140,8 @@ struct Echo : Module {
         case LOFI: {   // each repeat loses detail: fewer samples a second and fewer levels, more every time round
           yl = dl.read(T); yr = dr.read(TR);
           const float rateHz = 22000 * std::pow(0.08f, crush), levels = std::pow(2.f, 12 - crush * 9);
-          holdT += rateHz / sr; if (holdT >= 1) { holdT -= std::floor(holdT); hold[0] = std::round(yr * levels) / levels; hold[1] = std::round(yl * levels) / levels; }
+          { const float ax = std::max(std::fabs(yl), std::fabs(yr)); loTop = ax > loTop ? ax : loTop + (ax - loTop) / (0.25f * sr); } const float top = std::max(1e-3f, std::min(1.f, loTop));   // steps as big as the repeats are loud (fixed ones rounded quiet repeats away to nothing)
+          holdT += rateHz / sr; if (holdT >= 1) { holdT -= std::floor(holdT); hold[0] = std::round(yr / top * levels) / levels * top; hold[1] = std::round(yl / top * levels) / levels * top; }
           dl.write(sane(x + (float)lp.run(hold[0], 0) * f * 0.93f));   /* (the crushing adds a little each time round: a touch less feedback keeps it from building) */ dr.write(sane((float)lp.run(hold[1], 1))); break; }
         case CLOUD: {   // grains taken from around TIME ago, scattered in time, pitch and space; the cloud feeds back
           nextG -= 1; while (nextG <= 0) { for (auto& g : gr) if (!g.on) {
