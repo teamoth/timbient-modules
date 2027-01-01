@@ -20,6 +20,7 @@ enum class Cat { Trig, Voice, Proc, Mod, Out, Misc };
 struct PortDef { std::string name; PType type; };
 
 // a setting on a module (the same ranges and mapping as the web version, so sessions carry over)
+inline bool isStepEdit(const std::string& k) { return k == "estp" || k == "ecol" || k == "enote" || k == "elen" || k == "evel" || k == "eon"; }   // TRACKER and SIXTEEN: the rows that show and change the chosen step
 struct ParamDef {
   std::string key, label;
   float min = 0, max = 1, def = 0;

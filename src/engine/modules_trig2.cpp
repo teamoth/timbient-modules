@@ -186,13 +186,18 @@ struct Tracker : Module {
     disp[0].store((float)pos); disp[1].store((float)TRK_DIV[(int)e[DIV]]);
   }
 };
+// TRACKER and SIXTEEN: one step at a time, with a knob or two. STEP picks it; the rest show what that step has, and change it. (The screen does it all: see
+// Ui::editPull and editPut. What a module keeps for them means nothing by itself)
+static ParamDef edP(const char* k, const char* l, float a, float b, float d) { ParamDef q = noMod(stepper(ST(k, l, a, b, d))); return q; }
+static ParamDef edOn() { ParamDef q = noMod(OP("eon", "STEP ON", {"OFF", "ON"}, 0)); return q; }
 static Reg rTracker(new ModuleDef{"tracker", "TRACKER", Cat::Trig, {{"CLOCK", PType::Trig}, {"NOTES IN", PType::Trig}, {"RESET", PType::Trig}},
   {{"TRIG", PType::Trig}, {"PULSE", PType::Trig}, {"CHN 1", PType::Trig}, {"CHN 2", PType::Trig}, {"CHN 3", PType::Trig}, {"CHN 4", PType::Trig}},
   {only(tog(OP("sync", "TEMPO", {"OWN", "SHARED"}, 1)), "free"), only(fmt([] { auto q = ST("bpm", "BPM", 20, 240, 90); q.step = 0.1f; return q; }(), [](float v) { return bpmText(v); }), "own"),
    only(OP("div", "EVERY", {"1/4", "1/8", "1/16"}, 1), "free"), ST("len", "STEPS", 1, 128, 16), noMod(ST("estep", "STEP JUMP", 0, 8, 1)), OP("rec", "STEP RECORD", {"OFF", "ON"}, 0), only(pct("vel", "VELOCITY", 1), "never"), pct("chance", "CHANCE", 1),   /* (VELOCITY: each note has its own now; this only sets PULSE's) */
    ACT("del", "CLEAR STEP"), ACT("clear", "CLEAR ALL"),
    only(ST("w1", "RANDOM 1", 0, 7, 0), "never"), only(ST("w2", "RANDOM 2", 0, 7, 0), "never"), only(ST("w3", "RANDOM 3", 0, 7, 0), "never"), only(ST("w4", "RANDOM 4", 0, 7, 0), "never"), only(OP("cellvel", "NOTE VEL", {"OLD", "YES"}, 1), "never"),
-   only(ACT("ins", "INSERT STEP"), "touch"), only(ACT("delrow", "REMOVE STEP"), "touch"), only(pct("swing", "SWING", 0), "free"), OP("live", "LIVE RECORD", {"OFF", "ON"}, 0)},   /* (TOUCH CONTROLS: RETURN and BACKSPACE as buttons; at the end, so the others keep their places) */
+   only(ACT("ins", "INSERT STEP"), "touch"), only(ACT("delrow", "REMOVE STEP"), "touch"), only(pct("swing", "SWING", 0), "free"), OP("live", "LIVE RECORD", {"OFF", "ON"}, 0),
+   edP("estp", "STEP", 1, 128, 1), edP("ecol", "COLUMN", 1, 4, 1), edP("enote", "NOTE", 0, 127, 60), edP("evel", "VELOCITY", 1, 99, 80), edOn()},   /* (TOUCH CONTROLS: RETURN and BACKSPACE as buttons; at the end, so the others keep their places) */
   85, 98, false, [] { return new Tracker(); }});   /* (its velocities as little bars: as narrow as it was) */
 
 // ---------------- SIXTEEN: 64 steps in four pages of 16, made for a controller with 16 push knobs (each knob a step on the page
@@ -239,7 +244,8 @@ static Reg rSixteen(new ModuleDef{"sixteen", "SIXTEEN", Cat::Trig, {{"CLOCK", PT
    ACT("learn", "LEARN 64 STEPS"), ACT("clear", "CLEAR ALL"),
    // the learned controller (LEARN 64 STEPS): its channel, the first knob's CC and how it sends turns, the first push (a note or a CC)
    only(ST("mch", "MIDI CH", -1, 15, -1), "never"), only(ST("tcc", "TURN CC", -1, 127, -1), "never"), only(ST("tmode", "TURN MODE", 0, 4, 0), "never"),
-   only(ST("pkind", "PUSH KIND", 0, 1, 0), "never"), only(ST("pnum", "PUSH NUM", -1, 127, -1), "never"), only(pct("swing", "SWING", 0), "free")},
+   only(ST("pkind", "PUSH KIND", 0, 1, 0), "never"), only(ST("pnum", "PUSH NUM", -1, 127, -1), "never"), only(pct("swing", "SWING", 0), "free"),
+   edP("estp", "STEP", 1, 64, 1), edP("enote", "NOTE", 0, 48, 0), edP("elen", "LENGTH", 0, 16, 0), edOn()},
   54, 80, false, [] { return new Sixteen(); }});   // (the display: 54 high; 80 wide)
 }  // namespace tb
 

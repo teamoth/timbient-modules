@@ -35,6 +35,7 @@ struct UiMod {
   int sixAddr[64] = {0}, sixTold[64] = {0}, sixOld[64] = {0}; float sixBack = 0;   /* a knob sending positions: its channel and number (+1; 0: not heard yet), the place it was last told to be (+1; 0: not since it was turned), where it was before that, and how long until it's told */ int sixPlayed = 0; float sixHold = 0; int sixDown[64] = {0}, sixLast[64] = {0}; bool sixKnown[64] = {false}; float sixAcc[64] = {0}; double sixDownAt[64] = {0};   /* sixDownAt: when a knob was pushed (held a while: its accent) */   // sixLast, sixAcc: a knob sending positions, where it was and how far it has gone since the last step
      // SIXTEEN: the last step it played; how long FOLLOW waits after a page was chosen; knobs held down (2: turned while held)
   float lit[64] = {0};                               // Note Grid pads that were just pressed
+  std::string edNote; float edMem = 60;   // the chosen step's note, by name; TRACKER: the last note the cursor was on (an empty step starts from it)
   float scroll = 0, hold = 0; int seqVer = 0, entered = 0;   // the Tracker: first row on show, a pause in FOLLOW after an edit
   // Sample / Grain Looper: the sounds held (Grain Looper uses only the first), each kept as a file named by id
   struct Snd { std::string id, name; float root = 60; std::vector<float> peaks; bool missing = false; double secs = 0; };   // secs: how long it is
@@ -89,8 +90,10 @@ public:
   // kind: 0 CC, 1 NOTE, 2 NRPN, 3 PITCH BEND. mode (CC): 0 absolute, 1 relative round 64, 2 relative two's complement (1 up,
   // 127 down), 3 relative sign and size (1 up, 65 down), 4 absolute 14-bit (CC n then n+32). key: a row's key, or #bypass, #mute, #solo.
   // A global mapping (EVERY SESSION) names its module by type and which of that type (gNth), as ids change from session to session
+  // TRACKER and SIXTEEN, one step at a time: STEP, NOTE and the rest take what the chosen step has (each frame), and a change to one goes into the step
+  void editPull(UiMod& u); void editPut(UiMod& u, int k, float v); int editTop(const UiMod& u, const std::string& key) const;
   struct MidiMap { std::string dev; int ch = 0, kind = 0, num = 0, mode = 0, mod = 0; std::string key; bool global = false; std::string gType; int gNth = 0;
-    float hw = -1; bool engaged = false; int fb = -1; float acc = 0, keep = 0; int msb = -1; bool down = false, lsbSeen = false; };
+    float hw = -1, told = -1, last = -1e9f; /* (told: where the device was last asked to put its knob; last: what this knob last set: both for the one-step-at-a-time rows) */ bool engaged = false; int fb = -1; float acc = 0, keep = 0; int msb = -1; bool down = false, lsbSeen = false; };
   std::vector<MidiMap> midiMaps;
   std::vector<std::string> midiDevNames;   // the MIDI inputs, by number (the app keeps this up to date)
   bool midiFeedback = true;                // send each mapped control's value back to the device (when it has an output of the same name)
