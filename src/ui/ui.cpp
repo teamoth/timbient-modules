@@ -68,7 +68,7 @@ static const std::vector<std::pair<std::string, std::vector<std::string>>> MENU 
   {"RHYTHM", {"clock", "tracker", "sixteen", "keys", "clump", "bursts", "orbits", "hops", "walker", "tombola", "tools", "nloop", "journey", "midi", "midiout", "qwerty"}},
   {"VOICES", {"tone", "pluck", "epiano", "mi", "click", "euclid", "analog", "acid", "pad", "formant", "breath", "additive", "fold", "sample", "breaks", "bow", "complex", "pulsar", "drone", "chaos", "radio", "noinput", "audioin"}},
   {"PROCESS", {"amp", "vca", "filter", "phaser", "echo", "reverb", "pitchshift", "stretch", "resonator", "ducker", "looper", "tape", "comp", "limit", "mixer", "xfade", "level", "listen", "pitchnotes", "spectrum"}},
-  {"MOD", {"lfo", "env", "rand", "follow"}},
+  {"MOD", {"lfo", "env", "rand", "follow", "knobs"}},
   {"MISC", {"notes", "stage", "lens", "scenes"}}};
 
 // ---------------- building ----------------
@@ -110,7 +110,7 @@ bool Ui::modulate(UiMod* s, UiMod* d, int pk, int port) {
   const int op = port >= 0 && port < (int)s->m->def->outs.size() && s->m->def->outs[(size_t)port].type == PType::Mod ? port : s->m->def->outIndex("MOD") >= 0 ? s->m->def->outIndex("MOD") : s->m->def->outIndex("CC"); if (pk < 0 || op < 0 || s == d || !modulatable(d->m->def->params[pk])) return false;
   for (auto& c : cables) if (c.type == PType::Mod && c.from == s->m->id && c.fromPort == op && c.to == d->m->id && c.toParam == pk) return false;
   Cable c; c.from = s->m->id; c.fromPort = op; c.to = d->m->id; c.toParam = pk; c.type = PType::Mod; eng->connect(c);
-  cables.push_back({c.from, op, c.to, -1, pk, PType::Mod}); return true;
+  cables.push_back({c.from, op, c.to, -1, pk, PType::Mod}); cables.back().turns = s->m->turns; if (s->m->turns) knobSync(*s); return true;
 }
 void Ui::unplug(const UiCable& k) {
   Cable c; c.from = k.from; c.fromPort = k.fromPort; c.to = k.to; c.toPort = k.toPort; c.toParam = k.toParam; c.type = k.type;
@@ -318,10 +318,10 @@ bool Ui::mixWide(const UiMod& u) const { const ModuleDef* d = u.m->def; if (d->t
 int Ui::inRow(const UiMod& u, int k) const { if (u.m->def->type != "mixer" || mixWide(u)) return k; return k < 4 ? k : k >= 8 ? k - 4 : -1; }
 // SETTINGS > DISPLAYS: how tall a module's display is, or 0 with it hidden. Those you tap or drag, or that are what the module's for, always show
 int Ui::visOf(const ModuleDef* d) const { if (displays == 0 || !d->vis) return d->vis;
-  static const std::set<std::string> KEEP = {"keys", "qwerty", "sixteen", "tracker", "nloop", "journey", "tombola", "scenes", "lens", "stage", "notes", "xfade", "mixer", "listen", "spectrum", "out", "sample", "euclid"}; if (KEEP.count(d->type)) return d->vis;
+  static const std::set<std::string> KEEP = {"keys", "qwerty", "sixteen", "tracker", "nloop", "journey", "tombola", "scenes", "knobs", "lens", "stage", "notes", "xfade", "mixer", "listen", "spectrum", "out", "sample", "euclid"}; if (KEEP.count(d->type)) return d->vis;
   return displays == 2 || d->cat == Cat::Voice || d->type == "noinput" || d->type == "audioin" ? 0 : d->vis; }   // (the last two are in the menu with the voices)
 Ui::Geom Ui::geom(const UiMod& u) const {
-  const ModuleDef* d = u.m->def; const int jr = (int)std::max(d->type == "mixer" && !mixWide(u) ? d->ins.size() - 4 : d->ins.size(), outInHead(u) ? (size_t)0 : d->type == "tracker" ? std::min((size_t)2, d->outs.size()) : d->outs.size()),   /* (TRACKER: CHN 1 to 4 sit on its column numbers) */ np = u.fold ? 0 : rowsHeight(u);
+  const ModuleDef* d = u.m->def; const int jr = (int)std::max(d->type == "mixer" && !mixWide(u) ? d->ins.size() - 4 : d->ins.size(), outInHead(u) || u.m->turns ? (size_t)0 : d->type == "tracker" ? std::min((size_t)2, d->outs.size()) : d->outs.size()),   /* (TRACKER: CHN 1 to 4 sit on its column numbers) */ np = u.fold ? 0 : rowsHeight(u);
   int cw = 15, ch = 9; keysCell(u, cw, ch);
   const int vh = d->type == "tracker" && d->vis ? trRows(u.m) * 6 + 1 + trHead(u.m) : d->type == "keys" ? ch * 4 : visOf(d) + (d->type == "out" && u.m->p[d->paramIndex("mas")].load() > 0.5f ? 15 : 0);   // (OUTPUT's MASTER: two more readings)
   Geom g; g.jr = jr; g.vh = vh; g.vy = HEAD + jr * ROW + (vh ? 1 : 0); g.py = HEAD + jr * ROW + (vh ? vh + 2 : 0); g.h = g.py + np + (np ? 2 : 0) + FOOT;   // a little room under the last row (for the tails of g, p, y)
@@ -658,6 +658,7 @@ void Ui::drawDisplay(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
   } else if (ty == "tracker") {
     drawTracker(c, u, x, y, w, dt);
   } else if (ty == "sixteen") { drawSixteen(c, u, x, y, w, dt);
+  } else if (ty == "knobs") { drawKnobs(c, u, x, y, w, dt);
   } else if (ty == "keys") {
     const int root = keyOf(u, *eng), sc = scaleOf(u, *eng), n = (int)scales()[sc].steps.size();
     const int oct = (int)m->p[1].load(), rowStep = 8;   // each row carries on up the scale from the row below
@@ -959,7 +960,7 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
       const int bw = Canvas::tw("SHAKE") + 4; const bool lit = u.shakeT > 0; u.shakeT = std::max(0.f, u.shakeT - dt);
       if (lit) c.rect(lx0 - 2, ly0 - 1, bw, 8, 9); else c.frame(lx0 - 2, ly0 - 1, bw, 8, 9); c.text("SHAKE", lx0, ly0, lit ? 27 : 9); continue; }
     c.text(d->ins[k].name, lx0, ly0, 9); }
-  for (size_t k = 0; k < d->outs.size(); k++) { bool conn = false; for (auto& cb : cables) if (cb.from == u.m->id && cb.fromPort == (int)k) conn = true;
+  for (size_t k = 0; k < d->outs.size() && !u.m->turns; k++) { bool conn = false; for (auto& cb : cables) if (cb.from == u.m->id && cb.fromPort == (int)k) conn = true;
     const int ojx = outJackX(u, (int)k) - viewX, ojy = y + outJackY(u, (int)k);
     if (trChnJack(u, (int)k)) { drawJack(c, ojx, ojy, d->outs[k].type, conn, false); continue; }   // TRACKER: a column's output, beside its number (no name)
     if (outInHead(u)) { c.rect(ojx - 3, ojy - 3, 7, 7, 27); drawJack(c, ojx, ojy, d->outs[k].type, conn, false); continue; }   // in the title bar: on a patch of the module's own colour, no name
@@ -1011,8 +1012,8 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
       if (modulatable(q)) drawJack(c, sockX(u) - viewX, ry + 3, PType::Mod, modded, false);
       c.text(lab.substr(0, (size_t)std::max(4, (x + w - 9 - lx0) / 4)), lx0, ry + 1, active ? 4 : 18); c.text("+", x + w - 6, ry + 1, 9); continue; }
     c.text(lab.substr(0, 11), lx0, ry + 1, active ? 4 : idle ? 21 : 18);
-    bool modded = false; for (auto& cb : cables) if (cb.type == PType::Mod && cb.to == u.m->id && cb.toParam == (int)j) modded = true;
-    if (modulatable(q)) drawJack(c, sockX(u) - viewX, ry + 3, PType::Mod, modded, false);   // its mod socket: filled when something moves it
+    bool modded = false, plugged = false; for (auto& cb : cables) if (cb.type == PType::Mod && cb.to == u.m->id && cb.toParam == (int)j) { plugged = true; if (!cb.turns) modded = true; }   // (a KNOBS cable moves the slider itself)
+    if (modulatable(q)) drawJack(c, sockX(u) - viewX, ry + 3, PType::Mod, plugged, false);   // its mod socket: filled when something moves it
     const int kIn = u.m->keyIn.load(), sIn = u.m->scaleIn.load(); const bool fromJ = kIn >= 0 && ((int)j == d->keyIdx || (int)j == d->scaleIdx);   // a KEY JOURNEY patched in: its key, in green
     if (d->type == "stage" && (q.key == "clip" || q.key == "clipb") && !stageClipNames.empty()) {   // VIDEO and VIDEO B: the clip's name, like a choice (a tap lists them; a drag or a cable still moves it)
       std::string s = valueText(u, (int)j, modded ? u.m->eff[j].load(std::memory_order_relaxed) : v, root); const size_t fit = (size_t)std::max(4, (w - Canvas::tw(lab.substr(0, 11)) - 10 - (jacksIn ? 7 : 0)) / 4); if (s.size() > fit) s = s.substr(0, fit);
@@ -1105,6 +1106,9 @@ void Ui::drawCables(Canvas& c, float dt, bool motion, int skip) {
     UiMod *a = byId(cb.from), *b = byId(cb.to); if (!a || !b || cb.from == skip || cb.to == skip) continue;
     const int ax = outJackX(*a, cb.fromPort) - viewX, ay = a->y + outJackY(*a, cb.fromPort) - viewY;
     int bx, by; if (cb.type == PType::Mod) { const Geom g = geom(*b); bx = sockX(*b) - viewX; by = b->y + (b->fold ? g.h - FOOT : g.py + rowPx(*b, cb.toParam) + 3) - viewY; } else if (cb.toPort == SWITCH_PORT) { bx = swX(*b) - viewX; by = swY(*b) - viewY; } else if (cb.toPort == KEY_PORT) { bx = kyX(*b) - viewX; by = swY(*b) - viewY; } else { bx = inJackX(*b) - viewX; by = b->y + jackY(cb.toPort) - viewY; }
+    if (cb.turns && !(selT > 0 && sameCable(cb, sel))) {   // KNOBS: a quiet dotted line, until its knob is turned
+      if (cb.fromPort < 64 && a->lit[cb.fromPort] > 0) { cb.flow += dt * 24; drawCable(c, ax, ay, bx, by, typeCol(cb.type), 4, cb.flow, 7, 3, 21); continue; }
+      int lx = -99999, ly = 0; for (int i = 0; i <= 400; i++) { float fx, fy; cablePt((float)ax, (float)ay, (float)bx, (float)by, i / 400.f, fx, fy); const int px = (int)std::lround(fx), py = (int)std::lround(fy); if (px == lx && py == ly) continue; lx = px; ly = py; if (((px + viewX + py + viewY) & 1) == 0) c.px(px, py, typeCol(cb.type)); } continue; }
     const bool hi = (selT > 0 && sameCable(cb, sel)) || (drag.kind == D_MOVE && drag.splice >= 0 && drag.splice < (int)cables.size() && sameCable(cb, cables[drag.splice]));
     if (!motion) { drawCable(c, ax, ay, bx, by, hi ? 4 : typeCol(cb.type)); continue; }   // still: nothing moves or flashes
     if (cb.type == PType::Audio && !hi) {   // audio: dashes that run faster, longer and brighter the louder it is; still when silent
@@ -1339,6 +1343,7 @@ std::string Ui::helpAt(float sx, float sy) {
   if (jh.u) { const ModuleDef* d = jh.u->m->def;
     if (jh.param >= 0) return modNote(jh.u, jh.param);
     if (jh.port == SWITCH_PORT) return helpOther("SWITCH"); if (jh.port == KEY_PORT) return helpOther("KEYSOCKET");
+    if (jh.u->m->turns) { const std::string n = knobName(*jh.u, jh.port); return "Knob " + std::to_string(jh.port + 1) + "|" + (n.empty() ? std::string("Drag from here to the ring beside any slider: this knob then turns it.") : "Turns " + n + ". Drag from here to another ring and it turns that as well."); }
     return helpPort(d, jh.out, jh.port); }
   int lx, ly; if (UiMod* u = hit(wx, wy, lx, ly)) { const ModuleDef* d = u->m->def; const Geom g = geom(*u);
     if (ly < HEAD) return !d->fixed && lx >= g.w - 8 ? helpOther("CLOSE") : helpModule(d->type);
@@ -1375,6 +1380,7 @@ std::string Ui::helpAt(float sx, float sy) {
           const std::string from = "FROM " + std::string(KEY_NAMES[keyAt(pj) % 12]) + " (STEP " + std::to_string(pj + 1) + "): ";
           how = from + (dd == 0 ? "THE SAME NOTES, A NEW HOME." : dd == 1 ? "SMOOTH: ONE NOTE CHANGES." : dd == 2 ? "A BIGGER CHANGE: TWO NOTES." : "JARRING: " + std::to_string(dd) + " NOTES CHANGE."); }
         return t + "|" + how + " TAP IT TO CHANGE ITS KEY; TAP UNDER IT FOR A SCALE OF ITS OWN."; } }
+    if (u->m->turns) if (const int i = knobAt(*u, lx, ly); i >= 0) { const std::string n = knobName(*u, i); return "Knob " + std::to_string(i + 1) + "|" + (n.empty() ? std::string("Not patched. Drag from its ring to the ring beside any slider, on any module.") : "Turns " + n + ". Turn it on your controller, or drag here. A push (or two taps) puts it back where it was when you plugged it in."); }
     if (const int sc = sectionAt(u, ly); sc >= 0) { const Section S = sections(*u)[(size_t)sc]; std::string l; for (int j : S.rows) l += (l.empty() ? "" : ", ") + statusLabel(*u, d->params[j]); return S.name + "|" + (S.folded ? "Folded. Inside: " : "Tap to fold away: ") + l + "." + (S.folded ? " Tap to open it. (A brighter number: something in it isn't as it started out.)" : ""); }
     const int pj = paramAt(u, ly);
     if (pj >= 0 && d->type == "mi" && !(jacksIn && lx < 9)) { const std::string& k = d->params[pj].key; const int w3 = k == "harm" ? 0 : k == "timb" ? 1 : k == "morph" ? 2 : -1;   // MI VOICES: what this model does with it
@@ -1600,10 +1606,11 @@ void Ui::sixPress(UiMod& u, int x, int y) {
 // learned channel, or the first CC + k on channel + p (some controllers number their pages one way, some the other); pushes the same
 bool Ui::sixteenMidi(int dev, unsigned char st, unsigned char d1, unsigned char d2) {
   const int ty = st & 0xF0, ch = st & 15;
-  if (sixLearn) { UiMod* u = byId(sixLearn); if (!u) { sixLearn = 0; return false; }
+  if (sixLearn) { UiMod* u = byId(sixLearn); if (!u) { sixLearn = 0; return false; } const bool kn = u->m->turns;
     if (sixStage == 0) { if (ty != 0xB0) return true; sixSeen.push_back({dev, st, d1, d2}); if (sixWait < 0 || sixSeen.size() < 4) sixWait = 0.6f; return true; }   // (it waits for a few clicks before deciding)
     const int tcc = (int)sixV(*u, "tcc");
     if ((ty == 0x90 && d2 > 0) || (ty == 0xB0 && d1 != tcc && d2 > 0)) { set(u, "pkind", ty == 0x90 ? 0.f : 1.f); set(u, "pnum", (float)d1);
+      if (kn) { knobSet.pk = ty == 0x90 ? 0 : 1; knobSet.pn = d1; knobSetDirty = true; sixLearn = 0; status("KNOBS LEARNED, HERE AND IN EVERY SESSION: PATCH EACH ONE TO WHATEVER YOU LIKE. A PUSH PUTS IT BACK", 6); changed(); return true; }
       sixLearn = 0; status("SIXTEEN LEARNED: EACH KNOB TURNS ITS STEP'S NOTE, A PUSH SWITCHES IT ON OR OFF, PUSH AND TURN SETS ITS LENGTH, A LONG PUSH ITS ACCENT", 6); changed(); }
     return true; }
   if (ty != 0xB0 && ty != 0x90 && ty != 0x80) return false;
@@ -1634,8 +1641,45 @@ bool Ui::sixteenMidi(int dev, unsigned char st, unsigned char d1, unsigned char 
     if (sixV(u, "page") != (float)(i / 16 + 1)) set(&u, "page", (float)(i / 16 + 1)); u.sixHold = 6;   // the page it's on comes up
     status(sixSay(u, i, *eng, scaleOf(u, *eng), keyOf(u, *eng)), 1.5f); midiQuiet = 0.6f; }
   return used; }
+// ---- KNOBS ----
+std::vector<int> Ui::knobCables(const UiMod& u, int i) const { std::vector<int> v; for (size_t k = 0; k < cables.size(); k++) if (cables[k].turns && cables[k].from == u.m->id && cables[k].fromPort == i) v.push_back((int)k); return v; }
+int Ui::knobAt(const UiMod& u, int lx, int ly) const { const int x = lx - 3, y = ly - geom(u).vy; if (x < 0 || y < 0 || x >= 4 * KNOB_W || y >= 4 * KNOB_H) return -1; return y / KNOB_H * 4 + x / KNOB_W; }
+std::string Ui::knobName(const UiMod& u, int i) const { std::string s; for (int q : knobCables(u, i)) for (auto& t : mods) if (t->m->id == cables[(size_t)q].to) s += (s.empty() ? "" : ", ") + t->m->def->name + " " + statusLabel(*t, t->m->def->params[(size_t)cables[(size_t)q].toParam]); return s; }
+void Ui::knobSync(UiMod& u) {   // each setting it's patched to has a home: where it was as the cable went in
+  std::set<std::pair<int, int>> now; for (auto& cb : cables) if (cb.turns && cb.from == u.m->id) if (UiMod* t = byId(cb.to)) { const std::pair<int, int> k{cb.to, cb.toParam}; now.insert(k); if (!u.homes.count(k)) u.homes[k].v = t->m->p[cb.toParam].load(); }
+  for (auto it = u.homes.begin(); it != u.homes.end();) if (now.count(it->first)) ++it; else it = u.homes.erase(it); }
+void Ui::knobPut(UiMod& t, int k, float n) { MidiMap m; m.mod = t.m->id; m.key = t.m->def->params[(size_t)k].key; m.engaged = true; mapApply(m, clampf(n, 0, 1), 0, -1); }   // (as a mapped knob would: the same steps, names and messages)
+void Ui::knobHome(UiMod& u, int i) { knobSync(u); std::string what; for (int q : knobCables(u, i)) { const int k = cables[(size_t)q].toParam; UiMod* t = byId(cables[(size_t)q].to); if (!t) continue; auto& h = u.homes[{t->m->id, k}]; h.acc = 0; knobPut(*t, k, t->m->def->params[(size_t)k].toNorm(h.v)); t->m->p[k].store(h.v); what = knobName(u, i); }
+  if (!what.empty()) { u.lit[i] = 0.8f; midiQuiet = 0.5f; status("KNOB " + std::to_string(i + 1) + " BACK WHERE IT WAS: " + what, 2); } }
+void Ui::knobTurn(UiMod& u, int i, int clicks, float from, float to) {
+  knobSync(u); const auto cs = knobCables(u, i); if (cs.empty()) return; u.lit[i] = 0.8f;
+  for (int q : cs) { UiMod* t = byId(cables[(size_t)q].to); if (!t) continue; const int k = cables[(size_t)q].toParam; const ParamDef& d = t->m->def->params[(size_t)k]; auto& h = u.homes[{t->m->id, k}];
+    if (clicks) {   // so many clicks: as MIDI LEARN has it. A setting with few steps takes two or more clicks a step, so it doesn't fly past
+      const float steps = d.step > 0 ? std::fabs(d.max - d.min) / d.step : 999; const int per = picks(*t, k) ? 1 : steps <= 12 ? 3 : steps <= 32 ? 2 : 1; h.acc += clicks; const int n = (int)(h.acc / per); if (!n) continue; h.acc -= (float)(n * per); MidiMap m; m.mod = t->m->id; m.key = d.key; mapApply(m, -1, n, -1); continue; }
+    const float at = clampf(clampf(d.toNorm(t->m->p[k].load()), 0, 1) + h.acc, 0, 1), mv = to - from, want = clampf(mv > 0 ? at + (1 - at) * std::min(1.f, mv / std::max(1e-4f, 1 - from)) : at + at * std::max(-1.f, mv / std::max(1e-4f, from)), 0, 1);   // what's left of the knob covers what's left of the setting
+    knobPut(*t, k, want); h.acc = want - clampf(d.toNorm(t->m->p[k].load()), 0, 1); }
+  if (cs.size() > 1) status("KNOB " + std::to_string(i + 1) + ": " + knobName(u, i), 1.2f); }
+bool Ui::knobTaken(int addr) const { for (auto& up : mods) if (up->m->turns && !up->m->mute.load()) { const int base = ((int)std::lround(sixV(*up, "group")) - 1) * 16; for (int i = 0; i < 16; i++) { const int n = base + i, a = kAddr[n] ? kAddr[n] : knobSet.cc >= 0 && n < 16 ? (knobSet.ch << 8 | (knobSet.cc + n)) + 1 : 0; if (a && a == addr && !knobCables(*up, i).empty()) return true; } } return false; }
+bool Ui::knobsMidi(int dev, unsigned char st, unsigned char d1, unsigned char d2) {
+  const KnobSet& K = knobSet; const int ty = st & 0xF0, ch = st & 15; if (K.cc < 0 || K.ch < 0 || (ty != 0xB0 && ty != 0x90 && ty != 0x80)) return false;
+  if (!K.dev.empty() && dev >= 0 && dev < (int)midiDevNames.size() && midiDevNames[dev] != K.dev && std::find(midiDevNames.begin(), midiDevNames.end(), K.dev) != midiDevNames.end()) return false;
+  auto idxOf = [&](int base) { if (base < 0) return -1; if (ch == K.ch && d1 >= base && d1 < base + 64) return d1 - base; if (ch > K.ch && ch <= K.ch + 3 && d1 >= base && d1 < base + 16) return (ch - K.ch) * 16 + d1 - base; return -1; };
+  const bool push = (K.pk == 0 && ty != 0xB0) || (K.pk == 1 && ty == 0xB0 && idxOf(K.pn) >= 0 && (K.pn < K.cc || K.pn >= K.cc + 64 || ch != K.ch)); const int n = push ? idxOf(K.pn) : ty == 0xB0 ? idxOf(K.cc) : -1; if (n < 0) return false;
+  int from = -1; if (!push) { if (K.mode == 0 || K.mode == 4) { kAddr[n] = (ch << 8 | d1) + 1; kBack = 0.35f; if (kTold[n]) { if (std::abs(d2 - (kTold[n] - 1)) > 12) kLast[n] = kOld[n]; kTold[n] = 0; } from = kKnown[n] ? kLast[n] : (int)d2; kKnown[n] = true; kLast[n] = d2; } }   // (told where to be, but it's somewhere else: it didn't listen)
+  bool used = false; for (auto& up : mods) { UiMod& u = *up; if (!u.m->turns || u.m->mute.load() || (int)std::lround(sixV(u, "group")) - 1 != n / 16) continue; const int i = n % 16; if (knobCables(u, i).empty()) continue; used = true;
+    if (push) { if (ty == 0x90 ? d2 > 0 : ty == 0xB0 && d2 > 63) knobHome(u, i); continue; }   // a push: back to where it was
+    if (from >= 0) { if (from != d2) knobTurn(u, i, 0, from / 127.f, d2 / 127.f); } else { const int dl = K.mode == 1 ? d2 - 64 : K.mode == 2 ? (d2 < 64 ? d2 : d2 - 128) : (d2 < 64 ? d2 : -(d2 - 64)); if (dl) knobTurn(u, i, dl, 0, 0); } midiQuiet = 0.5f; }
+  return used; }
+void Ui::drawKnobs(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
+  (void)w; for (int i = 0; i < 16; i++) { const int cx = x + (i % 4) * KNOB_W, cy = y + (i / 4) * KNOB_H; u.lit[i] = std::max(0.f, u.lit[i] - dt); const auto cs = knobCables(u, i); UiMod* t = cs.empty() ? nullptr : byId(cables[(size_t)cs[0]].to); const bool on = t != nullptr; c.rect(cx, cy, KNOB_W - 1, KNOB_H - 1, 21);
+    const float v = on ? clampf(t->m->def->params[(size_t)cables[(size_t)cs[0]].toParam].toNorm(t->m->p[cables[(size_t)cs[0]].toParam].load()), 0, 1) : 0; const int ox = cx + 8, oy = cy + 7;
+    for (int a = 0; a <= 40; a++) { const double th = (225 - 270.0 * a / 40) * 3.14159265 / 180; c.px(ox + (int)std::lround(std::cos(th) * 5), oy - (int)std::lround(std::sin(th) * 5), on && a <= v * 40 ? 4 : 18); }
+    if (on) { const double th = (225 - 270.0 * v) * 3.14159265 / 180; for (int k = 1; k < 4; k++) c.px(ox + (int)std::lround(std::cos(th) * k), oy - (int)std::lround(std::sin(th) * k), 4); }
+    drawJack(c, outJackX(u, i) - viewX, u.y + outJackY(u, i) - viewY, PType::Mod, on, false);
+    std::string n = !on ? std::to_string(i + 1) : cs.size() > 1 ? "X" + std::to_string(cs.size()) : statusLabel(*t, t->m->def->params[(size_t)cables[(size_t)cs[0]].toParam]); if (n.size() > 7) n = n.substr(0, 7); while (n.size() > 1 && n.back() == ' ') n.pop_back(); c.text(n, cx + 2, cy + KNOB_H - 7, 9);
+    if (u.lit[i] > 0) c.frame(cx - 1, cy - 1, KNOB_W + 1, KNOB_H + 1, 4); } }
 void Ui::startSixLearn(UiMod* u) { sixLearn = u->m->id; sixStage = 0; sixWait = -1; sixLearnT = 15; sixSeen.clear();
-  status("LEARN 64 STEPS: TURN THE FIRST KNOB OF PAGE 1 A LITTLE (ESCAPE: CANCEL)", 15); }
+  status(u->m->turns ? "LEARN KNOBS: TURN THE FIRST KNOB A LITTLE (ESCAPE: CANCEL)" : "LEARN 64 STEPS: TURN THE FIRST KNOB OF PAGE 1 A LITTLE (ESCAPE: CANCEL)", 15); }
 
 void Ui::setBpm(float v) { const float b = roundBpm(clampf(v, 20, 240)); eng->tempo.bpm.store(b); status("SHARED TEMPO " + bpmText(b) + " BPM", 1.5f); changed(); }   // in tenths
 bool Ui::tempoDown(float sx, float sy) {   // true if the tap was inside the panel
@@ -1680,6 +1724,9 @@ void Ui::contextAt(float sx, float sy) {
   for (auto& r : rows) { const std::string key = r.first, lab = r.second;
     it.push_back({"MIDI LEARN: " + lab, [this, id, key] { if (UiMod* m = byId(id)) startLearn(m, key); }});
     if (mapFor(*u, key)) it.push_back({"FORGET MIDI: " + lab, [this, id, key, lab] { if (UiMod* m = byId(id)) { forgetMap(*m, key); status("MIDI: " + lab + " LET GO", 2); } }}); }
+  if (d->type == "knobs") if (const int i = knobAt(*u, lx, ly); i >= 0 && !knobCables(*u, i).empty()) { const std::string n = "KNOB " + std::to_string(i + 1);
+    it.push_back({n + ": PUT IT BACK (A PUSH)", [this, id, i] { if (UiMod* m = byId(id)) { knobHome(*m, i); changed(); } }}); it.push_back({n + ": A PUSH COMES BACK TO HERE", [this, id, i] { if (UiMod* m = byId(id)) { for (int q : knobCables(*m, i)) if (UiMod* t = byId(cables[(size_t)q].to)) m->homes[{t->m->id, cables[(size_t)q].toParam}].v = t->m->p[cables[(size_t)q].toParam].load(); status("KNOB " + std::to_string(i + 1) + ": A PUSH COMES BACK TO HERE NOW", 2.5f); changed(); } }});
+    it.push_back({n + ": UNPLUG", [this, id, i] { if (UiMod* m = byId(id)) { std::vector<UiCable> out; for (int q : knobCables(*m, i)) out.push_back(cables[(size_t)q]); for (auto& cb : out) unplug(cb); status("KNOB " + std::to_string(i + 1) + " UNPLUGGED (ITS SETTINGS STAY WHERE THEY ARE)", 2.5f); changed(); } }}); }
   if (d->type == "sixteen" && sixV(*u, "mch") >= 0) it.push_back({"FORGET ITS 64 STEPS' KNOBS", [this, id] { UiMod* m = byId(id); if (!m) return; for (const char* k : {"mch", "tcc", "pnum"}) set(m, k, -1); std::fill(m->sixAddr, m->sixAddr + 64, 0); std::fill(m->sixTold, m->sixTold + 64, 0); status("SIXTEEN: THOSE KNOBS ARE FREE FOR OTHER THINGS", 3); changed(); }});
   if (pj >= 0 && !d->params[pj].act && !recButton(d, d->params[pj]) && !isStepEdit(d->params[pj].key)) {   // back to where it starts out
     auto say = [this](UiMod& m, int k, float v) { const ParamDef& q = m.m->def->params[k]; return !q.opts.empty() ? q.opts[(size_t)std::max(0, std::min((int)q.opts.size() - 1, (int)std::lround(v)))] : valueText(m, k, v, eng->key.root.load()); };
@@ -1736,7 +1783,7 @@ void Ui::pointerDown(float sx, float sy) {
   }
   if (menuOpen) { for (auto& it : menuItems) if (sx >= it.x - 1 && sx < it.x + it.w && sy >= it.y - 1 && sy < it.y + 7) {
       if (it.type == "#groups") { menuOpen = false; if (onGroups) onGroups(it.x, it.y + 8); return; }
-      UiMod* u = add(it.type, viewX + 120 + (int)(std::rand() % 40), viewY + pTop() + 20 + (int)(std::rand() % 30)); if (u) { const auto f = lastFolds.find(it.type); if (f != lastFolds.end()) u->secFold = f->second; } if (u) status("ADDED " + u->m->def->name); changed(); break; }
+      UiMod* u = add(it.type, viewX + 120 + (int)(std::rand() % 40), viewY + pTop() + 20 + (int)(std::rand() % 30)); if (u) { const auto f = lastFolds.find(it.type); if (f != lastFolds.end()) u->secFold = f->second; } if (u && u->m->turns) { std::set<int> used; for (auto& o : mods) if (o.get() != u && o->m->turns) used.insert((int)std::lround(sixV(*o, "group"))); int g = 1; while (g < 4 && used.count(g)) g++; set(u, "group", (float)g); }   /* KNOBS: the next 16 */ if (u) status("ADDED " + u->m->def->name); changed(); break; }
     menuOpen = false; return; }
   if (sy < TOP && (sy >= 10 ? 1 : 0) == blendRow && blendBarX1 > blendBarX0 && sx >= blendBarX0 - 3 && sx <= blendBarX1 + 3) {   // the blend's bar: drag it (the blend goes there, and waits)
     drag.kind = D_BLEND; if (onBlendSet) onBlendSet(clampf((sx - blendBarX0) / (float)(blendBarX1 - blendBarX0), 0, 1)); return; }
@@ -1768,7 +1815,7 @@ void Ui::pointerDown(float sx, float sy) {
   if (!u) {   // cables run behind modules, so only where you can see them
     bool onControl = false;
     if (u) { const Geom g0 = geom(*u); const ModuleDef* d0 = u->m->def;
-      onControl = ((!d0->fixed || d0->type == "out") && ly >= g0.h - FOOT) || paramAt(u, ly) >= 0 || sectionAt(u, ly) >= 0 || (visOf(d0) && ly >= g0.vy && ly < g0.vy + g0.vh && (d0->type == "keys" || d0->type == "sixteen" || d0->type == "xfade" || d0->type == "tracker" || d0->type == "sample" || (d0->type == "tombola" && ly < g0.vy + 7 && lx >= g0.w - 30))); }
+      onControl = ((!d0->fixed || d0->type == "out") && ly >= g0.h - FOOT) || paramAt(u, ly) >= 0 || sectionAt(u, ly) >= 0 || (visOf(d0) && ly >= g0.vy && ly < g0.vy + g0.vh && (d0->type == "keys" || d0->type == "sixteen" || d0->type == "knobs" || d0->type == "xfade" || d0->type == "tracker" || d0->type == "sample" || (d0->type == "tombola" && ly < g0.vy + 7 && lx >= g0.w - 30))); }
     const int ci = onControl ? -1 : cableAt(wx, wy, u ? 2.5f : 4.f);
     if (ci >= 0) { drag.kind = D_GRAB; drag.grab = cables[ci]; drag.vx0 = wx; drag.vy0 = wy; return; }   // (where it was taken hold of: nearer which end)
   }
@@ -1815,6 +1862,10 @@ void Ui::pointerDown(float sx, float sy) {
       const int mk = d->paramIndex(((so ? "o" : "m") + std::to_string(k + 1)).c_str()); if (mk < 0) return; const bool on = u->m->p[mk].load() < 0.5f;
       u->m->p[mk].store(on ? 1.f : 0.f); changed(); status(std::string(so ? (on ? "SOLO " : "SOLO OFF ") : (on ? "MUTED " : "UNMUTED ")) + std::to_string(k + 1), 1.5f); return; }
     if (d->type == "sixteen") { sixPress(*u, vx, vy); return; }
+    if (d->type == "knobs") { const int i = knobAt(*u, lx, ly); if (i < 0) return; const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); knobSync(*u);
+      if (kTapI == i && now - kTapT < 0.4) { kTapT = -9; knobHome(*u, i); changed(); return; } kTapI = i; kTapT = now;   // (two taps: a push)
+      const auto cs = knobCables(*u, i); if (cs.empty()) { status("KNOB " + std::to_string(i + 1) + ": DRAG FROM ITS RING TO THE RING BESIDE ANY SLIDER", 3); return; }
+      drag.kind = D_KNOB; drag.m = u; drag.k = i; drag.moved = false; kFrom.clear(); for (int q : cs) if (UiMod* t = byId(cables[(size_t)q].to)) kFrom.push_back({{t->m->id, cables[(size_t)q].toParam}, t->m->def->params[(size_t)cables[(size_t)q].toParam].toNorm(t->m->p[cables[(size_t)q].toParam].load())}); u->lit[i] = 0.8f; status("KNOB " + std::to_string(i + 1) + ": " + knobName(*u, i), 2); return; }
     if (d->type == "journey" && vy < 17) {   // KEY JOURNEY: a step's key (top), or its own scale (below)
       const int N = std::max(1, std::min(8, (int)std::lround(u->m->p[0].load()))), sw = std::min(16, (g.w - 6 + 1) / N), i = vx / std::max(1, sw); if (i < 0 || i >= N) return;
       Module* m = u->m; Dropdown q; q.x = mX(u->x - viewX + 3 + i * sw); q.y = mX(u->y - viewY + g.vy + (vy < 9 ? 9 : 17)); const int id = m->id;
@@ -1877,7 +1928,7 @@ void Ui::pointerDown(float sx, float sy) {
         if (u->m->disp[2].load() <= 0) { status("NOTHING HEARD YET"); return; }
         const int r = (int)u->m->disp[0].load(), sc = (int)u->m->disp[1].load(); eng->key.root.store(r); eng->key.scale.store(sc);
         status(std::string("KEY ") + KEY_NAMES[r % 12] + " " + scales()[sc].name + ": THE SEQUENCERS FOLLOW IT NOW", 4); changed(); return; }
-      if (d->type == "sixteen" && q.key == "learn") { startSixLearn(u); return; }
+      if ((d->type == "sixteen" || d->type == "knobs") && q.key == "learn") { startSixLearn(u); return; }
       if (q.key == "clear" && u->clearAsk <= 0) { u->clearAsk = 2.5f; status(d->name + ": TAP CLEAR AGAIN TO CLEAR", 2.5f); return; }   // it wipes things: a second tap
       if (q.key == "clear") { u->clearAsk = 0; status(d->name + " CLEARED", 1.5f); }
       if (sceneAct(u, q.key)) return; if (onAction && onAction(u, q.key)) return;
@@ -2016,6 +2067,7 @@ void Ui::pointerMove(float sx, float sy) {
   else if (drag.kind == D_BROWSE) { if (std::fabs(sy - drag.sy) > 2) drag.moved = true; if (drag.moved) { br.scroll = drag.n0; browserScroll(-(sy - drag.sy) / 8); } }
   else if (drag.kind == D_XFADE) { const Geom g = geom(*drag.m); const float x = (float)(wx - drag.m->x - 3); const float v = clampf((x - 6) / (g.w - 6 - 12), 0, 1);
     drag.m->m->p[drag.m->m->def->paramIndex("fade")].store(v); char b[32]; std::snprintf(b, 32, "FADE  A %d / B %d", (int)std::lround((1 - v) * 100), (int)std::lround(v * 100)); status(b, 1); }
+  else if (drag.kind == D_KNOB && drag.m) { const float by = ((sx - drag.sx) - (sy - drag.sy)) / 90.f; if (std::fabs(by) > 0.01f) drag.moved = true; if (drag.moved) { kTapT = -9; drag.m->lit[drag.k] = 0.8f; for (auto& f : kFrom) if (UiMod* t = byId(f.first.first)) knobPut(*t, f.first.second, clampf(f.second + by, 0, 1)); } }   // KNOBS: up or right, or down or left
   else if (drag.kind == D_SIX && drag.m) {   // SIXTEEN: up and down for a step's note (with Shift: its length), about 4 pixels a step
     if (std::fabs(sy - drag.sy) >= 3) drag.moved = true;
     if (drag.moved) { const float v = std::round(drag.n0 + (drag.sy - sy) / 4); sixSet(*drag.m, drag.k, drag.held ? 1 : 0, v); drag.m->sixHold = 6;
@@ -2085,6 +2137,7 @@ void Ui::pointerUp(float sx, float sy) {
   const float msx = sx, msy = sy; if (drag.patch) { sx *= pz; sy *= pz; }   // (msx, msy: where on the menus' canvas, for a list it opens)
   const int wx = (int)sx + viewX, wy = (int)sy + viewY; const Drag d = drag; drag = Drag();
   if (d.kind == D_TEMPO) { changed(); return; }
+  if (d.kind == D_KNOB) { if (d.moved) changed(); return; }
   if (d.kind == D_SIX && d.m) { if (!d.moved) { if (d.held) sixSet(*d.m, d.k, 3, sixAcc(d.m->m, d.k) ? 0.f : 1.f); else sixSet(*d.m, d.k, 2, d.m->m->seq[Module::si(d.k, 1)].load() < 0.5f ? 1.f : 0.f);   /* (with SHIFT: its accent) */ status(sixSay(*d.m, d.k, *eng, scaleOf(*d.m, *eng), keyOf(*d.m, *eng)), 1.5f); } changed(); return; }   // a tap: on, or off
   if (d.kind == D_PAN && !d.moved && !picked.empty()) { picked.clear(); status("NOTHING SELECTED", 1); return; }   // a tap on empty space lets the selection go
   if (d.kind == D_BOX) {   // every module the box touches joins the selection
@@ -2184,6 +2237,7 @@ void Ui::midiIn(int dev, unsigned char st, unsigned char d1, unsigned char d2) {
   auto devOk = [&](const MidiMap& m) {   // the same device; or the mapped one isn't here (another computer, say): any
     if (m.dev.empty() || m.dev == dn) return true; return std::find(midiDevNames.begin(), midiDevNames.end(), m.dev) == midiDevNames.end(); };
   bool given = false; for (auto& m : midiMaps) if (m.ch == ch && devOk(m) && m.num == d1 && ((m.kind == 0 && ty == 0xB0) || (m.kind == 1 && (ty == 0x90 || ty == 0x80))) && (m.gType == "#app" || mapMod(m))) given = true;
+  if (!given && sixLearn == 0 && knobsMidi(dev, st, d1, d2)) return;   // KNOBS that are patched
   if (!given && sixteenMidi(dev, st, d1, d2)) return;   // a SIXTEEN's knobs (but for any that MIDI LEARN gave to something else)
   // NRPN: keep track of which parameter each device and channel is talking about
   int nrpnNum = -1; int nrpnPart = 0; int nrpnDelta = 0;
@@ -2259,7 +2313,7 @@ void Ui::mapApply(MidiMap& m, float v, int delta, int press) {
     if (q.key == "clear" && u->clearAsk <= 0) { u->clearAsk = 2.5f; status(d->name + ": PRESS AGAIN TO CLEAR", 2.5f); return; }
     if (q.key == "clear") u->clearAsk = 0;
     if (d->type == "tracker" && q.key == "clear") return;   // (that one only from the screen: it wipes every step)
-    if (d->type == "sixteen" && q.key == "learn") { startSixLearn(u); done(); return; }
+    if ((d->type == "sixteen" || d->type == "knobs") && q.key == "learn") { startSixLearn(u); done(); return; }
     if (sceneAct(u, q.key)) { done(); return; } if (onAction && onAction(u, q.key)) { done(); return; } eng->action(u->m->id, q.key); status(d->name + "  " + q.label, 1.2f); done(); return; }
   if (!q.opts.empty()) { const int n = (int)q.opts.size(); int i = (int)std::lround(v0);
     if (m.kind == 1 || (press == 1 && v < 0)) { if (press != 1) return; i = n == 2 ? 1 - i : (i + 1) % n; }   // a button: on/off, or the next one round
@@ -2298,17 +2352,19 @@ void Ui::mapSend(MidiMap& m, float v) {
 }
 
 void Ui::midiFrame(float dt) {
-  for (auto& up : mods) if (up->m->seq) editPull(*up);
+  for (auto& up : mods) { if (up->m->seq) editPull(*up); if (up->m->turns) knobSync(*up); }
   for (auto& up : mods) if (up->sixHold > 0) up->sixHold -= dt;
   if (sixLearn) { UiMod* u = byId(sixLearn); sixLearnT -= dt;
-    if (!u || sixLearnT <= 0) { sixLearn = 0; status("LEARN 64 STEPS: NOTHING CAME, SO NOTHING CHANGED", 3); }
+    if (u && u->m->turns && sixStage == 1 && sixLearnT <= 0) { sixLearn = 0; status("KNOBS LEARNED, TURNS ONLY: NO PUSH CAME. TWO TAPS ON A KNOB HERE PUT IT BACK", 7); changed(); }
+    else if (!u || sixLearnT <= 0) { sixLearn = 0; status(std::string(u && u->m->turns ? "LEARN KNOBS" : "LEARN 64 STEPS") + ": NOTHING CAME, SO NOTHING CHANGED", 3); }
     else if (sixWait >= 0 && (sixWait -= dt) < 0) {   // the first knob, turned: its channel, number, and how it sends turns
       std::vector<Seen> s; s.swap(sixSeen); sixWait = -1; const int ch = s[0].st & 15, cc = s[0].d1; std::vector<int> v; for (auto& x : s) if ((x.st & 15) == ch && x.d1 == cc) v.push_back(x.d2);
       int same = 0; for (size_t i = 1; i < v.size(); i++) if (v[i] == v[i - 1]) same++; auto all = [&](auto f) { for (int x : v) if (!f(x)) return false; return true; }; int mode = 0;
       const bool endStop = !v.empty() && std::all_of(v.begin(), v.end(), [&](int x) { return x == v[0]; }) && (v[0] == 0 || v[0] == 127);   // a position knob turned against its end: the same 0 or 127 again, not turns
       if (v.size() >= 3 && !endStop && same * 2 >= (int)v.size() - 1) { if (all([](int x) { return x >= 49 && x <= 79 && x != 64; })) mode = 1; else if (all([](int x) { return (x >= 1 && x <= 15) || (x >= 113 && x <= 127); })) mode = 2; else if (all([](int x) { return (x >= 1 && x <= 15) || (x >= 65 && x <= 79); })) mode = 3; }
       set(u, "mch", (float)ch); set(u, "tcc", (float)cc); set(u, "tmode", (float)mode); u->dev = s[0].dev >= 0 && s[0].dev < (int)midiDevNames.size() ? midiDevNames[s[0].dev] : std::string();
-      sixStage = 1; sixLearnT = 15; status("LEARN 64 STEPS: NOW PUSH THAT SAME KNOB DOWN (CC " + std::to_string(cc) + ", CHANNEL " + std::to_string(ch + 1) + (mode ? ", TURNS" : ", POSITIONS") + ")", 15); } }
+      if (u->m->turns) { KnobSet& K = knobSet; K.dev = u->dev; K.ch = ch; K.cc = cc; K.mode = mode; K.pk = 0; K.pn = -1; knobSetDirty = true; std::fill(kAddr, kAddr + 64, 0); std::fill(kTold, kTold + 64, 0); std::fill(kKnown, kKnown + 64, false); }   // (the turns are enough: some controllers' pushes send nothing)
+      sixStage = 1; sixLearnT = 15; status(std::string(u->m->turns ? "LEARN KNOBS" : "LEARN 64 STEPS") + ": NOW PUSH THAT SAME KNOB DOWN (CC " + std::to_string(cc) + ", CHANNEL " + std::to_string(ch + 1) + (mode ? ", TURNS" : ", POSITIONS") + ")", 15); } }
   if (learnMod) { learnT -= dt; if (learnWait >= 0 && (learnWait -= dt) < 0) learnDecide(); else if (learnT <= 0) { cancelLearn(); const std::string shut = midiShut(); if (shut.empty()) status("MIDI LEARN: NOTHING CAME, SO NOTHING CHANGED", 3); else status("NOTHING CAME. " + shut + " CAN'T BE OPENED: ANOTHER PROGRAM MAY BE USING IT", 8); } }
   if (midiQuiet > 0 && (midiQuiet -= dt) <= 0) changed();   // a run of knob turns: saved (and one step to undo) once it settles
   fbT -= dt; if (fbT > 0) return; fbT = 0.03f;
@@ -2316,10 +2372,15 @@ void Ui::midiFrame(float dt) {
   blendWas = blendAt >= 0;
   if (!midiFeedback) return;
   for (auto& m : midiMaps) if (m.gType == "#app" && blendAt >= 0) { const int res = m.mode == 4 || m.kind >= 2 ? 16383 : 127; const int qv = (int)std::lround(blendAt * res); if (qv != m.fb) { m.fb = qv; mapSend(m, blendAt); } }
+  if (knobSet.cc >= 0 && knobSet.mode == 0 && !knobSet.dev.empty() && onMidiSend && (kBack -= 0.03f) <= 0) { kBack = 0; int sent = 0;   // KNOBS, if they send positions: told where their settings are, once they're still, so there's always room to turn either way
+    for (auto& up : mods) { UiMod& u = *up; if (!u.m->turns || u.m->mute.load()) continue; const int base = ((int)std::lround(sixV(u, "group")) - 1) * 16;
+      for (int i = 0; i < 16 && sent < 8; i++) { const auto cs = knobCables(u, i); if (cs.empty()) continue; const int n = base + i; if (n < 16 && !kAddr[n]) kAddr[n] = (knobSet.ch << 8 | (knobSet.cc + n)) + 1; if (!kAddr[n]) continue; UiMod* t = byId(cables[(size_t)cs[0]].to); if (!t) continue;
+        const int k = cables[(size_t)cs[0]].toParam, want = std::max(0, std::min(127, (int)std::lround(clampf(t->m->def->params[(size_t)k].toNorm(t->m->p[k].load()), 0, 1) * 127))); if (kTold[n] ? kTold[n] - 1 == want : kKnown[n] && kLast[n] == want) continue;
+        const uint8_t b[3] = {(uint8_t)(0xB0 | ((kAddr[n] - 1) >> 8)), (uint8_t)((kAddr[n] - 1) & 127), (uint8_t)want}; sent++; if (!onMidiSend(knobSet.dev, b, 3)) break; if (!kTold[n]) kOld[n] = kKnown[n] ? kLast[n] : want; kTold[n] = want + 1; kLast[n] = want; kKnown[n] = true; } } }
   for (auto& up : mods) { UiMod& u = *up; if (u.m->def->type != "sixteen" || u.dev.empty() || !onMidiSend || std::lround(sixV(u, "tmode")) != 0 || sixV(u, "mch") < 0 || sixV(u, "tcc") < 0) continue; if ((u.sixBack -= 0.03f) > 0) continue; u.sixBack = 0;   // SIXTEEN's knobs, if they send positions: told where their notes are in RANGE, once they're still, so there's always room to turn either way
     const float top = (float)(std::max(1, (int)std::lround(sixV(u, "range"))) * (int)scales()[scaleOf(u, *eng)].steps.size()); int sent = 0;
     for (int i = 0; i < 64 && sent < 8; i++) { if (i < 16 && !u.sixAddr[i]) u.sixAddr[i] = ((int)sixV(u, "mch") << 8 | ((int)sixV(u, "tcc") + i)) + 1; if (!u.sixAddr[i] || u.sixDown[i]) continue;
-      { bool given = false; for (auto& m : midiMaps) if (m.kind == 0 && ((m.ch & 15) << 8 | m.num) + 1 == u.sixAddr[i] && mapMod(m)) given = true; if (given) continue; }   // (MIDI LEARN gave that knob to something else)
+      { bool given = false; for (auto& m : midiMaps) if (m.kind == 0 && ((m.ch & 15) << 8 | m.num) + 1 == u.sixAddr[i] && mapMod(m)) given = true; if (given || knobTaken(u.sixAddr[i])) continue; }   // (MIDI LEARN gave that knob to something else)
       const int want = std::max(0, std::min(127, (int)std::lround(std::max(0.f, u.m->seq[Module::si(i, 0)].load()) / top * 127))); if (u.sixTold[i] ? u.sixTold[i] - 1 == want : u.sixKnown[i] && u.sixLast[i] == want) continue;
       const uint8_t b[3] = {(uint8_t)(0xB0 | ((u.sixAddr[i] - 1) >> 8)), (uint8_t)((u.sixAddr[i] - 1) & 127), (uint8_t)want}; sent++; if (!onMidiSend(u.dev, b, 3)) break;
       if (!u.sixTold[i]) u.sixOld[i] = u.sixKnown[i] ? u.sixLast[i] : want; u.sixTold[i] = want + 1; u.sixLast[i] = want; u.sixKnown[i] = true; u.sixAcc[i] = 0; } }

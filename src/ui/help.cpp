@@ -52,6 +52,7 @@ static const std::map<std::string, std::string> MODULES = {
   {"hops", "Random Hops|Notes at random moments, sometimes in quick little clusters."},
   {"keys", "Note Grid|Pads to tap with the mouse: each plays a note of the scale."},
   {"qwerty", "Qwerty MIDI|Plays notes from the computer keyboard (three octaves, on keys you choose)."},
+  {"knobs", "Knobs|Your controller's 16 knobs, each with a ring to patch to any slider. LEARN KNOBS once, and it's only patching from then on. Turning a knob moves the slider from wherever it is, so nothing jumps, and it stays put when you unplug. One knob can go to several. A push puts it back where it was when you plugged it in. No controller? Drag them here."},
   {"lfo", "LFO|A slow wave, as modulation: patch its MOD into any modulation ring (the little circle beside a slider) to make that setting move by itself."},
   {"out", "Output|Where everything ends up: an EQ, a MASTER to finish it with, and the main level. Records the session too. OUT carries the finished sound on, to a SPECTRUM say."},
   {"bursts", "Bursts|A little clump of notes, then a rest, again and again."},
@@ -663,6 +664,9 @@ static const std::map<std::string, std::string> PARAMS = {
   {"tracker.homesc", "Scale|The scale the notes were written in (set as FOLLOW KEY goes on)."},
   {"tracker.home", "Written In|The key the notes were written in: FOLLOW KEY moves them from here."},
   {"tracker.eon", "Step On|Takes the chosen step's note out, or puts it back. Good on the push of a knob."},
+  {"knobs.group", "Group|Which 16 of your controller's knobs these are: 1 is the group you taught it, 2 the next 16, and so on (on a Faderfox EC4, its groups). Each KNOBS you add takes the next."},
+  {"knobs.learn", "Learn Knobs|Teaches the app your controller: turn the first knob, then push it. The rest follow on. If its pushes send nothing, the turns are enough. Once is enough: every KNOBS, in every session, knows it from then on."},
+  {"knobs.mch", "MIDI Channel|The channel of the knobs it learned."}, {"knobs.tcc", "Turn CC|The number its first knob sends when turned."}, {"knobs.tmode", "Turn Mode|How its knobs send turns."}, {"knobs.pkind", "Push Kind|Whether its knobs' pushes send notes or CCs."}, {"knobs.pnum", "Push Number|What its first knob's push sends."},
   {"sixteen.estp", "Step|Which step the rows under it show and change (the one with a frame round it). MIDI LEARN this and NOTE, and two knobs can write a whole pattern."},
   {"sixteen.enote", "Note|The chosen step's note."},
   {"sixteen.evel", "Step Velocity|How hard the chosen step is played, as a part of VELOCITY below. Less than 100% shows as a bar up the right of its square. (A step with an accent plays at full velocity.)"},
@@ -999,6 +1003,7 @@ std::string helpModule(const std::string& type) { return find(MODULES, type); }
 std::string helpParam(const ModuleDef* d, const ParamDef& q) { std::string s = find(PARAMS, d->type + "." + q.key); if (s.empty()) s = find(PARAMS, q.key); return s; }
 std::string helpPort(const ModuleDef* d, bool out, int k) {
   const auto& ps = out ? d->outs : d->ins; if (k < 0 || k >= (int)ps.size()) return {}; const std::string n = ps[k].name, dir = out ? ">" : "<";
+  if (d->type == "knobs") return "Knob " + n + "|Drag from here to the ring beside any slider: this knob then turns it.";
   std::string s = find(PORTS, d->type + dir + n); if (s.empty()) s = find(PORTS, dir + n);
   if (!s.empty() && ps[k].type == PType::Audio) s += " (STEREO: ONE CABLE CARRIES BOTH LEFT AND RIGHT.)";   // unlike most hardware modulars, where each side has its own socket
   return s; }

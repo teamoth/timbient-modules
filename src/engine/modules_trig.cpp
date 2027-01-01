@@ -139,6 +139,13 @@ struct Qwerty : Module { Qwerty() { tellsKeys = true; } void trig(int port, cons
 static Reg rQwerty(new ModuleDef{"qwerty", "QWERTY MIDI", Cat::Trig, {}, {{"NOTE", PType::Trig}},
   {noMod(pct("vel", "VELOCITY", 0.8f)), noMod(fmt(ST("oct", "OCTAVE", 1, 8, 4), [](float v) { return "C-0 = C" + std::to_string((int)std::lround(v)); })), ACT("reset", "KEY LAYOUTS"), pct("chance", "CHANCE", 1)}, 32, 118, false, [] { return new Qwerty(); }});
 
+// ---------------- KNOBS: a controller's 16 knobs, each with a socket to patch to any setting. Turning one moves the setting itself, from wherever it is ----------------
+// All of it is the screen's work (Ui::knobTurn and the rest); here it's only somewhere for the cables to come from
+struct Knobs : Module { Knobs() { turns = modPorts = true; } void render(int, int) override {} };
+static Reg rKnobs(new ModuleDef{"knobs", "KNOBS", Cat::Mod, {}, {{"1", PType::Mod}, {"2", PType::Mod}, {"3", PType::Mod}, {"4", PType::Mod}, {"5", PType::Mod}, {"6", PType::Mod}, {"7", PType::Mod}, {"8", PType::Mod}, {"9", PType::Mod}, {"10", PType::Mod}, {"11", PType::Mod}, {"12", PType::Mod}, {"13", PType::Mod}, {"14", PType::Mod}, {"15", PType::Mod}, {"16", PType::Mod}},
+  {noMod(ST("group", "GROUP", 1, 4, 1)), ACT("learn", "LEARN KNOBS"), only(ST("mch", "MIDI CH", -1, 15, -1), "never"), only(ST("tcc", "TURN CC", -1, 127, -1), "never"), only(ST("tmode", "TURN MODE", 0, 4, 0), "never"), only(ST("pkind", "PUSH KIND", 0, 1, 0), "never"), only(ST("pnum", "PUSH NUM", -1, 127, -1), "never")},
+  85, 124, false, [] { return new Knobs(); }});
+
 // ---------------- LFO ----------------
 struct Lfo : Module {
   float ph = 0, a = 0, bv = 0; ClockIn ck;

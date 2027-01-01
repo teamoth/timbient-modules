@@ -15,6 +15,7 @@ namespace tb { bool euclidHit(int i, int steps, int hits, int rot); }
 #include <random>
 #include <map>
 #include <chrono>
+#include <array>
 #include <cstdio>
 #include <cstring>
 using namespace tb;
@@ -729,6 +730,34 @@ int main(int argc, char** argv) {
     { Json j; Json::parse(serializePatch(ui).dump(), j); ui.clearPatch(); loadPatch(ui, j); UiMod* p = kind("pad", 20); chk(p && p->secFold.count("FILTER") && p->secFold.size() == 1 && kind("lfo", 20)->y == belowY, "kept with the session"); u = p; below = kind("lfo", 20); ui.foldSections(u, false); }
     { const int h = ui.geom(*u).h, n = (int)ui.sections(*u).size(); below->y = u->y + h - n * 5 + 4; UiMod* side = ui.add("lfo", 300, 60); (void)side; const int was = below->y; Json j; Json::parse(serializePatch(ui).dump(), j); std::string t = j.dump(); const size_t a = t.find("\"secs\":1"); chk(a != std::string::npos, "marked"); if (a != std::string::npos) t.replace(a, 8, "\"secz\":1"); j = Json(); Json::parse(t, j); ui.clearPatch(); loadPatch(ui, j); UiMod *p = kind("pad", 20), *q = kind("lfo", 20); chk(q->y >= p->y + ui.geom(*p).h && q->y < was + n * 5 + 8 && kind("lfo", 300)->y == 60, "an older session: moved clear " + std::to_string(q->y) + " " + std::to_string(p->y + ui.geom(*p).h)); }
     ui.lastFolds.clear(); ui.foldsDirty = false; if (!res.empty()) fails++; std::printf("sections: %d on all the modules, %d at most on one:%s%s\n", nsec, most, res.empty() ? " all fine" : "  WRONG", res.substr(0, 1500).c_str()); ui.clearPatch(); }
+  // KNOBS: turns move the setting itself, from where it is; a push puts it back; a knob that sends positions never jumps
+  { std::string res; bool ok = true; auto is = [&](const char* n, bool g) { if (!g) { ok = false; res += std::string("  ") + n + " (!)"; } }; const auto oldNames = ui.midiDevNames; const auto oldSend = ui.onMidiSend;
+    std::vector<std::array<int, 3>> sent; ui.onMidiSend = [&](const std::string&, const unsigned char* b, int) { sent.push_back({b[0], b[1], b[2]}); return true; }; ui.midiMaps.clear(); ui.midiDevNames = {"EC4"};
+    ui.clearPatch(); UiMod* k = ui.add("knobs", 20, 20); UiMod* p = ui.add("pad", 250, 20); UiMod* l = ui.add("lfo", 20, 300);
+    ui.startSixLearn(k); for (int i = 0; i < 4; i++) ui.midiIn(0, 0xB0, 10, 1); for (int i = 0; i < 60; i++) ui.midiFrame(0.03f); is("LEARNED BEFORE A PUSH", ui.knobSet.cc == 10 && ui.knobSet.pn == -1); for (int i = 0; i < 600; i++) ui.midiFrame(0.03f); is("NO PUSH CAME: KEPT", !ui.sixLearning() && ui.knobSet.cc == 10);
+    ui.startSixLearn(k); for (int i = 0; i < 4; i++) ui.midiIn(0, 0xB0, 10, 1); for (int i = 0; i < 60; i++) ui.midiFrame(0.03f); ui.midiIn(0, 0x90, 10, 127); is("LEARNED", ui.knobSet.cc == 10 && ui.knobSet.mode == 2 && ui.knobSet.pn == 10 && ui.knobSetDirty);
+    const int cut = p->m->def->paramIndex("cut"), rs = p->m->def->paramIndex("res"); auto N = [&](UiMod* m, int q) { return m->m->def->params[(size_t)q].toNorm(m->m->p[q].load()); };
+    const float c0 = p->m->p[cut].load(), r0 = p->m->p[rs].load(); ui.modulate(k, p, cut, 9); is("PORT KEPT", ui.cables.back().fromPort == 9); is("NO JUMP ON PLUGGING IN", p->m->p[cut].load() == c0);
+    run(eng, 0.05); is("NOT A SIGNAL", std::fabs(p->m->eff[cut].load() - c0) < 1e-3f);
+    const float n0 = N(p, cut); for (int i = 0; i < 5; i++) ui.midiIn(0, 0xB0, 19, 127); is("FIVE CLICKS DOWN", std::fabs(N(p, cut) - (n0 - 5 / 128.f)) < 0.002f); ui.midiIn(0, 0xB0, 18, 1); is("ANOTHER KNOB DOES NOTHING", std::fabs(N(p, cut) - (n0 - 5 / 128.f)) < 0.002f);
+    ui.modulate(k, p, rs, 9); for (int i = 0; i < 4; i++) ui.midiIn(0, 0xB0, 19, 1); is("TWO AT ONCE", std::fabs(N(p, cut) - (n0 - 1 / 128.f)) < 0.002f && p->m->p[rs].load() > r0);
+    { ui.modulate(l, p, cut); run(eng, 0.3); is("AN LFO AS WELL", std::fabs(p->m->eff[cut].load() - p->m->p[cut].load()) > 1e-3f); }
+    { Json j = serializePatch(ui); Json f; Json::parse(j.dump(), f); ui.clearPatch(); loadPatch(ui, f); k = p = nullptr; for (auto& up : ui.mods) { if (up->m->def->type == "knobs") k = up.get(); if (up->m->def->type == "pad") p = up.get(); } int n9 = 0; for (auto& c : ui.cables) if (c.turns && c.fromPort == 9) n9++; is("SAVED", k && p && n9 == 2); if (k && p) { is("HOMES SAVED", k->homes.size() == 2); ui.midiFrame(0.03f);
+      ui.midiIn(0, 0x90, 19, 127); is("A PUSH PUTS BOTH BACK", p->m->p[cut].load() == c0 && p->m->p[rs].load() == r0);
+      const int ct = (int)ui.mods.size(); UiMod* k2 = ui.add("knobs", 20, 400); ui.set(k2, "group", 2); ui.modulate(k2, p, rs, 0); const float r1 = N(p, rs); ui.midiIn(0, 0xB0, 26, 1); is("THE SECOND 16", ct > 0 && N(p, rs) > r1); ui.midiIn(0, 0xB1, 10, 1); is("THE SECOND 16, BY CHANNEL", N(p, rs) > r1 + 1.5f / 128);
+      ui.midiIn(0, 0x90, 19, 127); ui.midiFrame(0.03f);
+      // positions
+      for (int i = 0; i < 3; i++) ui.midiFrame(0.03f); ui.knobSet.mode = 0; for (size_t q = 0; q < ui.cables.size();) if (ui.cables[q].turns && ui.cables[q].toParam == rs) { UiCable cb = ui.cables[q]; ui.unplug(cb); } else q++; sent.clear(); for (int i = 0; i < 20; i++) ui.midiFrame(0.03f); is("UNPLUGGED: HOME FORGOTTEN", k->homes.size() == 1);
+      const int want = (int)std::lround(N(p, cut) * 127); bool told = false; for (auto& s : sent) if (s[0] == 0xB0 && s[1] == 19 && s[2] == want) told = true; is("TOLD WHERE IT IS", told);
+      const float a = N(p, cut); ui.midiIn(0, 0xB0, 19, (unsigned char)(want - 1)); is("POSITIONS: ONE DOWN", N(p, cut) < a && a - N(p, cut) < 0.02f);
+      for (int i = 0; i < 30; i++) ui.midiFrame(0.03f); const float b = N(p, cut); ui.midiIn(0, 0xB0, 19, 5); is("IT DOESN'T LISTEN: NO GREAT JUMP", std::fabs(N(p, cut) - b) < 1.f); for (int x = 5; x >= 0; x--) ui.midiIn(0, 0xB0, 19, (unsigned char)x); is("ALL THE WAY DOWN", N(p, cut) < 0.01f); for (int x = 1; x <= 127; x++) ui.midiIn(0, 0xB0, 19, (unsigned char)x); is("ALL THE WAY UP", N(p, cut) > 0.99f);
+      // a MIDI LEARN on that knob wins
+      { Ui::MidiMap mm; mm.dev = "EC4"; mm.num = 19; mm.ch = 0; mm.kind = 0; mm.mode = 2; mm.mod = p->m->id; mm.key = "res"; ui.midiMaps.push_back(mm); const float q0 = N(p, cut); ui.midiIn(0, 0xB0, 19, 100); is("MIDI LEARN WINS", N(p, cut) == q0); ui.midiMaps.clear(); }
+      // on the screen: two taps put it back
+      ui.knobHome(*k, 9); const auto g = ui.geom(*k); Canvas cv; cv.resize(700, 700); ui.viewX = ui.viewY = 0; for (int i = 0; i < 2; i++) { cv.beginFrame(); ui.draw(cv, 0.016f); } const float z = ui.pz; const float sx = (k->x + 3 + Ui::KNOB_W + 8 - ui.viewX) / z, sy = (k->y + g.vy + 2 * Ui::KNOB_H + 9 - ui.viewY) / z; const float h0 = N(p, cut);
+      ui.pointerMove(sx, sy); ui.pointerDown(sx, sy); ui.pointerMove(sx, sy + 20); ui.pointerUp(sx, sy + 20); is("DRAGGED DOWN", N(p, cut) < h0 - 0.1f);
+      for (int i = 0; i < 2; i++) { ui.pointerMove(sx, sy); ui.pointerDown(sx, sy); ui.pointerUp(sx, sy); } is("TWO TAPS", std::fabs(N(p, cut) - h0) < 1e-3f); } }
+    ui.onMidiSend = oldSend; ui.midiDevNames = oldNames; ui.knobSet = {}; ui.knobSetDirty = false; ui.clearPatch(); if (!ok) fails++; std::printf("knobs:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
   // TRACKER's LIVE RECORD: waits, starts on the first note, puts notes on the nearest step, plays each once, goes round, and follows a clock
   { std::string res; auto chk = [&](bool c, const std::string& w) { if (!c) res += " [" + w + "]"; };
     struct Hit { double t; int p; float n; }; static std::vector<Hit> got; struct Spy3 : Module { void trig(int p, const Event& ev) override { got.push_back({t + eng->pos / sr, p, ev.note}); } void render(int, int) override {} };

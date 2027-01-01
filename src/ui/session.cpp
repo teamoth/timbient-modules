@@ -93,6 +93,7 @@ Json serializePatch(Ui& ui) {
     if (!u.dev.empty()) p.set("dev", Json::string(u.dev));
     if (u.m->def->type == "notes") { p.set("text", Json::string(u.text)); p.set("nw", Json::number(u.noteW)); p.set("nh", Json::number(u.noteH)); }   // NOTES
     if (u.lens && u.lens->num > 0) { p.set("ln", Json::number(u.lens->num)); p.set("lx", Json::number(u.lens->x - u.x)); p.set("ly", Json::number(u.lens->y - u.y)); p.set("lw", Json::number(u.lens->w)); p.set("lh", Json::number(u.lens->h)); }   // LENS: its number and frame (from its own corner, so a copy's comes with it)
+    if (!u.homes.empty()) { Json hs = Json::array(); for (auto& h : u.homes) if (const UiMod* t = ui.byId(h.first.first)) { Json e = Json::array(); e.push(Json::number(h.first.first)); e.push(Json::string(t->m->def->params[(size_t)h.first.second].key)); e.push(Json::number(h.second.v)); hs.push(e); } p.set("homes", hs); }   // KNOBS: where a push puts each setting back to
     if (u.scn) { Json sc = sceneSave(u); if (!sc.a.empty()) p.set("scenes", sc); if (!u.scn->out.empty()) { Json o = Json::array(); for (int id : u.scn->out) o.push(Json::number(id)); p.set("sout", o); } }   // SCENES
     m.set("p", p); if (const float sg = u.m->sceneGain.load(); sg < 0.999f) m.set("sg", Json::number(sg));
     m.set("mute", Json::boolean(u.m->mute.load())); m.set("solo", Json::boolean(u.m->solo.load())); m.set("fold", Json::boolean(u.fold)); if (!u.secFold.empty()) { Json fs = Json::array(); for (auto& n : u.secFold) fs.push(Json::string(n)); m.set("folds", fs); } if (u.stageHide) m.set("stagehide", Json::boolean(true)); if (u.m->bypass.load()) m.set("bypass", Json::boolean(true)); mods.push(m); }
@@ -106,6 +107,10 @@ Json serializePatch(Ui& ui) {
   return d;
 }
 
+static void readHomes(Ui& ui, UiMod& u, const Json* p, const std::map<int, UiMod*>* idm) {   // KNOBS: [module, setting, value] each
+  u.homes.clear(); const Json* hs = p ? p->get("homes") : nullptr; if (!hs || hs->t != Json::ARR) return;
+  for (auto& e : hs->a) { if (e.t != Json::ARR || e.a.size() < 3 || e.a[0].t != Json::NUM || e.a[1].t != Json::STR || e.a[2].t != Json::NUM) continue; UiMod* t = nullptr; if (idm) { auto f = idm->find((int)e.a[0].n); if (f != idm->end()) t = f->second; } else t = ui.byId((int)e.a[0].n);
+    if (!t) continue; const int k = t->m->def->paramIndex(e.a[1].s); if (k >= 0) u.homes[{t->m->id, k}].v = (float)e.a[2].n; } }
 void applyPatch(Ui& ui, const Json& data, std::vector<std::pair<UiMod*, int>>& changed) {
   if (const Json* k = data.get("key")) { ui.eng->key.root.store((int)k->num("root")); ui.eng->key.scale.store(std::max(0, std::min((int)scales().size() - 1, (int)k->num("scale")))); }
   if (data.num("bpm", 0) > 0) ui.eng->tempo.bpm.store((float)data.num("bpm"));
@@ -149,10 +154,11 @@ void applyPatch(Ui& ui, const Json& data, std::vector<std::pair<UiMod*, int>>& c
     if (ty == "mod") { const int pk = b->m->def->paramIndex(c.str("tq")); if (pk >= 0) want.push_back({a->m->id, fp, b->m->id, -1, pk, PType::Mod}); }
     else { const int tp = inIdx(b->m->def, c.str("tp")); if (tp >= 0) want.push_back({a->m->id, fp, b->m->id, tp, -1, a->m->def->outs[fp].type}); } }
   auto same = [](const UiCable& c, const Want& w) { return c.from == w.f && c.fromPort == w.fp && c.to == w.t && (w.ty == PType::Mod ? c.type == PType::Mod && c.toParam == w.tq : c.type != PType::Mod && c.toPort == w.tp); };
+  for (auto& m : mods->a) if (m.str("type") == "knobs") if (UiMod* u = ui.byId((int)m.num("id"))) readHomes(ui, *u, m.get("p"), nullptr);
   const std::vector<UiCable> now = ui.cables;
   for (auto& c : now) { bool keep = false; for (auto& w : want) if (same(c, w)) keep = true; if (!keep) ui.unplug(c); }
   for (auto& w : want) { bool have = false; for (auto& c : ui.cables) if (same(c, w)) have = true; if (have) continue;
-    UiMod *a = ui.byId(w.f), *b = ui.byId(w.t); if (w.ty == PType::Mod) ui.modulate(a, b, w.tq); else ui.connect(a, w.fp, b, w.tp); }
+    UiMod *a = ui.byId(w.f), *b = ui.byId(w.t); if (w.ty == PType::Mod) ui.modulate(a, b, w.tq, w.fp); else ui.connect(a, w.fp, b, w.tp); }
   std::stable_sort(ui.cables.begin(), ui.cables.end(), [&](const UiCable& x, const UiCable& y) {   // in the remembered order too
     auto at = [&](const UiCable& c) { for (size_t i = 0; i < want.size(); i++) if (same(c, want[i])) return (int)i; return (int)want.size(); }; return at(x) < at(y); });
 }
@@ -175,6 +181,8 @@ std::vector<int> addGroup(Ui& ui, const Json& g, int wx, int wy, std::vector<std
     Json c = m; if (m.str("type") == "vca") if (Json* p = c.getm("p")) if (!p->get("vsens")) p->set("vsens", Json::number(0));   /* (a group from before VEL SENS) */ const int nid = next++; idm[(int)m.num("id")] = nid; made.push_back(nid);
     c.set("id", Json::number(nid)); c.set("x", Json::number(wx + m.num("x"))); c.set("y", Json::number(wy + m.num("y"))); mods->push(c); }
   if (made.empty()) return made;
+  for (auto& m : mods->a) if (m.str("type") == "knobs" && std::find(made.begin(), made.end(), (int)m.num("id")) != made.end()) if (Json* p = m.getm("p")) if (Json* hs = p->getm("homes")) {   // KNOBS: where a push puts the copies back to
+    Json k = Json::array(); for (auto& e : hs->a) if (e.t == Json::ARR && e.a.size() == 3) { auto f = idm.find((int)e.a[0].n); if (f != idm.end()) { Json n = e; n.a[0] = Json::number(f->second); k.push(n); } } *hs = k; }
   for (auto& m : mods->a) if (m.str("type") == "scenes" && std::find(made.begin(), made.end(), (int)m.num("id")) != made.end()) if (Json* p = m.getm("p")) {   // SCENES: about the copies now (and only what came with it)
     if (Json* sc = p->getm("scenes")) for (auto& s : sc->a) if (Json* ms = s.getm("m")) { Json k = Json::object(); for (auto& kv : ms->o) { auto f = idm.find(std::atoi(kv.first.c_str())); if (f != idm.end()) k.set(std::to_string(f->second), kv.second); } *ms = k; }
     if (Json* o = p->getm("sout")) { Json k = Json::array(); for (auto& e : o->a) { auto f = idm.find((int)e.n); if (f != idm.end()) k.push(Json::number(f->second)); } *o = k; } }
@@ -268,9 +276,10 @@ std::string loadPatch(Ui& ui, const Json& data0) {
     if (tp == "KEY" && b->m->def->type == "ducker") tp = "TRIG";   // DUCKER's KEY is TRIG since 0.50
     std::string tq = c.str("tq"); if (tq == "depth" && oldDuck.count((int)c.num("t"))) tq = "dip";
     if (auto ov = oldVerb.find((int)c.num("t")); ov != oldVerb.end()) { if (tq == "damp") tq = "tone"; else if (ov->second == 2 && tq == "size") tq = "decay"; }
-    if (ty == "mod") { const int pk = b->m->def->paramIndex(tq); if (pk < 0 || !ui.modulate(a, b, pk)) lost++; }
+    if (ty == "mod") { const int pk = b->m->def->paramIndex(tq); if (pk < 0 || !ui.modulate(a, b, pk, outIdx(a->m->def, fp))) lost++; }
     else if (!ui.connect(a, outIdx(a->m->def, fp), b, inIdx(b->m->def, tp))) lost++;
   }
+  for (auto& m : mods->a) if (m.str("type") == "knobs") { auto f = idmap.find((int)m.num("id")); if (f != idmap.end()) readHomes(ui, *f->second, m.get("p"), &idmap); }
   for (auto& m : mods->a) if (m.str("type") == "scenes") { auto f = idmap.find((int)m.num("id")); if (f != idmap.end()) sceneLoad(ui, *f->second, m.get("p"), &idmap); }   // SCENES: once everything is in, with the numbers it has now
   if (Json* mm = data.getm("midi")) { if (mm->t == Json::ARR) for (auto& e : mm->a) if (e.str("key") == "depth" && oldDuck.count((int)e.num("mod"))) e.set("key", Json::string("dip"));
     ui.midiMapsLoad(*mm, false, &idmap); }   // MIDI LEARN: this session's mappings, onto the modules as they are now

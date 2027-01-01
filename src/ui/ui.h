@@ -35,6 +35,7 @@ struct UiMod {
   int sixAddr[64] = {0}, sixTold[64] = {0}, sixOld[64] = {0}; float sixBack = 0;   /* a knob sending positions: its channel and number (+1; 0: not heard yet), the place it was last told to be (+1; 0: not since it was turned), where it was before that, and how long until it's told */ int sixPlayed = 0; float sixHold = 0; int sixDown[64] = {0}, sixLast[64] = {0}; bool sixKnown[64] = {false}; float sixAcc[64] = {0}; double sixDownAt[64] = {0};   /* sixDownAt: when a knob was pushed (held a while: its accent) */   // sixLast, sixAcc: a knob sending positions, where it was and how far it has gone since the last step
      // SIXTEEN: the last step it played; how long FOLLOW waits after a page was chosen; knobs held down (2: turned while held)
   float lit[64] = {0};                               // Note Grid pads that were just pressed
+  struct Home { float v = 0, acc = 0; }; std::map<std::pair<int, int>, Home> homes;   // KNOBS: for each setting it's patched to (module, row): where it was then; and the part of a step turned so far
   std::set<std::string> secFold;   // its sections that are folded, by name
   std::string edNote; float edMem = 60;   // the chosen step's note, by name; TRACKER: the last note the cursor was on (an empty step starts from it)
   float scroll = 0, hold = 0; int seqVer = 0, entered = 0;   // the Tracker: first row on show, a pause in FOLLOW after an edit
@@ -47,7 +48,7 @@ struct UiMod {
   std::shared_ptr<SceneUi> scn;   // SCENES only
   std::string text; int noteW = 98, noteH = 40; float noteScroll = 0;    // NOTES: what's typed, the box's size (it can be dragged bigger), how far it's scrolled
 };
-struct UiCable { int from, fromPort, to, toPort, toParam; PType type; unsigned seen = 0; std::vector<float> pulses; float flow = 0, lastV = 0, rate = 0; };   // flow: how far its moving pattern has gone   // pulses: triggers on their way along it (0 at the output, 1 at the input)
+struct UiCable { int from, fromPort, to, toPort, toParam; PType type; unsigned seen = 0; std::vector<float> pulses; float flow = 0, lastV = 0, rate = 0; bool turns = false; };   // turns: from KNOBS (a knob's turns, not a signal)   // flow: how far its moving pattern has gone   // pulses: triggers on their way along it (0 at the output, 1 at the input)
 
 // a list that drops down from a button: pick one item (an optional title row can't be picked)
 struct Dropdown { std::vector<std::string> items; int x = 0, y = 0, w = 0, cur = -1, title = -1, title2 = -1, danger = -1; std::function<void(int)> pick; std::vector<int> sw; std::function<void(Dropdown&)> live; int rows = 1, colW = 60; bool stay = false; std::vector<int> heads;
@@ -343,14 +344,15 @@ public:
   bool outInHead(const UiMod& u) const { return headOut && u.m->def->outs.size() == 1; }
   bool trChnJack(const UiMod& u, int k) const { return k >= 2 && u.m->def->type == "tracker"; }   // TRACKER: CHN 1 to 4 sit on its column numbers
   int trChnX(const UiMod& u, int k) const { const int cw = (geom(u).w - 6 - 16) / 4; return u.x + 3 + 16 + (k - 2) * cw + 8; }
-  int outJackY(const UiMod& u, int k) const { return trChnJack(u, k) ? geom(u).vy + 2 : outInHead(u) ? 5 : jackY(k); }
+  static constexpr int KNOB_W = 31, KNOB_H = 21;   // KNOBS: one of its squares
+  int outJackY(const UiMod& u, int k) const { return u.m->turns ? geom(u).vy + (k / 4) * KNOB_H + 6 : trChnJack(u, k) ? geom(u).vy + 2 : outInHead(u) ? 5 : jackY(k); }
   Dropdown* openList() { return dd.get(); }   // the list that's open now, if any
   void openCpu(int x, int y);   // what each module is using, from the AUDIO % (tap it)
   int displays = 0; int visOf(const ModuleDef* d) const;   // SETTINGS: DISPLAYS (0 all, 1 not the voices', 2 none but those you use)
   void drawScope(Canvas& c, UiMod& u, int x, int y, int w, int vh, float dt);
   bool cableMotion = true; float flowT = 0;   // SETTINGS: pulses travel along trigger cables, audio cables flow (off: the old header flash)
   int inJackX(const UiMod& u) const { return u.x + (jacksIn ? 4 : 0); }
-  int outJackX(const UiMod& u, int k = 0) const { return trChnJack(u, k) ? trChnX(u, k) : u.x + geom(u).w - 1 - (outInHead(u) && jacksIn ? 11 : jacksIn ? 4 : 0); }
+  int outJackX(const UiMod& u, int k = 0) const { return u.m->turns ? u.x + 3 + (k % 4) * KNOB_W + KNOB_W - 6 : trChnJack(u, k) ? trChnX(u, k) : u.x + geom(u).w - 1 - (outInHead(u) && jacksIn ? 11 : jacksIn ? 4 : 0); }
   int sockX(const UiMod& u) const { return u.x + (jacksIn ? 4 : -2); }
   // the SWITCH socket in the footer, beside the ON / M buttons: a trigger turns the module on, off or over (any trigger)
   bool hasSwitch(const UiMod& u) const;
@@ -377,6 +379,14 @@ public:
   void sixSet(UiMod& u, int st, int what, float v);   // what: 0 its note (a scale step), 1 its length (steps), 2 on (1) or off (0)
   bool sixteenMidi(int dev, unsigned char st, unsigned char d1, unsigned char d2);   // true: it was for a SIXTEEN
   void startSixLearn(UiMod* u);
+  // KNOBS: the controller it learned (once, for every KNOBS in every session: kept with the settings), and what its knobs do
+ public:
+  struct KnobSet { std::string dev; int ch = -1, cc = -1, mode = 0, pk = 0, pn = -1; } knobSet; bool knobSetDirty = false;
+  void knobTurn(UiMod& u, int i, int clicks, float from, float to);   // knob i: so many clicks; or (clicks 0) a knob that sends positions, from one place to another (0 to 1)
+  void knobHome(UiMod& u, int i); void knobSync(UiMod& u); std::vector<int> knobCables(const UiMod& u, int i) const; int knobAt(const UiMod& u, int lx, int ly) const;
+ private:
+  bool knobsMidi(int dev, unsigned char st, unsigned char d1, unsigned char d2); void knobPut(UiMod& t, int k, float v); std::string knobName(const UiMod& u, int i) const; void drawKnobs(Canvas& c, UiMod& u, int x, int y, int w, float dt); bool knobTaken(int addr) const;
+  int kAddr[64] = {0}, kTold[64] = {0}, kOld[64] = {0}, kLast[64] = {0}; bool kKnown[64] = {false}; float kBack = 0; std::vector<std::pair<std::pair<int, int>, float>> kFrom; double kTapT = -9; int kTapI = -1;
 private:
   int sixLearn = 0, sixStage = 0; float sixLearnT = 0, sixWait = -1; std::vector<Seen> sixSeen;
   void drawTracker(Canvas& c, UiMod& u, int x, int y, int w, float dt);
@@ -385,7 +395,7 @@ private:
   struct Drag { int kind = 0; UiMod* m = nullptr; int ox = 0, oy = 0, k = -1; float sx = 0, sy = 0, n0 = 0; int vx0 = 0, vy0 = 0;
     JackHit from; bool rev = false; int wx = 0, wy = 0; bool moved = false, held = false; float holdT = 0, holdSum = 0; int dir = 0; UiCable grab{}; int splice = -1; int lw = 0, lh = 0; bool hasOrig = false; UiCable orig{}; bool patch = false;
     struct At { int id, x, y; }; std::vector<At> group; } drag;   // group: the selection being moved, where each started
-  enum { D_NONE, D_PAN, D_MOVE, D_PARAM, D_CABLE, D_XFADE, D_MENU, D_SCROLL, D_GRAB, D_TEMPO, D_STEP, D_BROWSE, D_PULL, D_EDIT, D_NLOOP, D_WANDER, D_EUCLID, D_BLEND, D_NOTESIZE, D_PADMOVE, D_NOTESEL, D_BOX, D_SIX, D_TRVEL, D_BRBAR, D_LENS, D_SCENE };
+  enum { D_NONE, D_PAN, D_MOVE, D_PARAM, D_CABLE, D_XFADE, D_MENU, D_SCROLL, D_GRAB, D_TEMPO, D_STEP, D_BROWSE, D_PULL, D_EDIT, D_NLOOP, D_WANDER, D_EUCLID, D_BLEND, D_NOTESIZE, D_PADMOVE, D_NOTESEL, D_BOX, D_SIX, D_TRVEL, D_BRBAR, D_LENS, D_SCENE, D_KNOB };
   UiMod* tapM = nullptr; int tapK = -1; std::vector<double> tapTimes;   // TAP on speed rows
   // cables as curves you can touch
  public:

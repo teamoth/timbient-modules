@@ -220,7 +220,7 @@ void Engine::block(float* L, float* R, int n) {
       float nn = q.toNorm(b); bool modded = false;
       const bool semis = (q.key == "pitch" || q.key == "shift" || q.key == "trans") && !q.exp && q.max - q.min == 48;   // a pitch in semitones, +-24
       for (auto& c : cables) if (c.type == PType::Mod && c.to == m->id && c.toParam == (int)k) {
-        Module* s = byId(c.from); if (!s || s->mute.load(std::memory_order_relaxed)) continue;
+        Module* s = byId(c.from); if (!s || s->turns || s->mute.load(std::memory_order_relaxed)) continue;
         const int md = s->def->paramIndex("moddepth"), mr = s->def->paramIndex("moddir");   // (a module whose own DEPTH and DIRECTION mean something else names them so)
         const int di = md >= 0 ? md : s->def->paramIndex("depth"), ri = mr >= 0 ? mr : s->def->paramIndex("dir"), si = s->def->paramIndex("steps");
         const float depth = di >= 0 ? s->e[di] : 0.5f, dir = ri >= 0 ? s->e[ri] : 0.f, v = s->modPorts && c.fromPort >= 0 && c.fromPort < 8 ? s->modOut[c.fromPort] : s->modv;

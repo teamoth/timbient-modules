@@ -96,7 +96,8 @@ public:
   std::vector<std::array<std::array<float, BLOCK>, 2>> in, out;
   EventQueue events;               // triggers waiting for this module
   float modv = 0;                  // this module's MOD output (-1..1)
-  float modOut[8] = {}; bool modPorts = false;   // or, for a module with more than one (STAGE): each output's own, by port
+  float modOut[8] = {}; bool modPorts = false, turns = false;   // turns: its cables carry turns of a knob, not a signal (KNOBS: the screen moves the setting itself)
+    // or, for a module with more than one (STAGE): each output's own, by port
   std::atomic<bool> mute{false}, solo{false};
   // for the displays: a stretch of the sound (about two turns of the last note) going out, and coming in; and how loud what comes in is
   std::atomic<float> wave[120] = {}, inLev{0}; float waveHz = 110, wavePrev = 0, wavePk = 0, waveTop = 0, waveTopIn = 0; int waveAt = 60, waveWait = 0, waveN = 0;

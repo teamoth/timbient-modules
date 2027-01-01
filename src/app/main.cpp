@@ -820,6 +820,7 @@ int main(int argc, char** argv) {
     };
     ui.openDropdown(d);
   };
+  if (const Json* k = settings.get("knobs")) if (k->t == Json::OBJ) { auto& K = ui.knobSet; K.dev = k->str("dev"); K.ch = (int)k->num("ch", -1); K.cc = (int)k->num("cc", -1); K.mode = (int)k->num("mode", 0); K.pk = (int)k->num("pk", 0); K.pn = (int)k->num("pn", -1); }
   if (const Json* f = settings.get("folds")) if (f->t == Json::OBJ) for (auto& kv : f->o) if (kv.second.t == Json::ARR) for (auto& n : kv.second.a) if (n.t == Json::STR) ui.lastFolds[kv.first].insert(n.s);
   ui.bar.push_back({"SESSIONS", openSessions});
   ui.bar.push_back({"SETTINGS", openSettings});
@@ -1019,7 +1020,7 @@ int main(int argc, char** argv) {
             if (i >= 0) { if (!ev.key.repeat) ui.qwertyPlay(i); break; } }
           if ((ev.key.key == SDLK_DELETE || ev.key.key == SDLK_BACKSPACE) && !ui.ask && ui.unplugSelected()) break;   // a picked cable
           if ((ev.key.key == SDLK_DELETE || ev.key.key == SDLK_BACKSPACE) && !ui.ask && !ui.br.open && !ui.ed.open && !ui.picked.empty()) { ui.deletePicked(); break; }   // the selected modules (asks first)
-          if (ev.key.key == SDLK_ESCAPE && ui.sixLearning()) { ui.cancelSixLearn(); ui.status("LEARN 64 STEPS CANCELLED", 2); break; }
+          if (ev.key.key == SDLK_ESCAPE && ui.sixLearning()) { ui.cancelSixLearn(); ui.status("LEARN CANCELLED", 2); break; }
           if (ev.key.key == SDLK_ESCAPE && !ui.picked.empty() && !ui.br.open && !ui.ed.open && !ui.learning()) { ui.picked.clear(); ui.status("NOTHING SELECTED", 1); break; }
           if (!ui.ask && !ui.br.open && !ui.ed.open) {   // the Tracker last touched: arrows move its cursor; Delete, Return, Backspace, [ and ]
             const SDL_Keycode kk = ev.key.key; const int tk = kk == SDLK_UP ? 1 : kk == SDLK_DOWN ? 2 : kk == SDLK_LEFT ? 3 : kk == SDLK_RIGHT ? 4 : kk == SDLK_DELETE ? 5 : (kk == SDLK_RETURN || kk == SDLK_KP_ENTER) ? 6 : kk == SDLK_BACKSPACE ? 7 : kk == SDLK_LEFTBRACKET ? 8 : kk == SDLK_RIGHTBRACKET ? 9 : kk == SDLK_COMMA ? 10 : kk == SDLK_PERIOD ? 11 : 0;   // DELETE: empty the note; RETURN, BACKSPACE: a step in, a step out; [ ]: its RANDOM NOTE; , .: its velocity
@@ -1124,6 +1125,7 @@ int main(int argc, char** argv) {
           if (writeFile(p, sessionFile(serializePatch(ui)))) { curFile = p; savedNow(); ui.status("SAVED " + fileName(p), 4); } else ui.status("COULD NOT SAVE THE FILE", 5); }
       } }
     engA.collectGarbage(); engB.collectGarbage(); blendFrame(ldt);
+    if (ui.knobSetDirty) { ui.knobSetDirty = false; const auto& K = ui.knobSet; Json o = Json::object(); o.set("dev", Json::string(K.dev)); o.set("ch", Json::number(K.ch)); o.set("cc", Json::number(K.cc)); o.set("mode", Json::number(K.mode)); o.set("pk", Json::number(K.pk)); o.set("pn", Json::number(K.pn)); settings.set("knobs", o); saveSettings(); }   // KNOBS: the controller it learned
     if (ui.foldsDirty) { ui.foldsDirty = false; Json o = Json::object(); for (auto& f : ui.lastFolds) { Json a = Json::array(); for (auto& n : f.second) a.push(Json::string(n)); o.set(f.first, a); } settings.set("folds", o); saveSettings(); }   // how each kind of module's sections were last left
     if (ui.padDirty) { ui.padDirty = false; padSaveT = 1.0f; } if (padSaveT > 0 && (padSaveT -= ldt) <= 0) savePad();
     { std::string t = curFile.empty() ? std::string("NEW SESSION") : fileName(curFile); const size_t dot = t.rfind('.'); if (!curFile.empty() && dot != std::string::npos && dot > 0) t = t.substr(0, dot);
