@@ -665,6 +665,8 @@ static const std::map<std::string, std::string> PARAMS = {
   {"tracker.eon", "Step On|Takes the chosen step's note out, or puts it back. Good on the push of a knob."},
   {"sixteen.estp", "Step|Which step the rows under it show and change (the one with a frame round it). MIDI LEARN this and NOTE, and two knobs can write a whole pattern."},
   {"sixteen.enote", "Note|The chosen step's note."},
+  {"sixteen.evel", "Step Velocity|How hard the chosen step is played, as a part of VELOCITY below. Less than 100% shows as a bar up the right of its square. (A step with an accent plays at full velocity.)"},
+  {"sixteen.echn", "Step Chance|How often the chosen step plays when its turn comes (CHANCE below counts too). Less than 100% shows as dots up the left of its square."},
   {"sixteen.elen", "Length|How many steps long the chosen step's note is (0: the voice decides)."},
   {"sixteen.eon", "Step On|Switches the chosen step on or off. Good on the push of a knob."},
   {"tracker.estep", "Step Jump|After you enter a note, how many steps the cursor moves on."},

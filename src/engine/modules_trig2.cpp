@@ -230,6 +230,7 @@ struct Sixteen : Module {
   void prepare() override { iSwing = pi("swing"); }
   Sixteen() { allocSeq(); for (int i = 0; i < N; i++) seq[si(i, 0) + 1].store(0); }   // lengths start at 0 (the voice decides); a new one starts blank, every step off
   int len() const { return std::max(1, std::min(N, (int)std::lround(e[STEPS]))); }
+  float part(int st, int col) const { const float v = seq[si(st, col)].load(std::memory_order_relaxed); return v < 0 ? 1.f : std::min(1.f, v / 100); }   // a step's own VELOCITY (column 2) and CHANCE (3), in percent of the whole's (-1: all of it)
   void step() {
     const bool clk = clockedIn.load(); const float per = clk && ck.cp > 0 ? ck.cp : 60.f / (e[SYNC] > 0.5f ? eng->tempo.bpm.load(std::memory_order_relaxed) : e[BPM]) / TRK_DIV[(int)e[DIV]];
     const float ppb = clk ? ck.ppb : (float)TRK_DIV[(int)e[DIV]]; const int n = len(), dir = (int)e[DIR];
@@ -238,15 +239,15 @@ struct Sixteen : Module {
     else if (dir == 2) { if (n == 1) pos = 0; else { if (pos + way < 0 || pos + way >= n) way = -way; pos += way; } }
     else pos = (int)(rng.next() % (unsigned)n);
     disp[0].store((float)pos);
-    if (seq[si(pos, 1)].load(std::memory_order_relaxed) < 0.5f || rng.uni() >= e[CHANCE]) return;
+    if (seq[si(pos, 1)].load(std::memory_order_relaxed) < 0.5f || rng.uni() >= e[CHANCE] * part(pos, 3)) return;
     const int nsc = (int)scales()[scale()].steps.size(); const int deg = std::max(0, std::min((int)e[RANGE] * nsc, (int)std::lround(seq[si(pos, 0)].load(std::memory_order_relaxed))));   // (RANGE: how many octaves up from OCTAVE)
     const float L = seq[si(pos, 0) + 1].load(std::memory_order_relaxed);
-    Event ev; ev.note = note((int)e[OCT], deg); ev.acc = seq[si(pos, 1) + 1].load(std::memory_order_relaxed) >= 1.5f; ev.vel = ev.acc ? 1.f : e[VEL]; ev.period = per; ev.ppb = ppb; ev.len = L >= 1 ? L * per : 0; emit(0, ev);   // ACCENT: at full velocity
+    Event ev; ev.note = note((int)e[OCT], deg); ev.acc = seq[si(pos, 1) + 1].load(std::memory_order_relaxed) >= 1.5f; ev.vel = ev.acc ? 1.f : e[VEL] * part(pos, 2); ev.period = per; ev.ppb = ppb; ev.len = L >= 1 ? L * per : 0; emit(0, ev);   // ACCENT: at full velocity
     disp[1].store(disp[1].load() + 1); disp[2].store((float)pos);   // (what played, for the screen to light)
   }
   void blockStart(int) override { clockedIn.store(patched(0)); }
   void trig(int port, const Event& ev) override { if (port == 0) { ck.tick(t + eng->pos / sr, ev); if (!mute.load(std::memory_order_relaxed)) step(); } else if (port == 1) { pos = -1; way = 1; } }   // RESET: from the top
-  void action(const std::string& k) override { if (k == "clear") { for (int i = 0; i < N; i++) { seq[si(i, 0)].store(-1); seq[si(i, 0) + 1].store(0); seq[si(i, 1)].store(-1); seq[si(i, 1) + 1].store(0.8f); } seqVer.fetch_add(1); } }
+  void action(const std::string& k) override { if (k == "clear") { for (int i = 0; i < N; i++) { seq[si(i, 0)].store(-1); seq[si(i, 0) + 1].store(0); seq[si(i, 1)].store(-1); seq[si(i, 1) + 1].store(0.8f); seq[si(i, 2)].store(-1); seq[si(i, 3)].store(-1); } seqVer.fetch_add(1); } }
   void render(int a, int b) override {
     if (mute.load(std::memory_order_relaxed)) { pos = -1; next = -1; odd = 0; }
     else if (!clockedIn.load()) {
@@ -264,7 +265,7 @@ static Reg rSixteen(new ModuleDef{"sixteen", "SIXTEEN", Cat::Trig, {{"CLOCK", PT
    // the learned controller (LEARN 64 STEPS): its channel, the first knob's CC and how it sends turns, the first push (a note or a CC)
    only(ST("mch", "MIDI CH", -1, 15, -1), "never"), only(ST("tcc", "TURN CC", -1, 127, -1), "never"), only(ST("tmode", "TURN MODE", 0, 4, 0), "never"),
    only(ST("pkind", "PUSH KIND", 0, 1, 0), "never"), only(ST("pnum", "PUSH NUM", -1, 127, -1), "never"), only(pct("swing", "SWING", 0), "free"),
-   edP("estp", "STEP", 1, 64, 1), edP("enote", "NOTE", 0, 48, 0), edP("elen", "LENGTH", 0, 16, 0), edOn()},
+   edP("estp", "STEP", 1, 64, 1), edP("enote", "NOTE", 0, 48, 0), edP("elen", "LENGTH", 0, 16, 0), edOn(), edP("evel", "STEP VEL", 1, 100, 100), edP("echn", "STEP CHANCE", 0, 100, 100)},
   54, 80, false, [] { return new Sixteen(); }});   // (the display: 54 high; 80 wide)
 }  // namespace tb
 

@@ -194,7 +194,7 @@ static const Layout& layoutOf(const ModuleDef* d) {
     {"qwerty", {"vel", "chance", "oct", "reset"}},
     {"bursts", {"vel", "chance", "hits", "clump", "mutate", "len", "rest", "range", "oct"}},
     {"tracker", {"len", "|", "estp", "ecol", "enote", "evel", "elen", "eon", "|", "live", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "shift", "fkey", "home", "|", "div", "swing", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
-    {"sixteen", {"estp", "enote", "elen", "eon", "|", "skey", "sscale", "sync", "bpm", "div", "swing", "|", "learn", "clear", "|", "steps", "dir", "chance", "vel", "oct", "range", "page", "follow"}},   // (the chosen step's rows right under the steps)
+    {"sixteen", {"estp", "enote", "evel", "echn", "elen", "eon", "|", "skey", "sscale", "sync", "bpm", "div", "swing", "|", "learn", "clear", "|", "steps", "dir", "chance", "vel", "oct", "range", "page", "follow"}},   // (the chosen step's rows right under the steps)
     {"stage", {"open", "rec", "|", "source", "clip", "clipb", "mix", "|", "next", "nextdoes", "startat", "|", "pix", "pixb", "mosh", "fade", "speed", "dir", "ends", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "hitsens", "|", "folder"}},
     {"out", {"rec", "level", "|", "low", "mid", "high", "|", "mas", "louder", "glue", "warmth", "width", "lowcut", "ceil"}},
     {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
@@ -773,7 +773,7 @@ static std::string timeText(double t) { char b[24]; if (t >= 60) std::snprintf(b
 static const std::vector<std::string>* gClipNames = nullptr;   // (the Ui's stageClipNames, for valueText)
 static std::string valueText(const UiMod& u, int j, float v, int root) {
   const ParamDef& q = u.m->def->params[j];
-  if (q.key == "enote") return u.edNote; if (q.key == "elen") { const int i = (int)std::lround(v); if (i < 1) return "VOICE"; if (u.m->def->type == "tracker") return i == 1 ? "1/4" : i == 2 ? "1/2" : std::to_string(i - 2); }
+  if (q.key == "enote") return u.edNote; if (q.key == "echn" || (q.key == "evel" && u.m->def->type == "sixteen")) return std::to_string((int)std::lround(v)) + "%"; if (q.key == "elen") { const int i = (int)std::lround(v); if (i < 1) return "VOICE"; if (u.m->def->type == "tracker") return i == 1 ? "1/4" : i == 2 ? "1/2" : std::to_string(i - 2); }
   if (u.m->def->type == "sample" && (q.key == "start" || q.key == "len")) { const double dur = u.snd[std::max(0, std::min(UiMod::SLOTS - 1, u.shown))].secs;
     if (dur > 0) { const bool slices = u.m->p[1].load() > 0.5f && u.m->p[1].load() < 1.5f; const float st = u.m->p[u.m->def->paramIndex("start")].load();
       if (q.key == "start") return timeText(v * dur);
@@ -1506,11 +1506,12 @@ void Ui::sixSet(UiMod& u, int st, int what, float v) {
   else if (what == 1) m->seq[Module::si(st, 0) + 1].store((float)std::max(0, std::min(16, (int)std::lround(v))));
   else if (what == 3) { m->seq[Module::si(st, 1) + 1].store(v > 0.5f ? 2.f : 0.8f); if (v > 0.5f) m->seq[Module::si(st, 1)].store(1.f); }   // ACCENT (a step accented is on)
   else m->seq[Module::si(st, 1)].store(v > 0.5f ? 1.f : -1.f); }
+static float sixPart(const Module* m, int st, int col) { const float v = m->seq[Module::si(st, col)].load(); return v < 0 ? 100.f : std::min(100.f, std::round(v)); }   // a step's own velocity (2) or chance (3), in percent
 static bool sixAcc(const Module* m, int st) { return m->seq[Module::si(st, 1) + 1].load() >= 1.5f; }
 static std::string sixSay(const UiMod& u, int st, const Engine& eng, int sc, int root) {   // "STEP 5: D4, 2 STEPS LONG, ON"
   const Module* m = u.m; const int deg = std::max(0, (int)std::lround(m->seq[Module::si(st, 0)].load())); const int L = (int)std::lround(m->seq[Module::si(st, 0) + 1].load());
   const int note = (int)midiOf(degOf((int)sixV(u, "oct"), deg, sc), root, sc); (void)eng;
-  return "STEP " + std::to_string(st + 1) + ": " + noteName(note) + ", " + (L >= 1 ? std::to_string(L) + (L == 1 ? " STEP LONG" : " STEPS LONG") : std::string("THE VOICE'S LENGTH")) + (m->seq[Module::si(st, 1)].load() >= 0.5f ? ", ON" : ", OFF") + (sixAcc(m, st) ? ", ACCENT" : "")
+  return "STEP " + std::to_string(st + 1) + ": " + noteName(note) + ", " + (L >= 1 ? std::to_string(L) + (L == 1 ? " STEP LONG" : " STEPS LONG") : std::string("THE VOICE'S LENGTH")) + (m->seq[Module::si(st, 1)].load() >= 0.5f ? ", ON" : ", OFF") + (sixAcc(m, st) ? std::string(", ACCENT") : sixPart(m, st, 2) < 100 ? ", VELOCITY " + std::to_string((int)sixPart(m, st, 2)) + "%" : std::string()) + (sixPart(m, st, 3) < 100 ? ", CHANCE " + std::to_string((int)sixPart(m, st, 3)) + "%" : std::string())
     + (st >= (int)std::lround(sixV(u, "steps")) ? " (PAST STEPS: RAISE STEPS TO " + std::to_string(st + 1) + " OR MORE TO HEAR IT)" : ""); }
 void Ui::drawSixteen(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
   for (auto& l : u.lit) l = std::max(0.f, l - dt);   // each flash fades (it was never counted down, so a step that had played stayed lit)
@@ -1527,6 +1528,9 @@ void Ui::drawSixteen(Canvas& c, UiMod& u, int x, int y, int w, float dt) {
     c.rect(cx, cy, cw - 1, ch - 1, lit ? 17 : on ? 24 : 21);   // playing: a flash in the cool colour (not another orange), on: pale orange, off: grey
     if (st == pos) c.frame(cx, cy, cw - 1, ch - 1, 17);   // where it is now (the same cool colour)
     const std::string t = noteName((int)midiOf(degOf(oct, deg, sc), root, sc)); c.text(t, cx + (cw - 1) / 2 - Canvas::tw(t) / 2, cy + 2, lit || on ? 15 : 9);   // an off step: its note on the quieter fill
+    { const float vp = sixPart(m, st, 2), cp = sixPart(m, st, 3); const int k = lit || on ? 15 : 9, H = ch - 5;   // less than all its velocity: a bar up the right side, as high as it's loud; less than every time: dots up the left
+      if (vp < 100 && !sixAcc(m, st)) { const int h = std::max(1, (int)std::lround(vp / 100 * H)); c.rect(cx + cw - 3, cy + 2 + H - h, 1, h, k); }
+      if (cp < 100) { const int h = (int)std::lround(cp / 100 * H); for (int j = 0; j < std::max(1, h); j += 2) c.px(cx + 1, cy + 1 + H - j, k); } }
     if (L >= 1) c.rect(cx + 2, cy + ch - 3, std::max(1, (cw - 5) * std::min(16, L) / 16), 1, lit || on ? 15 : 9);   // its length: a bar along the bottom
     if (sixAcc(m, st)) c.rect(cx + 2, cy, cw - 5, 1, lit || on ? 15 : 9); if (st == m->cursor.load()) c.frame(cx - 1, cy - 1, cw + 1, ch + 1, 9); }   // ACCENT: a bar along the top (clear of the note)
   for (int k = 0; k < 4; k++) { const int px = x + k * cw + 2, py = y + 4 * ch + 1; const bool here = k == page, playing = pos >= 0 && pos / 16 == k;
@@ -1847,7 +1851,7 @@ static void clockToTempo(UiMod*, int, Engine&) {}   // (a CLOCK on SHARED tempo 
 // ---- one step at a time: STEP, COLUMN, NOTE, VELOCITY / LENGTH and STEP ON ----
 int Ui::editTop(const UiMod& u, const std::string& key) const {   // the highest each can go now
   const bool tr = u.m->def->type == "tracker"; if (key == "estp") return tr ? trLen(u.m) : std::max(1, std::min(64, (int)std::lround(sixV(u, "steps"))));
-  if (key == "ecol") return trCols(u.m); if (key == "enote") return tr ? 127 : std::max(1, (int)std::lround(sixV(u, "range"))) * (int)scales()[scaleOf(u, *eng)].steps.size(); if (key == "elen") return tr ? 2 + trLen(u.m) : 16; return key == "evel" ? 99 : 1; }
+  if (key == "ecol") return trCols(u.m); if (key == "enote") return tr ? 127 : std::max(1, (int)std::lround(sixV(u, "range"))) * (int)scales()[scaleOf(u, *eng)].steps.size(); if (key == "elen") return tr ? 2 + trLen(u.m) : 16; return key == "evel" ? (tr ? 99 : 100) : key == "echn" ? 100 : 1; }
 void Ui::editPull(UiMod& u) {
   Module* m = u.m; const ModuleDef* d = m->def; const bool tr = d->type == "tracker"; if (!tr && d->type != "sixteen") return;
   auto put = [&](const char* k, float v) { const int i = d->paramIndex(k); if (m->p[i].load() != v) m->p[i].store(v); };
@@ -1855,6 +1859,7 @@ void Ui::editPull(UiMod& u) {
   if (tr) { const int c = std::max(0, std::min(trCols(m) - 1, m->cursorCol.load())); const float n = m->seq[Module::si(st, c)].load(); if (n >= 0) u.edMem = n; put("ecol", (float)(c + 1)); put("enote", std::round(u.edMem)); put("evel", (float)std::max(1, std::min(99, (int)std::lround(m->seq[Module::si(st, c) + 1].load() * 99)))); put("eon", n >= 0 ? 1.f : 0.f); u.edNote = n >= 0 ? noteName((int)n) : "---";
     const float L = n >= 0 ? m->lenAt(st, c).load() : m->newLen.load(); put("elen", L <= 0 ? 0.f : L < 0.4f ? 1.f : L < 0.9f ? 2.f : std::round(L) + 2); }   // LENGTH: VOICE, 1/4, 1/2, 1, 2...
   else { const int deg = std::max(0, std::min(editTop(u, "enote"), (int)std::lround(m->seq[Module::si(st, 0)].load()))); put("enote", (float)deg); put("elen", std::max(0.f, std::round(m->seq[Module::si(st, 0) + 1].load()))); put("eon", m->seq[Module::si(st, 1)].load() >= 0.5f ? 1.f : 0.f);
+    put("evel", sixPart(m, st, 2)); put("echn", sixPart(m, st, 3));
     const int sc = scaleOf(u, *eng); u.edNote = noteName((int)midiOf(degOf((int)sixV(u, "oct"), deg, sc), keyOf(u, *eng), sc)); } }
 void Ui::editPut(UiMod& u, int k, float v) {
   Module* m = u.m; const std::string& key = m->def->params[k].key; const bool tr = m->def->type == "tracker"; const int iv = std::max(key == "estp" || key == "ecol" || key == "evel" ? 1 : 0, std::min(editTop(u, key), (int)std::lround(v)));
@@ -1863,12 +1868,13 @@ void Ui::editPut(UiMod& u, int k, float v) {
   else if (tr) { std::atomic<float>&n = m->seq[Module::si(st, c)], &vl = m->seq[Module::si(st, c) + 1];
     if (key == "elen") { const float L = iv < 1 ? 0.f : iv == 1 ? 0.25f : iv == 2 ? 0.5f : (float)(iv - 2); m->newLen.store(L); if (n.load() >= 0) m->lenAt(st, c).store(L); }
     else if (key == "enote") { if (n.load() < 0) m->lenAt(st, c).store(m->newLen.load()); n.store((float)iv); if (vl.load() <= 0) vl.store(0.8f); } else if (key == "evel") vl.store(iv / 99.f); else n.store(iv ? std::round(u.edMem) : -1.f); }
+  else if (key == "evel" || key == "echn") m->seq[Module::si(st, key == "evel" ? 2 : 3)].store(iv >= 100 ? -1.f : (float)iv);
   else sixSet(u, st, key == "enote" ? 0 : key == "elen" ? 1 : 2, (float)iv);
   editPull(u); u.hold = 6; u.sixHold = 6;
   if (tr) { trFocus = m->id; trShow(u, st); char b[96]; const int li = m->def->paramIndex("elen"); const std::string ls = m->p[li].load() < 0.5f ? "THE VOICE'S LENGTH" : valueText(u, li, m->p[li].load(), 0) + (m->p[li].load() < 3.5f ? " STEP LONG" : " STEPS LONG"); if (m->seq[Module::si(st, c)].load() >= 0) std::snprintf(b, 96, "STEP %03d  COLUMN %d: %s, VELOCITY %d, %s", st + 1, c + 1, u.edNote.c_str(), (int)std::lround(m->seq[Module::si(st, c) + 1].load() * 99), ls.c_str()); else std::snprintf(b, 96, "STEP %03d  COLUMN %d: EMPTY", st + 1, c + 1); status(b, 1.5f); }
   else { if (sixV(u, "page") != (float)(st / 16 + 1)) set(&u, "page", (float)(st / 16 + 1)); status(sixSay(u, st, *eng, scaleOf(u, *eng), keyOf(u, *eng)), 1.5f); } }
 void Ui::nudge(UiMod* u, int k, int dir) {
-  if (isStepEdit(u->m->def->params[k].key)) { editPull(*u); editPut(*u, k, u->m->p[k].load() + dir * (u->m->def->params[k].key == "evel" ? 5 : 1)); return; }
+  if (isStepEdit(u->m->def->params[k].key)) { editPull(*u); editPut(*u, k, u->m->p[k].load() + dir * (u->m->def->params[k].key == "evel" || u->m->def->params[k].key == "echn" ? 5 : 1)); return; }
   u->valK = k; u->valT = 1.2f;   /* - and +: the value shows where the name was, for a moment */
   takeOwnTempo(u, k, *eng);
   const ParamDef& q = u->m->def->params[k]; const float v0 = u->m->p[k].load();
@@ -1941,7 +1947,7 @@ void Ui::pointerMove(float sx, float sy) {
         status("DROP IT ON ANOTHER " + std::string(c0.type == PType::Mod ? "SETTING" : "INPUT") + " TO MOVE IT", 2); } else drag.kind = D_NONE; } }
   else if (drag.kind == D_PARAM && !drag.moved && !drag.held && std::fabs(sx - drag.sx) < 2) {}   // not moved far enough to count as a drag yet
   else if (drag.kind == D_PARAM && drag.held) {}
-  else if (drag.kind == D_PARAM && isStepEdit(drag.m->m->def->params[drag.k].key)) { const ParamDef& q = drag.m->m->def->params[drag.k]; drag.moved = true; editPut(*drag.m, drag.k, q.fromNorm(drag.n0) + (sx - drag.sx) / (q.key == "ecol" ? 8.f : q.key == "evel" ? 1.f : 3.f)); }   // (3 pixels a step)
+  else if (drag.kind == D_PARAM && isStepEdit(drag.m->m->def->params[drag.k].key)) { const ParamDef& q = drag.m->m->def->params[drag.k]; drag.moved = true; editPut(*drag.m, drag.k, q.fromNorm(drag.n0) + (sx - drag.sx) / (q.key == "ecol" ? 8.f : q.key == "evel" || q.key == "echn" ? 1.f : 3.f)); }   // (3 pixels a step)
   else if (drag.kind == D_PARAM) { drag.moved = true; const ParamDef& q = drag.m->m->def->params[drag.k]; const float span = q.pctFmt && q.max - q.min > 1 ? q.max - q.min : 1.f;   // a percentage going past 100%: the same distance for each 1% as on every other
     const float v = q.fromNorm(drag.n0 + (sx - drag.sx) / ((q.step > 0 && !q.exp ? 40.f : 70.f) * span));
     verbTypeSet(drag.m, drag.k, drag.m->m->p[drag.k].load(), v); drag.m->m->p[drag.k].store(v); clockToTempo(drag.m, drag.k, *eng); status(drag.m->m->def->name + "  " + statusLabel(*drag.m, q) + "  " + valueText(*drag.m, drag.k, v, eng->key.root.load()), 1.5f); }
@@ -2148,7 +2154,7 @@ float Ui::mapValue(MidiMap& m) {
   UiMod* u = mapMod(m); if (!u) return 0;
   if (m.key == "#bypass") return u->m->bypass.load() ? 1.f : 0.f; if (m.key == "#mute") return u->m->mute.load() ? 1.f : 0.f; if (m.key == "#solo") return u->m->solo.load() ? 1.f : 0.f;
   const int k = u->m->def->paramIndex(m.key); if (k < 0) return 0; const ParamDef& q = u->m->def->params[k]; const float v = u->m->p[k].load();
-  if (isStepEdit(q.key) && q.opts.empty()) { const int lo = q.key == "enote" || q.key == "elen" ? 0 : 1, top = editTop(*u, q.key); return top > lo ? clampf((v - lo) / (top - lo), 0, 1) : 0.f; }
+  if (isStepEdit(q.key) && q.opts.empty()) { const int lo = q.key == "enote" || q.key == "elen" || q.key == "echn" ? 0 : 1, top = editTop(*u, q.key); return top > lo ? clampf((v - lo) / (top - lo), 0, 1) : 0.f; }
   if (q.act) return 0; if (!q.opts.empty()) return q.opts.size() > 1 ? clampf(v / (float)(q.opts.size() - 1), 0, 1) : 0.f;
   return clampf(q.toNorm(v), 0, 1); }
 
@@ -2179,10 +2185,10 @@ void Ui::mapApply(MidiMap& m, float v, int delta, int press) {
     editPull(*u); const float a = u->m->p[k].load();
     if (!q.opts.empty()) { float w = a; if (m.kind == 1 || (press == 1 && v < 0)) { if (press != 1) return; w = 1 - a; } else if (delta) w = delta > 0 ? 1.f : 0.f; else if (press == 1) w = 1 - a; else return; editPut(*u, k, w); done(); return; }
     if (m.kind == 1) { if (press != 1 || (q.key != "estp" && q.key != "ecol")) return; editPut(*u, k, a >= editTop(*u, q.key) ? 1.f : a + 1); done(); return; }   // a button: the next step (or column)
-    if (delta) { editPut(*u, k, a + delta * (q.key == "evel" ? 2 : 1)); done(); return; }
+    if (delta) { editPut(*u, k, a + delta * (q.key == "evel" || q.key == "echn" ? 2 : 1)); done(); return; }
     if (v < 0) return; if (m.told >= 0) { if (std::fabs(v - m.told) < 0.1f) m.hw = m.told; m.told = -1; }   // (told where to be: if it's near there, it listened)
     if (m.hw < 0) { m.hw = v; return; } const float mv = v - m.hw; m.hw = v; if (std::fabs(a - m.last) > 0.01f) m.acc = 0;
-    const int lo = q.key == "enote" || q.key == "elen" ? 0 : 1, top = editTop(*u, q.key); const float span = (float)std::max(1, top - lo), at = (a - lo) / span + m.acc, was = v - mv;   // what's left of the knob covers what's left of the range
+    const int lo = q.key == "enote" || q.key == "elen" || q.key == "echn" ? 0 : 1, top = editTop(*u, q.key); const float span = (float)std::max(1, top - lo), at = (a - lo) / span + m.acc, was = v - mv;   // what's left of the knob covers what's left of the range
     const float to = clampf(mv > 0 ? at + (1 - at) * std::min(1.f, mv / std::max(1e-4f, 1 - was)) : at + at * std::max(-1.f, mv / std::max(1e-4f, was)), 0, 1); const float nv = (float)(lo + std::lround(to * span)); m.acc = to - (nv - lo) / span; m.last = nv;
     if (nv != a) editPut(*u, k, nv); done(); return; }
   if (q.act) {   // a button (RECORD, CLEAR...): on the press, as a tap would
