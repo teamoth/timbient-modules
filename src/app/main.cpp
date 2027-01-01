@@ -820,6 +820,7 @@ int main(int argc, char** argv) {
     };
     ui.openDropdown(d);
   };
+  if (const Json* f = settings.get("folds")) if (f->t == Json::OBJ) for (auto& kv : f->o) if (kv.second.t == Json::ARR) for (auto& n : kv.second.a) if (n.t == Json::STR) ui.lastFolds[kv.first].insert(n.s);
   ui.bar.push_back({"SESSIONS", openSessions});
   ui.bar.push_back({"SETTINGS", openSettings});
   ui.bar.push_back({"UNDO", [&](int) { restoreStep(hpos - 1); }});
@@ -1123,6 +1124,7 @@ int main(int argc, char** argv) {
           if (writeFile(p, sessionFile(serializePatch(ui)))) { curFile = p; savedNow(); ui.status("SAVED " + fileName(p), 4); } else ui.status("COULD NOT SAVE THE FILE", 5); }
       } }
     engA.collectGarbage(); engB.collectGarbage(); blendFrame(ldt);
+    if (ui.foldsDirty) { ui.foldsDirty = false; Json o = Json::object(); for (auto& f : ui.lastFolds) { Json a = Json::array(); for (auto& n : f.second) a.push(Json::string(n)); o.set(f.first, a); } settings.set("folds", o); saveSettings(); }   // how each kind of module's sections were last left
     if (ui.padDirty) { ui.padDirty = false; padSaveT = 1.0f; } if (padSaveT > 0 && (padSaveT -= ldt) <= 0) savePad();
     { std::string t = curFile.empty() ? std::string("NEW SESSION") : fileName(curFile); const size_t dot = t.rfind('.'); if (!curFile.empty() && dot != std::string::npos && dot > 0) t = t.substr(0, dot);
       ui.sessionTitle = t; ui.sessionChanged = sessionChanged(); }

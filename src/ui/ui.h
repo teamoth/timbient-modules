@@ -35,6 +35,7 @@ struct UiMod {
   int sixAddr[64] = {0}, sixTold[64] = {0}, sixOld[64] = {0}; float sixBack = 0;   /* a knob sending positions: its channel and number (+1; 0: not heard yet), the place it was last told to be (+1; 0: not since it was turned), where it was before that, and how long until it's told */ int sixPlayed = 0; float sixHold = 0; int sixDown[64] = {0}, sixLast[64] = {0}; bool sixKnown[64] = {false}; float sixAcc[64] = {0}; double sixDownAt[64] = {0};   /* sixDownAt: when a knob was pushed (held a while: its accent) */   // sixLast, sixAcc: a knob sending positions, where it was and how far it has gone since the last step
      // SIXTEEN: the last step it played; how long FOLLOW waits after a page was chosen; knobs held down (2: turned while held)
   float lit[64] = {0};                               // Note Grid pads that were just pressed
+  std::set<std::string> secFold;   // its sections that are folded, by name
   std::string edNote; float edMem = 60;   // the chosen step's note, by name; TRACKER: the last note the cursor was on (an empty step starts from it)
   float scroll = 0, hold = 0; int seqVer = 0, entered = 0;   // the Tracker: first row on show, a pause in FOLLOW after an edit
   // Sample / Grain Looper: the sounds held (Grain Looper uses only the first), each kept as a file named by id
@@ -355,6 +356,10 @@ public:
   bool hasSwitch(const UiMod& u) const;
   bool hasKey(const UiMod& u) const; int kyX(const UiMod& u) const;
   bool feedsBack(int id, int port) const;
+  // SECTIONS: a module's rows in named parts, each of which folds
+  struct Section { std::string name; int y, n; bool folded; std::vector<int> rows; };   // y: from the first row's top; n: how many settings it has now
+  std::vector<Section> sections(const UiMod& u) const; int sectionAt(UiMod* u, int ly); void foldSection(UiMod* u, const std::string& name, bool shut); void foldSections(UiMod* u, bool shut); void makeRoom();
+  std::map<std::string, std::set<std::string>> lastFolds; bool foldsDirty = false;   // how each kind was last left (kept with the settings)
   std::vector<int> shownRows(const UiMod& u) const;   // its rows, in the order shown (folded ones left out)
   int rowAt(UiMod* u, int ly) { return paramAt(u, ly); }   // which setting is at this height on it (-1: none)
   std::vector<std::string> cutOff() const;            // names and choices too long for their module   // does this module's sound find its way, by the cables, back into this input of its own?

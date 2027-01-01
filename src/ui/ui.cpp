@@ -173,37 +173,39 @@ static int trRows(Module* m) { return std::min(16, trShown(m)); }   // the Track
 // PAN, WIDTH, LEVEL last. A thin line between the parts.
 static const std::set<std::string> REC_BUTTON_TYPES = {"sample", "nloop", "tracker", "out"};
 static bool recButton(const ModuleDef* d, const ParamDef& q) { return (q.key == "rec" && REC_BUTTON_TYPES.count(d->type)) || (q.key == "live" && d->type == "tracker"); }
-struct Layout { std::vector<int> order; std::vector<int> part; };   // part: which part each row is in (a line between parts)
+struct Layout { std::vector<int> order; std::vector<int> part; std::vector<std::string> name; };   // part: which part each row is in; name: what each part is called (a SECTION, which folds), or nothing (a plain line)
 static const Layout& layoutOf(const ModuleDef* d) {
   static std::map<const ModuleDef*, Layout> cache; auto it = cache.find(d); if (it != cache.end()) return it->second;
   Layout L; const int n = (int)d->params.size(); std::vector<char> used(n, 0);
   auto put = [&](int j, int part) { if (j >= 0 && j < n && !used[j]) { used[j] = 1; L.order.push_back(j); L.part.push_back(part); } };
   auto key = [&](const char* k) { return d->paramIndex(k); };
-  static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line)
-    {"sample", {"poly", "run", "restart", "fin", "fout", "|", "rec", "|", "reclen", "recmode", "keep", "mon", "|", "load", "edit", "export", "kind", "slices", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "atk", "rel", "fade", "drift", "cut", "res", "vsens", "|", "chan", "|", "pan", "width", "level"}},
-    {"drone", {"tuning", "voices", "skey", "sscale", "|", "pitch", "glide", "oct", "detune", "|", "push", "edge", "tone", "swell", "echo", "|", "pan", "width", "level"}},
-    {"chaos", {"fa", "fb", "ba", "bb", "loop", "|", "cut", "res", "sweep", "|", "chance", "range", "oct", "skey", "sscale", "|", "moddepth", "moddir", "|", "pan", "width", "level"}},
+  static const std::map<std::string, std::vector<std::string>> SPEC = {   // modules laid out by hand ("|": a line; "|NAME": a section)
+    {"sample", {"poly", "run", "restart", "fin", "fout", "|", "rec", "|RECORDING", "reclen", "recmode", "keep", "mon", "|SOUND", "load", "edit", "export", "kind", "slices", "|PLAYING", "mode", "notes", "every", "start", "len", "snap", "pitch", "rev", "fade", "drift", "|FILTER", "cut", "res", "|ENVELOPE", "atk", "rel", "vsens", "|OUTPUT", "chan", "pan", "width", "level"}},
+    {"drone", {"tuning", "voices", "skey", "sscale", "|PITCH", "pitch", "glide", "oct", "detune", "|SOUND", "push", "edge", "tone", "swell", "echo", "|OUTPUT", "pan", "width", "level"}},
+    {"chaos", {"fa", "fb", "ba", "bb", "loop", "|FILTER", "cut", "res", "sweep", "|NOTES", "chance", "range", "oct", "skey", "sscale", "|MOD OUT", "moddepth", "moddir", "|OUTPUT", "pan", "width", "level"}},
     {"scenes", {"save", "leave", "|", "drift", "then", "rest", "stag", "|", "movx", "movy"}},
-    {"radio", {"dial", "seek", "drift", "|", "stat", "whis", "crack", "hum", "|", "sig", "fading", "skey", "sscale", "|", "pan", "width", "level"}},
-    {"epiano", {"poly", "type", "|", "pitch", "glide", "|", "tone", "bark", "bell", "felt", "knock", "obj", "amt", "keys", "shuf", "|", "wear", "trem", "trate", "|", "hold", "rel", "vsens", "|", "pan", "width", "level"}},
-    {"tools", {"chance", "div", "|", "rat", "hits", "vary", "shape", "climb", "swell", "|", "rep", "gap", "fall", "|", "steps", "oct", "quant"}},
-    {"walker", {"vel", "chance", "push", "turns", "glide", "range", "oct"}},
-    {"lens", {"sees", "sens", "space", "|", "size", "movx", "movy", "|", "vel", "chance", "range", "oct", "|", "moddepth", "moddir"}},
-    {"mixer", {"chans", "|", "ina", "inb", "ret", "|", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "|", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "|", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "|", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"}},
+    {"radio", {"dial", "seek", "drift", "|NOISES", "stat", "whis", "crack", "hum", "|STATIONS", "sig", "fading", "skey", "sscale", "|OUTPUT", "pan", "width", "level"}},
+    {"epiano", {"poly", "type", "|PITCH", "pitch", "glide", "|SOUND", "tone", "bark", "bell", "felt", "knock", "obj", "amt", "keys", "shuf", "|WEAR AND TREM", "wear", "trem", "trate", "|ENVELOPE", "hold", "rel", "vsens", "|OUTPUT", "pan", "width", "level"}},
+    {"tools", {"chance", "div", "|RATCHET", "rat", "hits", "vary", "shape", "climb", "swell", "|REPEATS", "rep", "gap", "fall", "|PITCH", "steps", "oct", "quant", "skey", "sscale"}},
+    {"walker", {"vel", "chance", "push", "turns", "|PITCH", "glide", "range", "oct", "skey", "sscale"}},
+    {"lens", {"sees", "sens", "space", "|PLACE", "size", "movx", "movy", "|NOTES", "vel", "chance", "range", "oct", "skey", "sscale", "|MOD OUT", "moddepth", "moddir"}},
+    {"mixer", {"chans", "|RETURN", "ina", "inb", "ret", "|LEVELS", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "|SEND A", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "|SEND B", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "|PANS", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"}},
     {"keys", {"vel", "chance", "oct", "size"}},
     {"qwerty", {"vel", "chance", "oct", "reset"}},
-    {"bursts", {"vel", "chance", "hits", "clump", "mutate", "len", "rest", "range", "oct"}},
-    {"tracker", {"len", "|", "estp", "ecol", "enote", "evel", "elen", "eon", "|", "live", "rec", "sync", "bpm", "|", "ins", "delrow", "del", "clear", "|", "shift", "fkey", "home", "|", "div", "swing", "estep", "chance"}},   // (STEPS on top, above its steps: see trackerGap)
-    {"sixteen", {"estp", "enote", "evel", "echn", "elen", "eon", "|", "skey", "sscale", "sync", "bpm", "div", "swing", "|", "learn", "clear", "|", "steps", "dir", "chance", "vel", "oct", "range", "page", "follow"}},   // (the chosen step's rows right under the steps)
-    {"stage", {"open", "rec", "|", "source", "clip", "clipb", "mix", "|", "next", "nextdoes", "startat", "|", "pix", "pixb", "mosh", "fade", "speed", "dir", "ends", "|", "colour", "hue", "sat", "bright", "contrast", "|", "moddepth", "moddir", "hitsens", "|", "folder"}},
-    {"out", {"rec", "level", "|", "low", "mid", "high", "|", "mas", "louder", "glue", "warmth", "width", "lowcut", "ceil"}},
-    {"nloop", {"rec", "thru", "sync", "bpm", "|", "undo", "rrhythm", "rorder", "urand", "clear", "|", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
+    {"bursts", {"vel", "chance", "hits", "clump", "mutate", "len", "rest", "|PITCH", "range", "oct", "skey", "sscale"}},
+    {"tracker", {"len", "|STEP", "estp", "ecol", "enote", "evel", "elen", "eon", "|RECORD", "live", "rec", "estep", "|PITCH", "shift", "fkey", "home", "|PLAYING", "sync", "bpm", "div", "swing", "chance", "|CLEAR", "ins", "delrow", "del", "clear"}},   // (STEPS on top, above its steps: see trackerGap)
+    {"sixteen", {"|STEP", "estp", "enote", "evel", "echn", "elen", "eon", "|KEY AND TEMPO", "skey", "sscale", "sync", "bpm", "div", "swing", "|PLAYING", "steps", "dir", "chance", "vel", "oct", "range", "|SETUP", "page", "follow", "learn", "clear"}},
+    {"stage", {"open", "rec", "|VIDEO", "source", "clip", "clipb", "mix", "|NEXT VIDEO", "next", "nextdoes", "startat", "|PLAYBACK", "pix", "pixb", "mosh", "fade", "speed", "dir", "ends", "|COLOURS", "colour", "hue", "sat", "bright", "contrast", "|MOVEMENT", "moddepth", "moddir", "hitsens", "|", "folder"}},
+    {"out", {"rec", "level", "|EQ", "low", "mid", "high", "|FINISH", "mas", "louder", "glue", "warmth", "width", "lowcut", "ceil"}},
+    {"nloop", {"rec", "thru", "sync", "bpm", "|CHANGES", "undo", "rrhythm", "rorder", "urand", "clear", "|PLAYING", "start", "lenb", "dir", "trans", "quant", "drift", "vel", "chance"}},
+    {"breaks", {"load", "edit", "export", "|TIMING", "sync", "bpm", "beats", "slices", "keep", "|CHOPPING", "chop", "stut", "rev", "|SOUND", "pitch", "gate", "|FILTER", "cut", "res", "|OUTPUT", "chan", "pan", "level"}},
+    {"acid", {"pitch", "wave", "cut", "res", "envmod", "env", "dec", "decay", "accent", "acc", "slide", "drive", "|OUTPUT", "pan", "level"}},
   };
   auto sp = SPEC.find(d->type);
-  if (sp != SPEC.end()) { int part = 0; for (auto& k : sp->second) { if (k == "|") { part++; continue; } put(key(k.c_str()), part); } for (int j = 0; j < n; j++) put(j, part); }   // anything not named: at the end
+  if (sp != SPEC.end()) { int part = 0; L.name.push_back(""); for (auto& k : sp->second) { if (k[0] == '|') { if (L.order.empty() && part == 0) L.name[0] = k.substr(1); else { part++; L.name.push_back(k.substr(1)); } continue; } put(key(k.c_str()), part); } for (int j = 0; j < n; j++) put(j, part); }   // anything not named: at the end
   else {
     static const std::map<std::string, std::vector<std::string>> MODES = {
-      {"looper", {"src", "freeze"}}, {"stretch", {"src", "freeze"}}, {"breaks", {"load", "edit", "export", "|", "sync", "bpm", "beats", "slices", "keep", "|", "chop", "stut", "rev", "|", "pitch", "gate", "|", "cut", "res", "|", "pan", "level"}}, {"filter", {"type", "cut", "res", "vowel", "shape", "drive"}}, {"amp", {"type", "gain", "amt", "rate", "tone", "mix"}}, {"phaser", {"type", "rate", "depth", "time", "centre", "stages", "fb"}}, {"pluck", {"type", "rmodel", "rstruct", "rpos", "body", "symp"}}, {"resonator", {"type", "rmodel", "rstruct", "rpos"}}, {"pad", {"type", "wave", "scan", "tilt", "even", "shim", "spread"}}, {"analog", {"type", "shape", "drive"}}, {"breath", {"type", "blow", "jet", "stiff"}}, {"formant", {"type", "size"}}, {"fold", {"type"}}, {"tape", {"type", "age"}}, {"comp", {"type", "colour"}}, {"mi", {"voice", "env"}}, {"clock", {"sync", "bpm"}}, {"sixteen", {"skey", "sscale", "sync", "bpm", "div", "swing"}}, {"tracker", {"sync", "bpm"}},
+      {"looper", {"src", "freeze"}}, {"stretch", {"src", "freeze"}}, {"filter", {"type", "cut", "res", "vowel", "shape", "drive"}}, {"amp", {"type", "gain", "amt", "rate", "tone", "mix"}}, {"phaser", {"type", "rate", "depth", "time", "centre", "stages", "fb"}}, {"pluck", {"type", "rmodel", "rstruct", "rpos", "body", "symp"}}, {"resonator", {"type", "rmodel", "rstruct", "rpos"}}, {"pad", {"type", "wave", "scan", "tilt", "even", "shim", "spread"}}, {"analog", {"type", "shape", "drive"}}, {"breath", {"type", "blow", "jet", "stiff"}}, {"formant", {"type", "size"}}, {"fold", {"type"}}, {"tape", {"type", "age"}}, {"comp", {"type", "colour"}}, {"mi", {"voice", "env"}}, {"clock", {"sync", "bpm"}}, {"sixteen", {"skey", "sscale", "sync", "bpm", "div", "swing"}}, {"tracker", {"sync", "bpm"}},
       {"lfo", {"sync"}}, {"bow", {"type"}}, {"journey", {"steps", "order", "moves"}}, {"noinput", {"route", "pulse", "prate"}}, {"euclid", {"lane", "st1", "hi1", "ro1", "tu1", "de1", "ch1", "lv1", "st2", "hi2", "ro2", "tu2", "de2", "ch2", "lv2", "st3", "hi3", "ro3", "tu3", "de3", "ch3", "lv3", "st4", "hi4", "ro4", "tu4", "de4", "ch4", "lv4"}}, {"pitchshift", {"mode", "shift", "fine", "inkey", "sub", "sub2", "up", "detune", "h1", "h2", "h3"}}, {"echo", {"type", "wow", "drive", "age", "pattern", "shift", "bend", "sweep", "smear", "crush", "scatter", "density"}}, {"reverb", {"type", "shift", "amount", "fall", "spread", "blur", "tilt", "hold", "drive", "wow", "density", "scatter", "lowdec", "hidec", "freeze"}}};
     const bool keyed = d->keyIdx >= 0;
     put(key("poly"), 0); for (int j = 0; j < n; j++) if (recButton(d, d->params[j])) put(j, 0);
@@ -216,10 +218,16 @@ static const Layout& layoutOf(const ModuleDef* d) {
     std::set<int> tail = {key("chan"), key("pan"), key("width"), key("level"), d->lpCut, d->lpRes}; const int gl = std::max(key("glide"), key("pglide"));
     if (d->type != "tone") tail.insert(gl);   // TONE's own GLIDE stays where it is (after WAVE)
     const int pitch = key("pitch");
+    // the same names on every module: a voice's FILTER, its ENVELOPE, and PAN, WIDTH and LEVEL as its OUTPUT
+    L.name = {"", "ACTIONS", d->cat == Cat::Trig || d->type == "euclid" ? "PLAYING" : "SOUND", "FILTER", "ENVELOPE", "OUTPUT"}; std::vector<int> env, flt;
+    if (d->cat == Cat::Voice) { for (const char* k : {"atk", "dec", "sus", "hold", "rel", "vsens"}) if (key(k) >= 0 && !used[key(k)]) env.push_back(key(k)); if (env.size() < 4) env.clear(); for (const char* k : {"cut", "res", "fenv", "fdec"}) if (key(k) >= 0 && !used[key(k)]) flt.push_back(key(k)); if (flt.size() < 2) flt.clear(); for (int j : env) tail.insert(j); for (int j : flt) tail.insert(j); }
     for (int j = 0; j < n; j++) if (!tail.count(j)) { put(j, 2); if (j == pitch && d->type != "tone") put(gl, 2); }
     if (pitch < 0 && d->type != "tone") put(gl, 0);
-    put(d->lpCut, 3); put(d->lpRes, 3); put(key("chan"), 3); put(key("pan"), 4); put(key("width"), 4); put(key("level"), 4);
+    for (int j : flt) put(j, 3); put(d->lpCut, 3); put(d->lpRes, 3); for (int j : env) put(j, 4); put(key("chan"), 5); put(key("pan"), 5); put(key("width"), 5); put(key("level"), 5);
   }
+  // a section needs two rows to be worth folding, and a module nine: shorter ones keep their plain lines. What a module starts with always shows (unless it's been given a name)
+  { int all = 0; std::map<int, int> in; for (size_t k = 0; k < L.order.size(); k++) { const std::string& o = d->params[L.order[k]].only; if (o == "never" || o == "touch") continue; all++; in[L.part[k]]++; }
+    const int first = L.part.empty() ? 0 : L.part[0]; for (size_t q = 0; q < L.name.size(); q++) if (all < 9 || in[(int)q] < 2 || ((int)q == first && sp == SPEC.end())) L.name[q].clear(); }
   return cache[d] = L;
 }
 // rows that don't apply, given this module's own settings, fold away (the module grows shorter); rows waiting on a cable stay, dimmed
@@ -249,10 +257,31 @@ static bool hiddenRow(const UiMod& u, int j, const std::vector<UiCable>* cables 
     static const std::set<std::string> REC = {"rec", "reclen", "recmode", "keep", "mon"};   // recording: once something comes into IN (or REC), or while it records
     if (REC.count(q.key) && cables && P("rec") < 0.5f && u.m->disp[40].load() < 0.5f) { bool in = false; for (auto& c : *cables) if (c.to == u.m->id && (c.toPort == 2 || c.toPort == 3)) in = true; if (!in) return true; } }
   return false; }
-static std::vector<int> rowOrder(const UiMod& u) { std::vector<int> o; for (int j : layoutOf(u.m->def).order) if (!hiddenRow(u, j, u.cables)) o.push_back(j); return o; }
-static bool lineAbove(const UiMod& u, const std::vector<int>& o, int r) {   // a thin line where one part of the module gives way to the next
-  if (r <= 0 || r >= (int)o.size()) return false; const Layout& L = layoutOf(u.m->def); int pa = -1, pb = -1;
-  for (size_t k = 0; k < L.order.size(); k++) { if (L.order[k] == o[r - 1]) pa = L.part[k]; if (L.order[k] == o[r]) pb = L.part[k]; } return pa != pb; }
+static constexpr int LINE_GAP = 3, SEC_H = 8;   // the room a line between parts takes, and a section's name
+static bool recRow(const UiMod& u, int j) { return j >= 0 && recButton(u.m->def, u.m->def->params[j]); }
+static int trackerGap(const UiMod& u) { return u.m->def->type == "tracker" && u.m->def->vis && !u.fold ? trRows(u.m) * 6 + 1 + trHead(u.m) + 3 : 0; }   // TRACKER: its STEPS row on top, then its steps, then the rest
+// where everything on a module goes, from the first row's top: the rows on show, and the sections' names (a folded one's rows are left out)
+struct Rows { std::vector<int> order, top; std::vector<char> line; std::vector<Ui::Section> secs; int h = 0; std::map<int, int> in; };   // line: a plain line above it; in: a folded row's section
+static Rows layRows(const UiMod& u) {
+  Rows R; const Layout& L = layoutOf(u.m->def); int y = 0, was = -1; bool shut = false; const int gap = trackerGap(u);
+  for (size_t k = 0; k < L.order.size(); k++) { const int j = L.order[k], p = L.part[k]; if (hiddenRow(u, j, u.cables)) continue; bool line = false;
+    if (p != was) { const std::string& nm = L.name[(size_t)p]; shut = false; if (!nm.empty()) { shut = u.secFold.count(nm) > 0; R.secs.push_back({nm, y, 0, shut, {}}); y += SEC_H; } else if (was >= 0) { y += LINE_GAP; line = true; } was = p; }
+    if (!L.name[(size_t)p].empty()) { R.secs.back().n++; R.secs.back().rows.push_back(j); } if (shut) { R.in[j] = (int)R.secs.size() - 1; continue; }
+    const int rec = recRow(u, j) ? 2 : 0; R.order.push_back(j); R.top.push_back(y + rec); R.line.push_back(line); y += ROW + 2 * rec; if (R.order.size() == 1) y += gap; }
+  R.h = y; return R; }
+static std::vector<int> rowOrder(const UiMod& u) { return layRows(u).order; }
+static int rowsHeight(const UiMod& u) { return layRows(u).h; }
+static int rowPx(const UiMod& u, int j) { const Rows R = layRows(u); for (size_t r = 0; r < R.order.size(); r++) if (R.order[r] == j) return R.top[r]; const auto f = R.in.find(j); return f != R.in.end() ? R.secs[(size_t)f->second].y : 0; }   // in a folded section: its name. A hidden row: where the first is
+std::vector<Ui::Section> Ui::sections(const UiMod& u) const { return u.fold ? std::vector<Section>() : layRows(u).secs; }
+int Ui::sectionAt(UiMod* u, int ly) { if (u->fold) return -1; const int py = geom(*u).py; const auto S = sections(*u); for (size_t k = 0; k < S.size(); k++) if (ly - py >= S[k].y && ly - py < S[k].y + SEC_H) return (int)k; return -1; }
+void Ui::foldSection(UiMod* u, const std::string& name, bool shut) { if (shut) u->secFold.insert(name); else u->secFold.erase(name); lastFolds[u->m->def->type] = u->secFold; foldsDirty = true; }   // (the next one of its kind starts out the same)
+void Ui::foldSections(UiMod* u, bool shut) { const Layout& L = layoutOf(u->m->def); u->secFold.clear(); if (shut) for (auto& n : L.name) if (!n.empty()) u->secFold.insert(n); lastFolds[u->m->def->type] = u->secFold; foldsDirty = true; }
+// a session from before sections: its modules are a little taller now, so any that stood clear of the one above still do
+void Ui::makeRoom() {
+  struct B { UiMod* u; int y0, h0, h, w; }; std::vector<B> v; for (auto& m : mods) { const Geom g = geom(*m); int more = 0; for (auto& s : sections(*m)) { (void)s; more += SEC_H - LINE_GAP; } v.push_back({m.get(), m->y, g.h - more, g.h, g.w}); }
+  std::stable_sort(v.begin(), v.end(), [](const B& a, const B& b) { return a.y0 < b.y0; });
+  for (size_t i = 0; i < v.size(); i++) { int y = v[i].y0; for (size_t k = 0; k < i; k++) { const B& a = v[k]; if (a.u->x < v[i].u->x + v[i].w && v[i].u->x < a.u->x + a.w && v[i].y0 >= a.y0 + a.h0 - 8) y = std::max(y, a.u->y + a.h + std::max(1, std::min(5, v[i].y0 - a.y0 - a.h0))); }
+    if (v[i].u->lens) v[i].u->lens->y += y - v[i].u->y; v[i].u->y = y; } }
 std::vector<int> Ui::shownRows(const UiMod& u) const { return rowOrder(u); }
 std::vector<std::string> Ui::cutOff() const {   // rows whose name, or one of whose choices, wouldn't fit on its module
   std::vector<std::string> v;
@@ -261,13 +290,6 @@ std::vector<std::string> Ui::cutOff() const {   // rows whose name, or one of wh
     const size_t room = (size_t)std::max(6, (d->width - Canvas::tw(q.label.substr(0, 11)) - 10 - (jacksIn ? 7 : 0)) / 4);
     for (auto& o : q.opts) if (o.size() > room) v.push_back(d->type + " " + q.label + ": " + o); }
   return v; }
-static constexpr int LINE_GAP = 3;   // the room a line between parts takes
-static bool recRow(const UiMod& u, int j) { return j >= 0 && recButton(u.m->def, u.m->def->params[j]); }
-static int trackerGap(const UiMod& u) { return u.m->def->type == "tracker" && u.m->def->vis && !u.fold ? trRows(u.m) * 6 + 1 + trHead(u.m) + 3 : 0; }   // TRACKER: its STEPS row on top, then its steps, then the rest
-static int rowTopOf(const UiMod& u, const std::vector<int>& o, int r) { int y = r * ROW + (r >= 1 ? trackerGap(u) : 0);   // a line between parts takes a little room; so does a RECORD button (a little taller)
-  for (int k = 0; k <= r && k < (int)o.size(); k++) { if (k > 0 && lineAbove(u, o, k)) y += LINE_GAP; if (recRow(u, o[k])) y += 2; if (k < r && recRow(u, o[k])) y += 2; } return y; }
-static int rowsHeight(const UiMod& u, const std::vector<int>& o) { return o.empty() ? 0 : rowTopOf(u, o, (int)o.size() - 1) + ROW + (recRow(u, o.back()) ? 2 : 0); }
-static int rowPx(const UiMod& u, int j) { const auto o = rowOrder(u); for (int r = 0; r < (int)o.size(); r++) if (o[r] == j) return rowTopOf(u, o, r); return 0; }   // a hidden row: where the first is
 static int rowOf(const UiMod& u, int j) { const auto o = rowOrder(u); for (int r = 0; r < (int)o.size(); r++) if (o[r] == j) return r; return -1; }
 static int paramOfRow(const UiMod& u, int r) { const auto o = rowOrder(u); return r >= 0 && r < (int)o.size() ? o[r] : -1; }
 static int rowY(const UiMod& u, int j) { return std::max(0, rowOf(u, j)); }   // a cable to a hidden row lands on the first one
@@ -299,11 +321,11 @@ int Ui::visOf(const ModuleDef* d) const { if (displays == 0 || !d->vis) return d
   static const std::set<std::string> KEEP = {"keys", "qwerty", "sixteen", "tracker", "nloop", "journey", "tombola", "scenes", "lens", "stage", "notes", "xfade", "mixer", "listen", "spectrum", "out", "sample", "euclid"}; if (KEEP.count(d->type)) return d->vis;
   return displays == 2 || d->cat == Cat::Voice || d->type == "noinput" || d->type == "audioin" ? 0 : d->vis; }   // (the last two are in the menu with the voices)
 Ui::Geom Ui::geom(const UiMod& u) const {
-  const ModuleDef* d = u.m->def; const int jr = (int)std::max(d->type == "mixer" && !mixWide(u) ? d->ins.size() - 4 : d->ins.size(), outInHead(u) ? (size_t)0 : d->type == "tracker" ? std::min((size_t)2, d->outs.size()) : d->outs.size()),   /* (TRACKER: CHN 1 to 4 sit on its column numbers) */ np = u.fold ? 0 : (int)rowOrder(u).size();
+  const ModuleDef* d = u.m->def; const int jr = (int)std::max(d->type == "mixer" && !mixWide(u) ? d->ins.size() - 4 : d->ins.size(), outInHead(u) ? (size_t)0 : d->type == "tracker" ? std::min((size_t)2, d->outs.size()) : d->outs.size()),   /* (TRACKER: CHN 1 to 4 sit on its column numbers) */ np = u.fold ? 0 : rowsHeight(u);
   int cw = 15, ch = 9; keysCell(u, cw, ch);
   const int vh = d->type == "tracker" && d->vis ? trRows(u.m) * 6 + 1 + trHead(u.m) : d->type == "keys" ? ch * 4 : visOf(d) + (d->type == "out" && u.m->p[d->paramIndex("mas")].load() > 0.5f ? 15 : 0);   // (OUTPUT's MASTER: two more readings)
-  Geom g; g.jr = jr; g.vh = vh; g.vy = HEAD + jr * ROW + (vh ? 1 : 0); g.py = HEAD + jr * ROW + (vh ? vh + 2 : 0); g.h = g.py + (np ? rowsHeight(u, rowOrder(u)) : 0) + (np ? 2 : 0) + FOOT;   // a little room under the last row (for the tails of g, p, y)
-  if (trackerGap(u) && np) { g.py = HEAD + jr * ROW + 1; g.vy = g.py + ROW + 2; g.h = g.py + rowsHeight(u, rowOrder(u)) + 2 + FOOT; }   // TRACKER: STEPS above its steps, so it stays put as they grow and shrink
+  Geom g; g.jr = jr; g.vh = vh; g.vy = HEAD + jr * ROW + (vh ? 1 : 0); g.py = HEAD + jr * ROW + (vh ? vh + 2 : 0); g.h = g.py + np + (np ? 2 : 0) + FOOT;   // a little room under the last row (for the tails of g, p, y)
+  if (trackerGap(u) && np) { g.py = HEAD + jr * ROW + 1; g.vy = g.py + ROW + 2; g.h = g.py + np + 2 + FOOT; }   // TRACKER: STEPS above its steps, so it stays put as they grow and shrink
   g.w = d->width + (d->type == "keys" ? 8 * (cw - 15) : 0);
   if (d->type == "notes") { g.vh = u.fold ? 8 : u.noteH; g.vy = HEAD + 1; g.py = HEAD + g.vh + 2; g.h = g.py + FOOT; g.w = u.noteW; }
   return g;
@@ -328,8 +350,8 @@ Ui::JackHit Ui::jackAt(int wx, int wy, int tol) {
         if (std::abs(wx - jx) <= st && std::abs(wy - jy) <= st && !covered(i, jx, jy)) { JackHit h{&u, false, -1, PType::Mod, jx, jy}; h.param = (int)k; return h; } } } }
   return {};
 }
-int Ui::paramAt(UiMod* u, int ly) { const Geom g = geom(*u); if (u->fold || ly < g.py) return -1; const auto o = rowOrder(*u);
-  for (int r = 0; r < (int)o.size(); r++) { const int t = rowTopOf(*u, o, r); if (ly - g.py >= t && ly - g.py < t + ROW) return o[r]; } return -1; }
+int Ui::paramAt(UiMod* u, int ly) { const Geom g = geom(*u); if (u->fold || ly < g.py) return -1; const Rows R = layRows(*u);
+  for (size_t r = 0; r < R.order.size(); r++) { const int t = R.top[r]; if (ly - g.py >= t && ly - g.py < t + ROW) return R.order[r]; } return -1; }
 
 // ---------------- drawing ----------------
 // a cable hangs as a curve that sags between its ends (the same shape as the web version)
@@ -945,10 +967,17 @@ void Ui::drawModule(Canvas& c, UiMod& u, float dt) {
   if (visOf(d)) drawDisplay(c, u, x + 3, y + g.vy, w - 6, dt);
   if (d->type == "clock" && u.m->p[0].load() > 0.5f) u.m->p[1].store(eng->tempo.bpm.load());   // SHARED: BPM follows the session's tempo
   const int root = eng->key.root.load(); const bool clocked = u.m->clockedIn.load();
-  const std::vector<int> ord = u.fold ? std::vector<int>() : rowOrder(u); u.clearAsk = std::max(0.f, u.clearAsk - dt); u.valT = std::max(0.f, u.valT - dt);
+  const Rows lay = u.fold ? Rows() : layRows(u); const std::vector<int>& ord = lay.order;
+  for (auto& S : lay.secs) {   // a section: - and its name, or folded, + and how many settings it has (brighter when any has been changed)
+    const int ry = y + g.py + S.y + 1; bool diff = false, mod = false, midi = false; if (S.folded) for (int j : S.rows) { const ParamDef& q = d->params[j]; if (!q.act && !isStepEdit(q.key) && !recButton(d, q) && std::fabs(u.m->p[j].load() - defaultOf(u, j)) > 1e-4f * std::max(1.f, std::fabs(q.max - q.min))) diff = true; for (auto& cb : cables) if (cb.type == PType::Mod && cb.to == u.m->id && cb.toParam == j) mod = true; if (mapFor(u, q.key)) midi = true; }
+    if (mod) drawJack(c, sockX(u) - viewX, ry + 3, PType::Mod, true, false); else c.text(S.folded ? "+" : "-", x + 3, ry + 1, 9);   // (something inside is moved by a cable: it ends here)
+    if (midi) for (int i = 1; i < 5; i++) c.px(x + 1, ry + i, 4);
+    c.text(S.name, x + 9, ry + 1, 9); const std::string t = S.folded ? std::to_string(S.n) : std::string(); if (S.folded) c.text(t, x + w - 3 - Canvas::tw(t), ry + 1, diff ? 4 : 18);
+    for (int i = x + 9 + Canvas::tw(S.name) + 3; i < x + w - 3 - (S.folded ? Canvas::tw(t) + 2 : 0); i += 2) c.px(i, ry + 3, 21); }
+  u.clearAsk = std::max(0.f, u.clearAsk - dt); u.valT = std::max(0.f, u.valT - dt);
   for (size_t r = 0; r < ord.size(); r++) { const size_t j = (size_t)ord[r];
-    const ParamDef& q = d->params[j]; const int ry = y + g.py + rowTopOf(u, ord, (int)r); const float v = u.m->p[j].load(); const bool active = drag.kind == D_PARAM && drag.m == &u && drag.k == (int)j;
-    if (lineAbove(u, ord, (int)r)) for (int i = x + 3; i < x + w - 3; i += 2) c.px(i, ry - 2, 21);   // where one part gives way to the next
+    const ParamDef& q = d->params[j]; const int ry = y + g.py + lay.top[r]; const float v = u.m->p[j].load(); const bool active = drag.kind == D_PARAM && drag.m == &u && drag.k == (int)j;
+    if (lay.line[r]) for (int i = x + 3; i < x + w - 3; i += 2) c.px(i, ry - 2, 21);   // where one part gives way to the next
     if (learningRow(u, q.key) && std::fmod(blink, 0.6f) < 0.35f) c.frame(x + 2, ry - 1, w - 4, 9, 12);   // MIDI LEARN: waiting for a knob or button
     if (mapFor(u, q.key)) { c.px(x + 1, ry + 1, 4); c.px(x + 1, ry + 2, 4); c.px(x + 1, ry + 3, 4); c.px(x + 1, ry + 4, 4); }   // moved by MIDI: a mark at the left edge
     if (recButton(d, q)) {   // RECORD: a big red button (filled while it records)
@@ -1129,6 +1158,8 @@ void Ui::drawPatchLayer(Canvas& c, float dt) {
     const ParamDef& hq = drag.m->m->def->params[drag.k]; const bool many = hq.step > 0 && (hq.max - hq.min) / hq.step > 64;
     const int by = !many || drag.holdSum < 1.5f ? 1 : drag.holdSum < 3 ? 5 : drag.holdSum < 5 ? 20 : 50;
     while (drag.holdT > 0.45f) { drag.holdT -= 0.06f; nudge(drag.m, drag.k, drag.dir * by); } }
+  // a modulation cable held over a folded section a moment: it opens, so the cable can go to what's inside
+  if (drag.kind == D_CABLE && drag.from.type == PType::Mod) { int lx, ly; UiMod* u = hit(drag.wx, drag.wy, lx, ly); const int sc = u ? sectionAt(u, ly) : -1; if (sc >= 0 && sections(*u)[(size_t)sc].folded) { drag.holdT += dt; if (drag.holdT > 0.35f) { drag.holdT = 0; foldSection(u, sections(*u)[(size_t)sc].name, false); } } else drag.holdT = 0; }
   // a cable being dragged, and the jacks it could go to
   if (drag.kind == D_CABLE) {
     drawCable(c, drag.from.x - viewX, drag.from.y - viewY, drag.wx - viewX, drag.wy - viewY, 4);
@@ -1344,6 +1375,7 @@ std::string Ui::helpAt(float sx, float sy) {
           const std::string from = "FROM " + std::string(KEY_NAMES[keyAt(pj) % 12]) + " (STEP " + std::to_string(pj + 1) + "): ";
           how = from + (dd == 0 ? "THE SAME NOTES, A NEW HOME." : dd == 1 ? "SMOOTH: ONE NOTE CHANGES." : dd == 2 ? "A BIGGER CHANGE: TWO NOTES." : "JARRING: " + std::to_string(dd) + " NOTES CHANGE."); }
         return t + "|" + how + " TAP IT TO CHANGE ITS KEY; TAP UNDER IT FOR A SCALE OF ITS OWN."; } }
+    if (const int sc = sectionAt(u, ly); sc >= 0) { const Section S = sections(*u)[(size_t)sc]; std::string l; for (int j : S.rows) l += (l.empty() ? "" : ", ") + statusLabel(*u, d->params[j]); return S.name + "|" + (S.folded ? "Folded. Inside: " : "Tap to fold away: ") + l + "." + (S.folded ? " Tap to open it. (A brighter number: something in it isn't as it started out.)" : ""); }
     const int pj = paramAt(u, ly);
     if (pj >= 0 && d->type == "mi" && !(jacksIn && lx < 9)) { const std::string& k = d->params[pj].key; const int w3 = k == "harm" ? 0 : k == "timb" ? 1 : k == "morph" ? 2 : -1;   // MI VOICES: what this model does with it
       if (w3 >= 0) { const int mdl = std::max(0, std::min(MI_ENGINES - 1, (int)u->m->p[0].load())); return std::string(miEngines()[mdl].k[w3]) + "|" + miHelp(mdl, w3) + " (PLAITS' " + d->params[pj].label + " CONTROL, ON " + miEngines()[mdl].name + ")"; } }
@@ -1663,6 +1695,7 @@ void Ui::contextAt(float sx, float sy) {
     it.push_back({"DELETE THE " + n + " SELECTED...", [this] { deletePicked(); }}); }
   else if (!d->fixed) {
     if (canSend(*u)) it.push_back({"MOVE TO A MIXER", [this, id] { if (UiMod* m = byId(id)) sendToMixer(m); }});
+    if (const auto S = sections(*u); !S.empty()) { bool anyOpen = false; for (auto& q : S) if (!q.folded) anyOpen = true; it.push_back({anyOpen ? "FOLD ITS SECTIONS" : "OPEN ITS SECTIONS", [this, id, anyOpen] { if (UiMod* m = byId(id)) { foldSections(m, anyOpen); changed(); } }}); }
     it.push_back({"DUPLICATE", [this, id] { if (UiMod* m = byId(id)) if (onDuplicate) onDuplicate(m); }});
     it.push_back({"COPY", [this, id] { if (onCopy) onCopy({id}); }});
     it.push_back({"SAVE AS A GROUP...", [this, id] { if (onSaveGroup) onSaveGroup({id}); }});
@@ -1703,7 +1736,7 @@ void Ui::pointerDown(float sx, float sy) {
   }
   if (menuOpen) { for (auto& it : menuItems) if (sx >= it.x - 1 && sx < it.x + it.w && sy >= it.y - 1 && sy < it.y + 7) {
       if (it.type == "#groups") { menuOpen = false; if (onGroups) onGroups(it.x, it.y + 8); return; }
-      UiMod* u = add(it.type, viewX + 120 + (int)(std::rand() % 40), viewY + pTop() + 20 + (int)(std::rand() % 30)); if (u) status("ADDED " + u->m->def->name); changed(); break; }
+      UiMod* u = add(it.type, viewX + 120 + (int)(std::rand() % 40), viewY + pTop() + 20 + (int)(std::rand() % 30)); if (u) { const auto f = lastFolds.find(it.type); if (f != lastFolds.end()) u->secFold = f->second; } if (u) status("ADDED " + u->m->def->name); changed(); break; }
     menuOpen = false; return; }
   if (sy < TOP && (sy >= 10 ? 1 : 0) == blendRow && blendBarX1 > blendBarX0 && sx >= blendBarX0 - 3 && sx <= blendBarX1 + 3) {   // the blend's bar: drag it (the blend goes there, and waits)
     drag.kind = D_BLEND; if (onBlendSet) onBlendSet(clampf((sx - blendBarX0) / (float)(blendBarX1 - blendBarX0), 0, 1)); return; }
@@ -1735,7 +1768,7 @@ void Ui::pointerDown(float sx, float sy) {
   if (!u) {   // cables run behind modules, so only where you can see them
     bool onControl = false;
     if (u) { const Geom g0 = geom(*u); const ModuleDef* d0 = u->m->def;
-      onControl = ((!d0->fixed || d0->type == "out") && ly >= g0.h - FOOT) || paramAt(u, ly) >= 0 || (visOf(d0) && ly >= g0.vy && ly < g0.vy + g0.vh && (d0->type == "keys" || d0->type == "sixteen" || d0->type == "xfade" || d0->type == "tracker" || d0->type == "sample" || (d0->type == "tombola" && ly < g0.vy + 7 && lx >= g0.w - 30))); }
+      onControl = ((!d0->fixed || d0->type == "out") && ly >= g0.h - FOOT) || paramAt(u, ly) >= 0 || sectionAt(u, ly) >= 0 || (visOf(d0) && ly >= g0.vy && ly < g0.vy + g0.vh && (d0->type == "keys" || d0->type == "sixteen" || d0->type == "xfade" || d0->type == "tracker" || d0->type == "sample" || (d0->type == "tombola" && ly < g0.vy + 7 && lx >= g0.w - 30))); }
     const int ci = onControl ? -1 : cableAt(wx, wy, u ? 2.5f : 4.f);
     if (ci >= 0) { drag.kind = D_GRAB; drag.grab = cables[ci]; drag.vx0 = wx; drag.vy0 = wy; return; }   // (where it was taken hold of: nearer which end)
   }
@@ -1828,6 +1861,7 @@ void Ui::pointerDown(float sx, float sy) {
           drag.kind = D_WANDER; drag.m = u; drag.k = r * 4 + col; drag.n0 = std::max(0.f, u->m->seq[Module::si(r, col + 4)].load()); return; } }
       drag.kind = D_SCROLL; drag.m = u; drag.n0 = u->scroll; return; }
   }
+  if (const int sc = sectionAt(u, ly); sc >= 0) { const Section S = sections(*u)[(size_t)sc]; foldSection(u, S.name, !S.folded); changed(); return; }   // a section's name: fold it, or open it
   const int pj = paramAt(u, ly);
   if (pj >= 0) {
     const ParamDef& q = d->params[pj];

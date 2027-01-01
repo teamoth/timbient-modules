@@ -95,8 +95,8 @@ Json serializePatch(Ui& ui) {
     if (u.lens && u.lens->num > 0) { p.set("ln", Json::number(u.lens->num)); p.set("lx", Json::number(u.lens->x - u.x)); p.set("ly", Json::number(u.lens->y - u.y)); p.set("lw", Json::number(u.lens->w)); p.set("lh", Json::number(u.lens->h)); }   // LENS: its number and frame (from its own corner, so a copy's comes with it)
     if (u.scn) { Json sc = sceneSave(u); if (!sc.a.empty()) p.set("scenes", sc); if (!u.scn->out.empty()) { Json o = Json::array(); for (int id : u.scn->out) o.push(Json::number(id)); p.set("sout", o); } }   // SCENES
     m.set("p", p); if (const float sg = u.m->sceneGain.load(); sg < 0.999f) m.set("sg", Json::number(sg));
-    m.set("mute", Json::boolean(u.m->mute.load())); m.set("solo", Json::boolean(u.m->solo.load())); m.set("fold", Json::boolean(u.fold)); if (u.stageHide) m.set("stagehide", Json::boolean(true)); if (u.m->bypass.load()) m.set("bypass", Json::boolean(true)); mods.push(m); }
-  d.set("mods", mods);
+    m.set("mute", Json::boolean(u.m->mute.load())); m.set("solo", Json::boolean(u.m->solo.load())); m.set("fold", Json::boolean(u.fold)); if (!u.secFold.empty()) { Json fs = Json::array(); for (auto& n : u.secFold) fs.push(Json::string(n)); m.set("folds", fs); } if (u.stageHide) m.set("stagehide", Json::boolean(true)); if (u.m->bypass.load()) m.set("bypass", Json::boolean(true)); mods.push(m); }
+  d.set("mods", mods); d.set("secs", Json::number(1));
   Json cs = Json::array();
   for (auto& c : ui.cables) { UiMod *a = ui.byId(c.from), *b = ui.byId(c.to); if (!a || !b) continue; Json j = Json::object();
     j.set("f", Json::number(c.from)); j.set("fp", Json::string(a->m->def->outs[c.fromPort].name)); j.set("t", Json::number(c.to));
@@ -135,7 +135,7 @@ void applyPatch(Ui& ui, const Json& data, std::vector<std::pair<UiMod*, int>>& c
     if (p) u->dev = p->str("dev");
     if (p && u->m->def->type == "notes") { u->text = p->str("text"); u->noteW = (int)p->num("nw", 98); u->noteH = (int)p->num("nh", 40); }
     readLens(*u, p); u->m->sceneGain.store((float)m.num("sg", 1));
-    u->m->mute.store(m.truthy("mute")); u->m->solo.store(m.truthy("solo") && def->cat == Cat::Voice); u->fold = m.truthy("fold"); u->stageHide = m.truthy("stagehide"); u->m->bypass.store(m.truthy("bypass"));
+    u->m->mute.store(m.truthy("mute")); u->m->solo.store(m.truthy("solo") && def->cat == Cat::Voice); u->fold = m.truthy("fold"); u->secFold.clear(); if (const Json* fs = m.get("folds")) if (fs->t == Json::ARR) for (auto& n : fs->a) if (n.t == Json::STR) u->secFold.insert(n.s); u->stageHide = m.truthy("stagehide"); u->m->bypass.store(m.truthy("bypass"));
   }
   // the same stacking order as then
   std::stable_sort(ui.mods.begin(), ui.mods.end(), [&](const std::unique_ptr<UiMod>& a, const std::unique_ptr<UiMod>& b) {
@@ -255,7 +255,7 @@ std::string loadPatch(Ui& ui, const Json& data0) {
         const double f = p->num("speed", 1) < 0.5 ? 0.5 : 2.0, bpm = data.num("bpm", 90) > 0 ? data.num("bpm", 90) : 90;
         u->m->p[def->paramIndex("sync")].store(0); u->m->p[def->paramIndex("bpm")].store((float)std::max(20.0, std::min(240.0, std::round(bpm * f)))); } }
     readLens(*u, m.get("p")); u->m->sceneGain.store((float)m.num("sg", 1));
-    u->m->mute.store(m.truthy("mute") || stopped); u->m->solo.store(m.truthy("solo") && def->cat == Cat::Voice); u->fold = m.truthy("fold"); u->stageHide = m.truthy("stagehide"); u->m->bypass.store(m.truthy("bypass"));   // only voices solo now
+    u->m->mute.store(m.truthy("mute") || stopped); u->m->solo.store(m.truthy("solo") && def->cat == Cat::Voice); u->fold = m.truthy("fold"); u->secFold.clear(); if (const Json* fs = m.get("folds")) if (fs->t == Json::ARR) for (auto& n : fs->a) if (n.t == Json::STR) u->secFold.insert(n.s); u->stageHide = m.truthy("stagehide"); u->m->bypass.store(m.truthy("bypass"));   // only voices solo now
     idmap[(int)m.num("id")] = u; maxId = std::max(maxId, (int)m.num("id"));
   }
   if (!findDef("out") || std::none_of(ui.mods.begin(), ui.mods.end(), [](const std::unique_ptr<UiMod>& u) { return u->m->def->type == "out"; })) ui.add("out", 340, 60);
@@ -274,6 +274,7 @@ std::string loadPatch(Ui& ui, const Json& data0) {
   for (auto& m : mods->a) if (m.str("type") == "scenes") { auto f = idmap.find((int)m.num("id")); if (f != idmap.end()) sceneLoad(ui, *f->second, m.get("p"), &idmap); }   // SCENES: once everything is in, with the numbers it has now
   if (Json* mm = data.getm("midi")) { if (mm->t == Json::ARR) for (auto& e : mm->a) if (e.str("key") == "depth" && oldDuck.count((int)e.num("mod"))) e.set("key", Json::string("dip"));
     ui.midiMapsLoad(*mm, false, &idmap); }   // MIDI LEARN: this session's mappings, onto the modules as they are now
+  if (!data.get("secs")) ui.makeRoom();   // from before modules had sections (they made them a little taller)
   std::string note;
   std::vector<std::string> gone; for (const char* g : {"fm2", "grains", "bell", "glass", "crush", "timeline", "mutes"}) if (skipped.erase(g)) gone.push_back(std::string(g) == "timeline" ? "TIMELINE" : std::string(g) == "mutes" ? "MUTE SEQUENCER" : std::string(g) == "fm2" ? "FM 2-OP" : std::string(g) == "grains" ? "GRAIN CLOUD" : std::string(g) == "bell" ? "MODAL BELL" : std::string(g) == "crush" ? "BITCRUSH" : "GLASS");
   if (!skipped.empty()) { note = "NOT IN THE NATIVE VERSION YET: "; bool first = true; for (auto& s : skipped) { const ModuleDef* d = findDef(s); std::string nm = d ? d->name : s; for (auto& ch : nm) ch = (char)std::toupper((unsigned char)ch); note += (first ? "" : ", ") + nm; first = false; } }
