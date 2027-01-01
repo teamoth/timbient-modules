@@ -7,13 +7,17 @@ namespace tb {
 // ---------------- MIDI IN ----------------
 struct MidiIn : Module {
   enum { CH, CC, DEPTH, DIR };
-  float val = -1; int lastNote = -1;
+  float val = -1; int lastNote = -1; bool pedal = false, let[128] = {};   // let: let go while the sustain pedal was down, so still held
+  MidiIn() { tellsKeys = true; }
   void blockStart(int) override {
-    if (mute.load(std::memory_order_relaxed)) return;
+    if (mute.load(std::memory_order_relaxed)) { keys[0].store(0); keys[1].store(0); return; }
     eng->pos = 0; const int want = (int)e[CH];
     for (int i = 0; i < eng->midiN; i++) { const MidiMsg& mm = eng->midiNow[i]; const int type = mm.st & 0xF0, ch = (mm.st & 0x0F) + 1;
       if (mm.st >= 0xF0 || (want && want != ch)) continue;
-      if (type == 0x90 && mm.d2 > 0) { Event ev; ev.note = mm.d1; ev.vel = mm.d2 / 127.f; emit(0, ev); lastNote = mm.d1; }
+      if (type == 0x90 && mm.d2 > 0) { Event ev; ev.note = mm.d1; ev.vel = mm.d2 / 127.f; emit(0, ev); lastNote = mm.d1; keyDown(mm.d1, true); let[mm.d1 & 127] = false; }
+      else if (type == 0x80 || type == 0x90) { if (pedal) let[mm.d1 & 127] = true; else keyDown(mm.d1, false); }
+      else if (type == 0xB0 && mm.d1 == 64) { pedal = mm.d2 >= 64; if (!pedal) for (int k = 0; k < 128; k++) if (let[k]) { let[k] = false; keyDown(k, false); } if (e[CC] == 64) val = mm.d2 / 127.f * 2 - 1; }
+      else if (type == 0xB0 && mm.d1 == 123) { keys[0].store(0); keys[1].store(0); }
       else if (type == 0xB0 && mm.d1 == (int)e[CC]) val = mm.d2 / 127.f * 2 - 1; }
     if (eng->midiClock) { Event ev; ev.note = note(4, 0); ev.vel = 1; ev.period = eng->midiPer; ev.ppb = 2; emit(1, ev); }
     modv = val; disp[0].store((float)lastNote); disp[1].store(val);

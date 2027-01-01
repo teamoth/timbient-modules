@@ -128,6 +128,14 @@ public:
   static constexpr int SEQ_COLS = 8;   // the Tracker's columns: each step can hold a note in each
   static int si(int row, int col) { return (row * SEQ_COLS + col) * 2; }   // where a step's note is (its velocity is next)
   std::atomic<int> cursorCol{0};
+  // the TRACKER: each note's length in steps (0: the voice decides; a quarter, a half, or whole ones), and the one new notes get
+  static constexpr int LEN_COLS = 4; std::unique_ptr<std::atomic<float>[]> seqLen; std::atomic<float> newLen{0};
+  std::atomic<float>& lenAt(int row, int col) { return seqLen[row * LEN_COLS + col]; }
+  // the keys held down now, for those that know (MIDI IN, QWERTY MIDI): a bit for each note
+  bool tellsKeys = false; std::atomic<unsigned long long> keys[2] = {};
+  void keyDown(int n, bool on) { if (n < 0 || n > 127) return; const unsigned long long b = 1ull << (n & 63); if (on) keys[n >> 6].fetch_or(b); else keys[n >> 6].fetch_and(~b); }
+  bool keyHeld(int n) const { return n >= 0 && n < 128 && (keys[n >> 6].load() >> (n & 63) & 1); }
+  virtual bool inKey() const { return true; }            // its notes follow the key (a TRACKER: only with FOLLOW KEY)
   void allocSeq() { seq.reset(new std::atomic<float>[SEQ_MAX * SEQ_COLS * 2]); for (int i = 0; i < SEQ_MAX * SEQ_COLS; i++) { seq[i * 2].store(-1); seq[i * 2 + 1].store(0.8f); } }
 
   Module() { for (auto& d : disp) d.store(0.f); }

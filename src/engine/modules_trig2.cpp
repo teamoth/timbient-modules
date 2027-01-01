@@ -111,8 +111,22 @@ struct Tracker : Module {
   // empty tracker (or one that was OFF) waits at the top, and that note is its step 1
   int iLive = -1; bool live = false, hold = false, wasOff = false, going = false, direct = false; double stepT = -1; float stepPer = 0; long count = 0;
   bool skip[SEQ_MAX][COLS] = {}; long put[SEQ_MAX][COLS];   // skip: just played by hand, a little early, so not again when its step comes; put: when it was written
-  void prepare() override { iSwing = pi("swing"); iLive = pi("live"); }
-  Tracker() { allocSeq(); for (auto& r : put) for (long& v : r) v = -99; }
+  int iShift = -1, iFollow = -1, iHome = -1, iHomeSc = -1; struct Held { int row, col, key; float note; double at; }; Held hd[16]; int nh = 0;   // keys being held as they're recorded
+  void prepare() override { iSwing = pi("swing"); iLive = pi("live"); iShift = pi("shift"); iFollow = pi("fkey"); iHome = pi("home"); iHomeSc = pi("homesc"); }
+  bool inKey() const override { return iFollow >= 0 && e[iFollow] > 0.5f; }
+  // a note as it's played: FOLLOW KEY moves it from the key it was written in to the one now, the nearest way (and, if the scale's another, onto that scale, unless it was off its own); then TRANSPOSE
+  int keyMove() const { if (!inKey()) return 0; const int d = ((root() - (int)e[iHome]) % 12 + 12) % 12; return d > 6 ? d - 12 : d; }
+  float played(float n) const { float s = n;
+    if (inKey()) { const int h = (int)e[iHome], hs = std::max(0, std::min((int)scales().size() - 1, (int)e[iHomeSc])); s += keyMove(); if (scale() != hs && std::fabs(midiOf(nearDeg(n, h, hs), h, hs) - n) < 0.01f) s = midiOf(nearDeg(s, root(), scale()), root(), scale()); }
+    s += std::round(e[iShift]); while (s > 127) s -= 12; while (s < 0) s += 12; return s; }
+  float written(float n) const { float s = n - keyMove() - std::round(e[iShift]); while (s > 127) s -= 12; while (s < 0) s += 12; return s; }   // the other way, for recording: it plays back as it was played
+  static float lenOf(double steps, int most) { return steps < 0.375 ? 0.25f : steps < 0.75 ? 0.5f : (float)std::max(1, std::min(most, (int)std::lround(steps))); }
+  void heldKeys() {   // LIVE RECORD: a key let go gives its note its length
+    if (!nh) return; const double now = t;
+    for (int k = 0; k < nh;) { bool down = false, tells = false; for (auto& c : eng->cables) if (c.to == id && c.toPort == 1) if (Module* s = eng->byId(c.from)) if (s->tellsKeys) { tells = true; if (s->keyHeld(hd[k].key)) down = true; }
+      if (live && down && now - hd[k].at < 600) { k++; continue; }
+      const Held h = hd[k]; hd[k] = hd[--nh]; if (tells && stepPer > 0 && seq[si(h.row, h.col)].load() == h.note) { lenAt(h.row, h.col).store(lenOf((now - h.at) / stepPer, len())); seqVer.fetch_add(1); } } }
+  Tracker() { allocSeq(); seqLen.reset(new std::atomic<float>[SEQ_MAX * LEN_COLS]); for (int i = 0; i < SEQ_MAX * LEN_COLS; i++) seqLen[i].store(0); for (auto& r : put) for (long& v : r) v = -99; }
   bool empty() const { for (int r = 0; r < len(); r++) for (int c = 0; c < COLS; c++) if (seq[si(r, c)].load(std::memory_order_relaxed) >= 0) return false; return true; }
   void liveState() {   // once a block: switched on or off?
     bool on = p[iLive].load(std::memory_order_relaxed) > 0.5f;
@@ -128,12 +142,13 @@ struct Tracker : Module {
     if (hold) { hold = false; odd = 0; pos = -1; next = -1; row = 0;   // its first note: step 1, now
       if (clockedIn.load() && ck.last >= 0 && ck.cp > 0 && now - ck.last < ck.cp * 0.5) { pos = 0; stepT = ck.last; stepPer = ck.cp; count++; } }   // (following a clock: the beat it's nearest to, the last one or the next)
     else row = pos < 0 ? 0 : stepPer > 0 && now - stepT > stepPer * 0.5 ? (pos + 1) % n : pos;
-    const int cc = std::max(0, std::min(cursorCol.load(), COLS - 1)); int col = -1; auto fresh = [&](int c) { return count - put[row][c] <= 1; }; auto at = [&](int c) { return seq[si(row, c)].load(std::memory_order_relaxed); };
-    for (int c = 0; c < COLS; c++) if (fresh(c) && at(c) == ev.note) col = c;   // the same note twice in a step: once
+    const int cc = std::max(0, std::min(cursorCol.load(), COLS - 1)); int col = -1; auto fresh = [&](int c) { return count - put[row][c] <= 1; }; auto at = [&](int c) { return seq[si(row, c)].load(std::memory_order_relaxed); }; const float w = written(ev.note);
+    for (int c = 0; c < COLS; c++) if (fresh(c) && at(c) == w) col = c;   // the same note twice in a step: once
     if (col < 0 && !fresh(cc)) col = cc;   // the cursor's column (over what was there); the rest of a chord goes into the others
     for (int k = 1; k < COLS && col < 0; k++) if (at((cc + k) % COLS) < 0) col = (cc + k) % COLS;
     for (int k = 1; k < COLS && col < 0; k++) if (!fresh((cc + k) % COLS)) col = (cc + k) % COLS;
-    if (col >= 0) { seq[si(row, col)].store(ev.note); seq[si(row, col) + 1].store(std::max(0.01f, std::min(1.f, std::round(ev.vel * 100) / 100))); put[row][col] = count; if (row != pos) skip[row][col] = true;
+    if (col >= 0) { seq[si(row, col)].store(w); lenAt(row, col).store(ev.len > 0 && stepPer > 0 ? lenOf(ev.len / stepPer, n) : 0.f); for (int k = 0; k < nh;) if (hd[k].row == row && hd[k].col == col) hd[k] = hd[--nh]; else k++; if (nh < 16 && ev.len <= 0) hd[nh++] = {row, col, (int)std::lround(ev.note), w, now};
+      seq[si(row, col) + 1].store(std::max(0.01f, std::min(1.f, std::round(ev.vel * 100) / 100))); put[row][col] = count; if (row != pos) skip[row][col] = true;
       disp[2].store((float)row); disp[3].store(ev.note); disp[4].store(disp[4].load() + 1); seqVer.fetch_add(1); }
     if (!direct) { Event o = ev; o.period = stepPer; emit(0, o); emit(2 + std::max(0, col), o); } }   // heard as it's played
   int len() const { return std::max(1, std::min(SEQ_MAX, (int)e[LEN])); }
@@ -144,38 +159,41 @@ struct Tracker : Module {
     Event p; p.note = note(4, 0); p.vel = e[VEL]; p.period = per; p.ppb = ppb; emit(1, p);
     for (int c = 0; c < cols(); c++) {   // every column's note on this step, together
       const float nt = seq[si(pos, c)].load(std::memory_order_relaxed); if (skip[pos][c]) { skip[pos][c] = false; continue; }
-      if (nt >= 0 && rng.uni() < e[CHANCE]) { Event ev; ev.note = wander(nt, pos, c); ev.vel = std::max(0.01f, std::min(1.f, seq[si(pos, c) + 1].load(std::memory_order_relaxed))); /* each note at its own velocity */ ev.period = per; ev.ppb = ppb; disp[8 + c].store(ev.note); disp[13].store(ev.vel); disp[12].store(disp[12].load() + 1);   /* what each column last played */
+      if (nt >= 0 && rng.uni() < e[CHANCE]) { Event ev; ev.note = played(wander(nt, pos, c));
+        if (const float L = lenAt(pos, c).load(std::memory_order_relaxed); L > 0) { const int n = len(); int to = 1; while (to < n && seq[si((pos + to) % n, c)].load(std::memory_order_relaxed) < 0) to++; ev.len = std::max(0.01f, std::min(L, (float)to) * per); }   // its own length, or up to the next note in its column
+        ev.vel = std::max(0.01f, std::min(1.f, seq[si(pos, c) + 1].load(std::memory_order_relaxed))); /* each note at its own velocity */ ev.period = per; ev.ppb = ppb; disp[8 + c].store(ev.note); disp[13].store(ev.vel); disp[12].store(disp[12].load() + 1);   /* what each column last played */
         emit(0, ev); emit(2 + c, ev); } }   // TRIG has every column; outputs 1 to 4 one each (CHANCE rolled once, for both)
   }
   // RANDOM NOTE: up to N steps of the scale either side of the note entered, each equally likely. Worked out from the
   // note itself every time (so it can never drift), and at the very top or bottom of the range it goes the other way
   float wander(float nt, int row, int c) {
     const int n = std::max(0, std::min(7, (int)std::lround(seq[wi(row, c)].load(std::memory_order_relaxed)))); if (n == 0) return nt;
-    return wanderNote(nt, n, root(), scale(), rng.next());
+    return inKey() ? wanderNote(nt, n, (int)e[iHome], std::max(0, std::min((int)scales().size() - 1, (int)e[iHomeSc])), rng.next()) : wanderNote(nt, n, root(), scale(), rng.next());
   }
-  void blockStart(int) override { clockedIn.store(patched(0)); liveState(); int c = cursor.load(); if (c >= len()) cursor.store(len() - 1); if (cursorCol.load() >= cols()) cursorCol.store(cols() - 1); }
+  void blockStart(int) override { clockedIn.store(patched(0)); liveState(); heldKeys(); int c = cursor.load(); if (c >= len()) cursor.store(len() - 1); if (cursorCol.load() >= cols()) cursorCol.store(cols() - 1); }
   void trig(int port, const Event& ev) override {
     if (port == 0) { ck.tick(t + eng->pos / sr, ev); if (!mute.load(std::memory_order_relaxed) && !hold) step(); return; }
     if (port == 2) { pos = -1; return; }   // RESET: from the top
     if (live) { if (ev.vel > 0) liveNote(ev); return; }
     if (e[REC] < 0.5f) return;   // NOTES IN (when STEP RECORD is on): write at the cursor, then move on by ADVANCE
     const int c = std::min(cursor.load(), len() - 1), cc = std::min(cursorCol.load(), cols() - 1);
-    seq[si(c, cc)].store(ev.note); seq[si(c, cc) + 1].store(std::round(ev.vel * 100) / 100);
+    seq[si(c, cc)].store(written(ev.note)); seq[si(c, cc) + 1].store(std::round(ev.vel * 100) / 100); lenAt(c, cc).store(newLen.load());
     disp[2].store((float)c); disp[3].store(ev.note); disp[4].store(disp[4].load() + 1);
     cursor.store((c + (int)e[ESTEP]) % len()); seqVer.fetch_add(1);
   }
   void action(const std::string& k) override {
     const int c = std::min(cursor.load(), len() - 1);
-    if (k == "del") { const int cc = std::min(cursorCol.load(), cols() - 1); seq[si(c, cc)].store(-1); seq[wi(c, cc)].store(-1); seqVer.fetch_add(1); }
+    if (k == "del") { const int cc = std::min(cursorCol.load(), cols() - 1); seq[si(c, cc)].store(-1); seq[wi(c, cc)].store(-1); lenAt(c, cc).store(0); seqVer.fetch_add(1); }
     else if (k == "ins" || k == "delrow") {   // RETURN: a blank note in at the cursor, it and those below in its column moving down one; BACKSPACE: the note at the cursor out, those below in its column moving up (the other columns stay put)
       const int cc = std::min(cursorCol.load(), cols() - 1);
+      if (k == "ins") { for (int r = SEQ_MAX - 1; r > c; r--) lenAt(r, cc).store(lenAt(r - 1, cc).load()); lenAt(c, cc).store(0); } else { for (int r = c; r < SEQ_MAX - 1; r++) lenAt(r, cc).store(lenAt(r + 1, cc).load()); lenAt(SEQ_MAX - 1, cc).store(0); }
       for (int col : {cc, cc + COLS}) {   // the column's notes, and their RANDOM NOTE with them
         auto mv = [&](int to, int from) { seq[si(to, col)].store(seq[si(from, col)].load()); seq[si(to, col) + 1].store(seq[si(from, col) + 1].load()); };
         auto blank = [&](int r) { seq[si(r, col)].store(-1); seq[si(r, col) + 1].store(0.8f); };
         if (k == "ins") { for (int r = SEQ_MAX - 1; r > c; r--) mv(r, r - 1); blank(c); }
         else { for (int r = c; r < SEQ_MAX - 1; r++) mv(r, r + 1); blank(SEQ_MAX - 1); } }
       seqVer.fetch_add(1); }
-    else if (k == "clear") { for (int i = 0; i < SEQ_MAX * SEQ_COLS; i++) seq[i * 2].store(-1); cursor.store(0); cursorCol.store(0); seqVer.fetch_add(1); }
+    else if (k == "clear") { for (int i = 0; i < SEQ_MAX * SEQ_COLS; i++) seq[i * 2].store(-1); for (int i = 0; i < SEQ_MAX * LEN_COLS; i++) seqLen[i].store(0); cursor.store(0); cursorCol.store(0); seqVer.fetch_add(1); }
   }
   void render(int a, int b) override {
     if (mute.load(std::memory_order_relaxed)) { pos = -1; next = -1; odd = 0; }   // the footer's ON/OFF starts and stops it
@@ -197,7 +215,8 @@ static Reg rTracker(new ModuleDef{"tracker", "TRACKER", Cat::Trig, {{"CLOCK", PT
    ACT("del", "CLEAR STEP"), ACT("clear", "CLEAR ALL"),
    only(ST("w1", "RANDOM 1", 0, 7, 0), "never"), only(ST("w2", "RANDOM 2", 0, 7, 0), "never"), only(ST("w3", "RANDOM 3", 0, 7, 0), "never"), only(ST("w4", "RANDOM 4", 0, 7, 0), "never"), only(OP("cellvel", "NOTE VEL", {"OLD", "YES"}, 1), "never"),
    only(ACT("ins", "INSERT STEP"), "touch"), only(ACT("delrow", "REMOVE STEP"), "touch"), only(pct("swing", "SWING", 0), "free"), OP("live", "LIVE RECORD", {"OFF", "ON"}, 0),
-   edP("estp", "STEP", 1, 128, 1), edP("ecol", "COLUMN", 1, 4, 1), edP("enote", "NOTE", 0, 127, 60), edP("evel", "VELOCITY", 1, 99, 80), edOn()},   /* (TOUCH CONTROLS: RETURN and BACKSPACE as buttons; at the end, so the others keep their places) */
+   edP("estp", "STEP", 1, 128, 1), edP("ecol", "COLUMN", 1, 4, 1), edP("enote", "NOTE", 0, 127, 60), edP("evel", "VELOCITY", 1, 99, 80), edOn(), edP("elen", "LENGTH", 0, 130, 0),
+   ST("shift", "TRANSPOSE", -24, 24, 0), tog(OP("fkey", "FOLLOW KEY", {"OFF", "ON"}, 0)), only(OP("home", "WRITTEN IN", {KEY_NAMES[0], KEY_NAMES[1], KEY_NAMES[2], KEY_NAMES[3], KEY_NAMES[4], KEY_NAMES[5], KEY_NAMES[6], KEY_NAMES[7], KEY_NAMES[8], KEY_NAMES[9], KEY_NAMES[10], KEY_NAMES[11]}, 0), "fkey"), only(ST("homesc", "SCALE", 0, 63, 0), "never")},   /* (TOUCH CONTROLS: RETURN and BACKSPACE as buttons; at the end, so the others keep their places) */
   85, 98, false, [] { return new Tracker(); }});   /* (its velocities as little bars: as narrow as it was) */
 
 // ---------------- SIXTEEN: 64 steps in four pages of 16, made for a controller with 16 push knobs (each knob a step on the page

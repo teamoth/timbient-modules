@@ -79,6 +79,8 @@ public:
   std::string qwKeys[36]; int qwLearn = -1;
   bool touchControls = false; int stickyShift = 0; bool stickyUsed = false;   // TOUCH CONTROLS (a setting): the top bar's SHIFT (1: for the next touch, 2: kept on) and the Tracker's step buttons
   bool hasQwerty() const;      // a QWERTY MIDI that's on: the computer keys play it
+  void qwertyUp(int i);        // that key let go (-1: all of them)
+  std::vector<std::pair<int, int>> qwHeld[36];   // the notes each key is holding (module, note)
   void qwertyPlay(int i);      // note i (0 = C-0) on every QWERTY MIDI   // the app's own handling of some buttons (LOAD FILE, RECORD...); true if it took it
 
   // building a patch

@@ -135,7 +135,7 @@ static Reg rKeys(new ModuleDef{"keys", "NOTE GRID", Cat::Trig, {}, {{"NOTE", PTy
 
 // ---------------- QWERTY MIDI: the computer keyboard plays notes, three octaves of them (C-0 to B-2), on keys you choose ----------------
 // The screen sends each key press in (port -1) as a note; OCTAVE says where C-0 sits
-struct Qwerty : Module { void trig(int port, const Event& ev) override { if (port == -1) emit(0, ev); } };
+struct Qwerty : Module { Qwerty() { tellsKeys = true; } void trig(int port, const Event& ev) override { if (port == -1) emit(0, ev); } };
 static Reg rQwerty(new ModuleDef{"qwerty", "QWERTY MIDI", Cat::Trig, {}, {{"NOTE", PType::Trig}},
   {noMod(pct("vel", "VELOCITY", 0.8f)), noMod(fmt(ST("oct", "OCTAVE", 1, 8, 4), [](float v) { return "C-0 = C" + std::to_string((int)std::lround(v)); })), ACT("reset", "KEY LAYOUTS"), pct("chance", "CHANCE", 1)}, 32, 118, false, [] { return new Qwerty(); }});
 

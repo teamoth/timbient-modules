@@ -981,6 +981,7 @@ int main(int argc, char** argv) {
         else if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE && stFull) { stFull = false; SDL_SetWindowFullscreen(stWin, false); }
         else if (ev.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN) stFull = true; else if (ev.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) stFull = false;
         continue; }
+      if (ev.type == SDL_EVENT_KEY_UP) { for (int j = 0; j < 36; j++) if (qwMap[j] && qwMap[j] == ev.key.key) ui.qwertyUp(j); } else if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) ui.qwertyUp(-1);   // QWERTY MIDI: a key let go
       if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && SDL_GetWindowFromEvent(&ev) == win) running = false;
       if (ev.type == SDL_EVENT_MOUSE_MOTION && !SDL_CursorVisible()) SDL_ShowCursor();   // (with the stage window open, closing this one doesn't quit by itself)
       if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) held = true; if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) held = false;

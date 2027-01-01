@@ -29,6 +29,8 @@ static void readCol(Module* m, int col, const Json* sq) {   // every step of the
     if (m->seq[Module::si(i, col)].load() != nt) m->seq[Module::si(i, col)].store(nt); if (nt >= 0) m->seq[Module::si(i, col) + 1].store(vel); }
 }
 static void readSeq(Module* m, const Json* p) {
+  if (m->seqLen) { const Json* ls = p ? p->get("seql") : nullptr; for (int c = 0; c < Module::LEN_COLS; c++) { const Json* l = ls && ls->t == Json::ARR && c < (int)ls->a.size() ? &ls->a[c] : nullptr;   // lengths (none in a session from before: the voice decides)
+    for (int i = 0; i < Module::SEQ_MAX; i++) m->lenAt(i, c).store(l && l->t == Json::ARR && i < (int)l->a.size() && l->a[i].t == Json::NUM ? std::max(0.f, std::min(128.f, (float)l->a[i].n)) : 0.f); } }
   readCol(m, 0, p ? p->get("seq") : nullptr); const Json* more = p ? p->get("seqc") : nullptr;
   for (int c = 1; c < Module::SEQ_COLS; c++) readCol(m, c, more && more->t == Json::ARR && c - 1 < (int)more->a.size() ? &more->a[c - 1] : nullptr);
   if (m->def->type == "tracker") for (int c = 0; c < 4; c++) {   // TRACKER: RANDOM NOTE used to be set for a whole column; from a session from then, it goes onto each of that column's notes
@@ -81,7 +83,8 @@ Json serializePatch(Ui& ui) {
     Json p = Json::object(); for (size_t k = 0; k < def->params.size(); k++) if (!def->params[k].act) p.set(def->params[k].key, Json::number(u.m->p[k].load()));
     if (u.m->ev && u.m->evN.load() > 0) p.set("notes", evSave(u.m));
     if (u.m->seq) { p.set("seq", seqCol(u.m, 0)); bool more = false; Json mc = Json::array();   // the Tracker's steps; columns 2 to 8 in "seqc"
-      for (int c = 1; c < Module::SEQ_COLS; c++) { Json sq = seqCol(u.m, c); if (!sq.a.empty()) more = true; mc.push(sq); } if (more) p.set("seqc", mc); }
+      for (int c = 1; c < Module::SEQ_COLS; c++) { Json sq = seqCol(u.m, c); if (!sq.a.empty()) more = true; mc.push(sq); } if (more) p.set("seqc", mc);
+      if (u.m->seqLen) { Json ls = Json::array(); bool any = false; for (int c = 0; c < Module::LEN_COLS; c++) { Json l = Json::array(); int last = -1; for (int i = 0; i < Module::SEQ_MAX; i++) if (u.m->lenAt(i, c).load() > 0 && u.m->seq[Module::si(i, c)].load() >= 0) last = i; for (int i = 0; i <= last; i++) l.push(Json::number(u.m->lenAt(i, c).load())); if (last >= 0) any = true; ls.push(l); } if (any) p.set("seql", ls); } }   // its notes' lengths
     if (!u.snd[0].id.empty()) p.set("audio", Json::string(u.snd[0].id));   // the first sound, as the web version keeps it
     { int last = -1; for (int k = 0; k < UiMod::SLOTS; k++) if (!u.snd[k].id.empty()) last = k;
       if (last > 0 || (last == 0 && (u.snd[0].root != 60 || !u.snd[0].name.empty()))) { Json a = Json::array();   // every sound: [id, root, name] or null

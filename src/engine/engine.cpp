@@ -50,11 +50,11 @@ std::vector<const ModuleDef*>& allDefs() { static std::vector<const ModuleDef*> 
 void registerDef(ModuleDef* d) {
   if (!d->vis && (d->cat == Cat::Voice || d->cat == Cat::Proc)) { d->vis = 16; d->scope = true; }   // every module shows something: those without a display of their own get one
   d->width += 8;   // room for the - and + beside every slider
-  static const char* KEYED[] = {"clump", "orbits", "hops", "keys", "bursts", "walker", "tools", "sixteen", "lens", "drone", "chaos", "radio"};   // sequencers that pick notes from a key
+  static const char* KEYED[] = {"clump", "orbits", "hops", "keys", "bursts", "walker", "tools", "sixteen", "lens", "drone", "chaos", "radio", "tracker"};   // sequencers that pick notes from a key (a TRACKER: with FOLLOW KEY on)
   for (const char* k : KEYED) if (d->type == k) {
     std::vector<std::string> keys = {"GLOBAL"}; for (int i = 0; i < 12; i++) keys.push_back(KEY_NAMES[i]);
     std::vector<std::string> sc = {"GLOBAL"}; for (auto& x : scales()) sc.push_back(x.name);
-    ParamDef a = OP("skey", "KEY", keys, 0); ParamDef b = OP("sscale", "SCALE", sc, 0);
+    ParamDef a = OP("skey", "KEY", keys, 0); ParamDef b = OP("sscale", "SCALE", sc, 0); if (d->type == "tracker") a.only = b.only = "never";   // (it follows the session's, or its KEY socket's)
     d->keyIdx = (int)d->params.size(); d->params.push_back(a); d->scaleIdx = (int)d->params.size(); d->params.push_back(b); }
   static const char* CHANNELLED[] = {"sample", "looper", "stretch"};   // CHANNELS: MONO, or STEREO (left and right kept)
   for (const char* k : CHANNELLED) if (d->type == k) d->params.push_back(OP("chan", "CHANNELS", {"MONO", "STEREO"}, 1));
@@ -109,7 +109,7 @@ void Module::emit(int port, Event ev) {
   // CHANCE: each note a sequencer plays has this chance of sounding (clock pulses always pass)
   if (def->cat == Cat::Trig && (def->outs[port].name == "TRIG" || def->type == "keys" || def->type == "qwerty") && def->type != "tools" && def->type != "tracker") { const int ci = def->paramIndex("chance"); if (ci >= 0 && rng.uni() >= e[ci]) return; }
   // SOFT CHANGE: for a bar after a KEY JOURNEY moves, a keyed sequencer's notes keep to those the old and new keys share
-  if (def->keyIdx >= 0 && ev.sw < 0 && def->outs[port].name != "PULSE" && def->outs[port].name != "BAR") {
+  if (def->keyIdx >= 0 && inKey() && ev.sw < 0 && def->outs[port].name != "PULSE" && def->outs[port].name != "BAR") {
     const int sm = keyIn.load(std::memory_order_relaxed) >= 0 ? softIn : (e[def->keyIdx] < 1 ? eng->key.soft : 0);
     if (sm) { const int n0 = (int)std::lround(ev.note); for (int dd = 0; dd <= 6; dd++) { if (sm >> (((n0 - dd) % 12 + 12) % 12) & 1) { ev.note = (float)(n0 - dd); break; } if (sm >> (((n0 + dd) % 12 + 12) % 12) & 1) { ev.note = (float)(n0 + dd); break; } } } }
   flash.store(0.12f, std::memory_order_relaxed); if (port >= 0 && port < 8) fires[port].fetch_add(1, std::memory_order_relaxed);
