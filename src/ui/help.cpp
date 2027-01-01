@@ -836,6 +836,7 @@ static const std::map<std::string, std::string> PORTS = {
   {"mixer>SEND A", "Send A|The channels' SEND As (and SEND IN at IN TO A), mixed: patch into a reverb or echo, and its output into RETURN."},
   {"mixer>SEND B", "Send B|The channels' SEND Bs (and SEND IN at IN TO B), mixed: a second effect."},
   {"xfade<A", "A|One sound: all of it at FADE's left."}, {"xfade<B", "B|The other sound: all of it at FADE's right."},
+  {"out>OUT", "Out|The finished sound, after the EQ, MASTER and LEVEL: just what you hear. You already hear it without a cable here. Plug in a SPECTRUM to see it."},
   {"out<IN", "In|The session's sound: everything you want to hear. Plug in as many cables as you like (they add up), or fade between two with a CROSSFADER."},
   {"midi>CC", "CC Out|The controller chosen in CC NUM, as modulation for any modulation ring: it moves the control around where it's set. To have a knob set a control directly, right-click the control instead: MIDI LEARN."},
   {"midiout<CLOCK", "Clock In|A clock to send on to the device."},

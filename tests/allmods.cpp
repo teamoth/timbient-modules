@@ -29,6 +29,8 @@ static Result run(Engine& eng, float secs) {
 }
 
 static float sixV(const UiMod& u, const char* k) { const int i = u.m->def->paramIndex(k); return i >= 0 ? u.m->p[i].load() : 0.f; }
+namespace tb { struct BarPeek { static auto& hits(Ui& u) { return u.barHits; } }; }
+using tb::BarPeek;
 int main(int argc, char** argv) {
   Engine eng; eng.setSampleRate(RATE); Ui ui(eng);
   int fails = 0;
@@ -684,6 +686,12 @@ int main(int argc, char** argv) {
       msg(0x90, 48, 90); msg(0x90, 52, 90); msg(0x90, 55, 90); run(eng, 1.f); msg(0x80, 48, 0); msg(0x80, 52, 0); msg(0x90, 55, 0); run(eng, 0.26f); msg(0xB0, 64, 127); msg(0x90, 60, 90); run(eng, 0.1f); msg(0x80, 60, 0); run(eng, 0.42f); msg(0xB0, 64, 0); run(eng, 0.05f);
       std::map<int, float> L; for (int r = 0; r < 16; r++) for (int c = 0; c < 4; c++) if (N(r, c).load() >= 0) L[(int)N(r, c).load()] = m->lenAt(r, c).load(); chk(L.size() == 4 && L[48] == 4 && L[52] == 4 && L[55] == 4 && L[60] == 2, "MIDI IN: a chord held 4 steps, and the pedal " + std::to_string(L.size()) + " " + std::to_string(L[48]) + " " + std::to_string(L[55]) + " " + std::to_string(L[60])); }
     eng.key.root.store(key0); eng.key.scale.store(sc0); if (!res.empty()) fails++; std::printf("TRACKER's LENGTH, TRANSPOSE, FOLLOW KEY:%s%s\n", res.empty() ? " all fine" : "  WRONG", res.c_str()); ui.clearPatch(); }
+  // THE TOP BAR at every width: nothing off the edge or on top of anything else, every word there, and the name in full when the second row has room
+  { std::string res; ui.clearPatch(); const auto bar0 = ui.bar; const auto zoom0 = ui.onZoom; const std::string title0 = ui.sessionTitle; const bool ch0 = ui.sessionChanged, touch0 = ui.touchControls; const float bl0 = ui.blendAt; ui.bar.clear(); for (const char* l : {"SESSIONS", "SETTINGS", "UNDO", "REDO"}) ui.bar.push_back({l, [](int) {}}); ui.onZoom = [](int) {}; ui.sessionTitle = "harmonium evening"; ui.sessionChanged = true; ui.statusT = 0;
+    int bad = 0; for (bool touch : {false, true}) for (float bl : {-1.f, 0.4f}) for (int w = 170; w <= 700; w += 3) { ui.touchControls = touch; ui.blendAt = bl; Canvas c; c.resize(w, 120); ui.statusT = 0; c.beginFrame(); ui.draw(c, 0.001f); std::string why; int words = 0; bool name = false;
+        for (size_t i = 0; i < BarPeek::hits(ui).size(); i++) { const auto& a = BarPeek::hits(ui)[i]; if (a.x0 < 0 || a.x1 > w + 1) why = a.label + " off the edge"; if (a.row * 10 >= ui.topH) why = a.label + " below the bar"; if (a.label == "SESSION NAME") name = a.x1 - a.x0 >= Canvas::tw("HARMONIUM EVENING"); for (const char* l : {"+ ADD", "SESSIONS", "SETTINGS", "UNDO", "REDO", "FOLD ALL", "OPEN ALL", "SHIFT", "NOTEPAD", "?"}) if (a.label == l) words++; for (size_t j = i + 1; j < BarPeek::hits(ui).size(); j++) { const auto& b = BarPeek::hits(ui)[j]; if (a.row == b.row && a.x0 < b.x1 - 2 && b.x0 < a.x1 - 2) why = a.label + " on " + b.label; } }
+        if (words != (touch ? 9 : 8)) why = "words " + std::to_string(words); if (bl < 0 && w >= 290 && !name) why = "the name cut short"; if (!why.empty() && !(w < (bl >= 0 ? 260 : 200)) && bad++ < 6) res += " [" + std::to_string(w) + (touch ? " touch" : "") + (bl >= 0 ? " blending" : "") + ": " + why + "]"; }
+    ui.bar = bar0; ui.onZoom = zoom0; ui.sessionTitle = title0; ui.sessionChanged = ch0; ui.touchControls = touch0; ui.blendAt = bl0; if (!res.empty()) fails++; std::printf("the top bar at every width:%s%s\n", res.empty() ? " all fine" : "  WRONG", res.c_str()); }
   // TRACKER's LIVE RECORD: waits, starts on the first note, puts notes on the nearest step, plays each once, goes round, and follows a clock
   { std::string res; auto chk = [&](bool c, const std::string& w) { if (!c) res += " [" + w + "]"; };
     struct Hit { double t; int p; float n; }; static std::vector<Hit> got; struct Spy3 : Module { void trig(int p, const Event& ev) override { got.push_back({t + eng->pos / sr, p, ev.note}); } void render(int, int) override {} };

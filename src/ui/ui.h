@@ -410,6 +410,7 @@ private:
   struct MenuItem { std::string type; int x, y, w; };
   std::vector<MenuItem> menuItems;
   struct BarHit { int x0, x1; std::function<void()> fn; std::string label; int row = 0; };   // (row: the top bar's first or second)
+  friend struct BarPeek;   // (for the tests)
  public:
   int topH = 10;   // the top bar's height: 10, or 20 when it takes two rows
   // ZOOM is the patch's alone: with patchCv set, the modules and cables are drawn there, at the zoom's scale, and the top bar,
