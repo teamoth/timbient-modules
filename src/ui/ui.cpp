@@ -2356,6 +2356,7 @@ void Ui::midiFrame(float dt) {
   for (auto& up : mods) if (up->sixHold > 0) up->sixHold -= dt;
   if (sixLearn) { UiMod* u = byId(sixLearn); sixLearnT -= dt;
     if (u && u->m->turns && sixStage == 1 && sixLearnT <= 0) { sixLearn = 0; status("KNOBS LEARNED, TURNS ONLY: NO PUSH CAME. TWO TAPS ON A KNOB HERE PUT IT BACK", 7); changed(); }
+    else if (u && sixStage == 1 && sixLearnT <= 0) { sixLearn = 0; status("SIXTEEN LEARNED, TURNS ONLY: NO PUSH CAME. TAP A STEP HERE TO SWITCH IT ON OR OFF", 7); changed(); }
     else if (!u || sixLearnT <= 0) { sixLearn = 0; status(std::string(u && u->m->turns ? "LEARN KNOBS" : "LEARN 64 STEPS") + ": NOTHING CAME, SO NOTHING CHANGED", 3); }
     else if (sixWait >= 0 && (sixWait -= dt) < 0) {   // the first knob, turned: its channel, number, and how it sends turns
       std::vector<Seen> s; s.swap(sixSeen); sixWait = -1; const int ch = s[0].st & 15, cc = s[0].d1; std::vector<int> v; for (auto& x : s) if ((x.st & 15) == ch && x.d1 == cc) v.push_back(x.d2);

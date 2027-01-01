@@ -757,6 +757,8 @@ int main(int argc, char** argv) {
       ui.knobHome(*k, 9); const auto g = ui.geom(*k); Canvas cv; cv.resize(700, 700); ui.viewX = ui.viewY = 0; for (int i = 0; i < 2; i++) { cv.beginFrame(); ui.draw(cv, 0.016f); } const float z = ui.pz; const float sx = (k->x + 3 + Ui::KNOB_W + 8 - ui.viewX) / z, sy = (k->y + g.vy + 2 * Ui::KNOB_H + 9 - ui.viewY) / z; const float h0 = N(p, cut);
       ui.pointerMove(sx, sy); ui.pointerDown(sx, sy); ui.pointerMove(sx, sy + 20); ui.pointerUp(sx, sy + 20); is("DRAGGED DOWN", N(p, cut) < h0 - 0.1f);
       for (int i = 0; i < 2; i++) { ui.pointerMove(sx, sy); ui.pointerDown(sx, sy); ui.pointerUp(sx, sy); } is("TWO TAPS", std::fabs(N(p, cut) - h0) < 1e-3f); } }
+    { ui.clearPatch(); UiMod* s = ui.add("sixteen", 20, 20); ui.startSixLearn(s); for (int i = 0; i < 4; i++) ui.midiIn(0, 0xB0, 10, 1); for (int i = 0; i < 60; i++) ui.midiFrame(0.03f); for (int i = 0; i < 600; i++) ui.midiFrame(0.03f); const float n0 = s->m->seq[Module::si(0, 0)].load(); for (int i = 0; i < 4; i++) ui.midiIn(0, 0xB0, 10, 1);
+      is("SIXTEEN: TURNS WITHOUT A PUSH", !ui.sixLearning() && s->m->seq[Module::si(0, 0)].load() > n0); }
     ui.onMidiSend = oldSend; ui.midiDevNames = oldNames; ui.knobSet = {}; ui.knobSetDirty = false; ui.clearPatch(); if (!ok) fails++; std::printf("knobs:%s%s\n", ok ? " all fine" : "  WRONG", res.c_str()); }
   // TRACKER's LIVE RECORD: waits, starts on the first note, puts notes on the nearest step, plays each once, goes round, and follows a clock
   { std::string res; auto chk = [&](bool c, const std::string& w) { if (!c) res += " [" + w + "]"; };
