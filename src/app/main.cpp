@@ -990,13 +990,13 @@ int main(int argc, char** argv) {
     const int W = std::max(64, (int)(pw / scale)), H = std::max(48, (int)(ph / scale));
     const int PW = std::max(64, (int)std::ceil(pw / pscale)), PH = std::max(48, (int)std::ceil(ph / pscale));
     ui.pz = scale / pscale;
-    if (PHONE) { touch.slop = std::min(pw, ph) * 0.012f; touch.tick(SDL_GetTicksNS());
+    if (PHONE) { touch.slop = std::min(pw, ph) * 0.012f;
       touch.pan = [&](float dx, float dy) { panAX += dx / pscale; panAY += dy / pscale; const int ix = (int)panAX, iy = (int)panAY; panAX -= ix; panAY -= iy; ui.viewX -= ix; ui.viewY -= iy; }; touch.zoom = [&](int z, float x, float y) { pendingZoom += z; zoomX = x; zoomY = y; }; }
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
       if (PHONE) { const auto t = ev.type;
         if (t == SDL_EVENT_FINGER_DOWN || t == SDL_EVENT_FINGER_MOTION || t == SDL_EVENT_FINGER_UP || t == SDL_EVENT_FINGER_CANCELED) { busyT = 0.6f; const float fx = ev.tfinger.x * pw, fy = ev.tfinger.y * ph; const SDL_FingerID id = ev.tfinger.fingerID;
-          if (t == SDL_EVENT_FINGER_DOWN) touch.onDown(id, fx, fy, SDL_GetTicksNS()); else if (t == SDL_EVENT_FINGER_MOTION) touch.onMove(id, fx, fy); else touch.onUp(id, t == SDL_EVENT_FINGER_CANCELED); held = !touch.f.empty(); continue; }
+          if (t == SDL_EVENT_FINGER_DOWN) touch.onDown(id, fx, fy, ev.tfinger.timestamp); else if (t == SDL_EVENT_FINGER_MOTION) touch.onMove(id, fx, fy); else touch.onUp(id, t == SDL_EVENT_FINGER_CANCELED); held = !touch.f.empty(); continue; }
         if (t == SDL_EVENT_PINCH_BEGIN || t == SDL_EVENT_PINCH_UPDATE || t == SDL_EVENT_PINCH_END) continue;   // (Touch has its own)
         if (t == SDL_EVENT_DID_ENTER_BACKGROUND) { away = true; store.writeAutosave(autosaveData()); dirty = false; } if (t == SDL_EVENT_DID_ENTER_FOREGROUND) { away = false; hidden = false; busyT = 1; }
         if (t == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_AC_BACK) {   // BACK: closes whatever's open; with nothing open, out of the app (which plays on)
@@ -1102,6 +1102,7 @@ int main(int argc, char** argv) {
         default: break;
       }
     }
+    if (PHONE) touch.tick(SDL_GetTicksNS());   // (after all that's come in: on a slow frame, a finger already lifted isn't a long press)
     if (ui.wantFullscreen != ui.isFullscreen) { SDL_SetWindowFullscreen(win, ui.wantFullscreen); ui.isFullscreen = ui.wantFullscreen; }
     if (ui.typing() != texting) { texting = ui.typing(); if (texting) SDL_StartTextInput(win); else SDL_StopTextInput(win); }
     // files chosen in the system dialogs
