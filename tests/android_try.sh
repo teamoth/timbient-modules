@@ -2,6 +2,7 @@
 # Tries the Android app on the simulated phone: opens it, loads and blends sessions, sends it behind, and keeps pictures of each step
 set -u; P=com.timbient.modules; O=android-try; mkdir -p $O; FAIL=0
 bad() { echo "WRONG: $1"; FAIL=1; }; shot() { adb exec-out screencap -p > "$O/$1.png"; }; alive() { adb shell pidof $P > /dev/null || { bad "not running $1"; adb logcat -d | grep -i -A40 "fatal\|backtrace\|AndroidRuntime" | tail -80; }; }
+adb shell settings put global hide_error_dialogs 1   # (its own home screen can freeze, and the box saying so takes every tap)
 adb install -r "$1" || exit 1; adb shell pm grant $P android.permission.POST_NOTIFICATIONS; adb logcat -c
 sleep 45   # (the phone settles first: its home screen can come up over whatever's open)
 front() { adb shell dumpsys window | grep mCurrentFocus | grep -q "$P" || { echo "(brought back to the front)"; adb shell am start -W -n $P/.TimbientActivity > /dev/null; sleep 4; }; }
@@ -34,6 +35,7 @@ focus() { adb shell dumpsys audio | grep -A4 "Audio Focus stack" | grep -q "$P";
 adb emu gsm call 5551234; sleep 6; adb shell dumpsys audio | grep -A8 "Audio Focus stack" | head -9 > $O/focus.txt; adb emu gsm cancel 5551234; sleep 5; front; shot 8-after-call; focus || bad "it did not get the sound back after a call"
 adb root > /dev/null 2>&1; sleep 4; adb wait-for-device; adb shell am start-service -n $P/.PlayService -a toggle; sleep 3; front; shot 9-paused; focus && bad "paused, but still holding the sound"
 tap 60 27; sleep 1; shot 9b-carry-on; focus || bad "a tap did not carry on"
-tap 45 5; tap 40 $(python3 -c "print(21+2+13*8+6)"); sleep 3; shot 9c-share; alive "after SHARE"; adb shell ls /data/data/$P/files/share | grep -q "^second.tmbnt" || bad "the shared file has the wrong name"; adb shell ls -la /data/data/$P/files/share | tee -a $O/focus.txt; adb shell input keyevent BACK; sleep 1
+tap 45 5; tap 40 $(python3 -c "print(21+2+13*8+6)"); sleep 3; shot 9c-share; alive "after SHARE"; adb shell ls /data/data/$P/files/share | grep -q "^second.tmbnt" || bad "the shared file has the wrong name"; adb shell input keyevent BACK; sleep 1
+adb shell am start -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://com.timbient.modules.share/second.tmbnt -n $P/.TimbientActivity; sleep 5; shot 9d-shared-in; adb shell "ls -la /data/data/$P/files/Timbient*/Sessions" | tee -a $O/focus.txt; grep -q "second 2.tmbnt" $O/focus.txt || bad "a session shared to it did not come in"; adb shell ls -la /data/data/$P/files/share | tee -a $O/focus.txt; adb shell input keyevent BACK; sleep 1
 adb logcat -d | grep -i "timbient\|SDL/\|libmain\|AAudio\|FATAL" | tail -150 > $O/log.txt
 exit $FAIL

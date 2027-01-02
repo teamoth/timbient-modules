@@ -680,7 +680,7 @@ int main(int argc, char** argv) {
       if (PHONE && i == 8) {   // SHARE: as it is now, under its own name
         const std::string dir = std::string(store.dir) + "share/", nm = (curFile.empty() ? withKeyTag("session", (*curEng).key.root.load(), (*curEng).key.scale.load(), (*curEng).tempo.bpm.load()) : [&] { std::string f = curFile.substr(curFile.find_last_of('/') + 1); const size_t dt = f.rfind('.'); return dt != std::string::npos && dt > 0 ? f.substr(0, dt) : f; }()) + ".tmbnt"; SDL_CreateDirectory(dir.c_str());
         int n = 0; if (char** old = SDL_GlobDirectory(dir.c_str(), nullptr, 0, &n)) { for (int k = 0; k < n; k++) SDL_RemovePath((dir + old[k]).c_str()); SDL_free(old); }   // (the last one shared)
-        if (!writeFile(dir + nm, sessionFile(serializePatch(ui))) || !phoneShare(nm)) ui.status("COULD NOT SHARE IT", 4); return; }
+        if (!writeFile(dir + nm, sessionFile(serializePatch(ui))) || phoneStr("shareFile", nm).empty()) ui.status("COULD NOT SHARE IT", 4); return; }
       if (PHONE && i == 9) { const std::string from = store.dir + "copy.tmbnt"; if (!writeFile(from, sessionFile(serializePatch(ui)))) { ui.status("COULD NOT MAKE THE COPY", 4); return; }
         SDL_ShowSaveFileDialog(onRecDialog, pendingAdd(pendingRec, {from, true}), win, nullptr, 0, nullptr); ui.status("GIVE IT A NAME ENDING IN .TMBNT", 5); return; }
       if (i <= 2 && blendBusy(true)) return;   // (a new session can't come in halfway through a blend)
@@ -1155,6 +1155,7 @@ int main(int argc, char** argv) {
       }
     }
     if (PHONE) { const double tn = SDL_GetTicks() / 1000.0; for (int e : phoneEvents()) turns.event(e, tn); turns.tick(tn, gPhonePeak.exchange(0)); gPhoneGain.store(turns.gain()); ui.phoneNote = turns.note();
+      { static double askT = 0; if (!away && tn > askT) { askT = tn + 0.5; for (std::string u = phoneStr("takeFile", ""); !u.empty(); u = phoneStr("takeFile", "")) { std::lock_guard<std::mutex> l(dlgMx); DialogResult r{true, u}; r.target = -11; dlgResults.push_back(r); } } }   // (sessions shared to the app)
       if (!settings.get("keepTold") && !away && tn > 4 && !ui.menuUp() && !ui.br.open && !ui.ask) { settings.set("keepTold", Json::number(1)); saveSettings(); if ((phoneAsk("keepStatus") & 3) != 3) openKeep(); } }
     if (PHONE) touch.tick(SDL_GetTicksNS());   // (after all that's come in: on a slow frame, a finger already lifted isn't a long press)
     if (ui.wantFullscreen != ui.isFullscreen) { SDL_SetWindowFullscreen(win, ui.wantFullscreen); ui.isFullscreen = ui.wantFullscreen; }
@@ -1166,11 +1167,13 @@ int main(int argc, char** argv) {
           const bool ok = !r.recFrom.empty() && phoneExport(r.recFrom, r.path); ui.status(ok ? "SAVED" : "COULDN'T SAVE THERE", 4); if (r.temp) std::remove(r.recFrom.c_str()); continue; }
         if (PHONE && r.recording && r.temp) continue;   // (a copy, not wanted after all)
         if (PHONE && r.open && isUri(r.path)) {   // in from there: sessions into the app's list, sounds just to read
-          const bool ses = r.target == 0 || r.target == -2 || r.target == -10; const std::string dir = ses ? sessionsDir() : store.dir + "imported/"; ui.status("FETCHING IT...", 20);   // (from Google Drive, say, it can take a while: on a thread of its own, and then it comes round again as a file)
+          const bool ses = r.target == 0 || r.target == -2 || r.target <= -10; const std::string dir = ses ? sessionsDir() : store.dir + "imported/"; ui.status("FETCHING IT...", 20);   // (from Google Drive, say, it can take a while: on a thread of its own, and then it comes round again as a file)
           std::thread([r, dir]() mutable { const std::string p = phoneImport(r.path, dir); r.path = p; r.fetched = true; std::lock_guard<std::mutex> l(dlgMx); dlgResults.push_back(r); }).detach(); continue; }
-        if (PHONE && r.fetched) { ui.status("", 0); const std::string p = r.path; if (p.empty()) { ui.status("THAT FILE COULD NOT BE READ", 5); continue; } const bool ses = r.target == 0 || r.target == -2 || r.target == -10;
+        if (PHONE && r.fetched) { ui.status("", 0); const std::string p = r.path; if (p.empty()) { ui.status("THAT FILE COULD NOT BE READ", 5); continue; } const bool ses = r.target == 0 || r.target == -2 || r.target <= -10;
           if (ses && (p.size() < 6 || p.substr(p.size() - 6) != ".tmbnt")) { Json f; const bool good = Json::parse(readFile(p), f) && (f.get("data") || f.get("mods") || f.get("sessions")); if (!good) { std::remove(p.c_str()); ui.status("THAT IS NOT A TIMBIENT SESSION", 5); continue; } const size_t dt = p.rfind('.'), sl = p.find_last_of('/'); const std::string q = (dt != std::string::npos && dt > sl ? p.substr(0, dt) : p) + ".tmbnt"; if (std::rename(p.c_str(), q.c_str()) == 0) r.path = q; } }
         if (r.target == -10) continue;
+        if (r.target == -11) {   // shared to the app: into the list, and picked there, to OPEN or BLEND TO
+          ui.openSessions(sessionsDir(), false); const std::string nm = r.path.substr(r.path.find_last_of('/') + 1); for (size_t k = 0; k < ui.br.items.size(); k++) if (ui.br.items[k].name == nm) ui.br.sel = (int)k; busyT = 1; continue; }
         if (r.recording) {   // a recording: moved where it was asked to go, or left in Documents / Timbient Modules / Recordings
           std::string nm = r.recFrom.substr(r.recFrom.find_last_of("/\\") + 1); for (auto& ch : nm) ch = (char)std::toupper((unsigned char)ch);
           if (r.path.empty() || r.path == r.recFrom) { ui.status("KEPT " + nm + " IN DOCUMENTS / TIMBIENT MODULES / RECORDINGS", 6); continue; }

@@ -27,9 +27,30 @@ public class TimbientActivity extends SDLActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state == null) take(getIntent());
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 7001);
         startForegroundService(new Intent(this, PlayService.class));
+    }
+
+    // sessions shared to the app, or opened with it, from Google Drive, Files and so on: kept until the app asks for them
+    private final java.util.ArrayDeque<String> given = new java.util.ArrayDeque<>();
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); take(i); }
+    private void take(Intent i) {
+        if (i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        java.util.ArrayList<Uri> us = new java.util.ArrayList<>(); String a = i.getAction();
+        try {
+            if (Intent.ACTION_VIEW.equals(a)) us.add(i.getData());
+            else if (Intent.ACTION_SEND.equals(a)) us.add((Uri) i.getParcelableExtra(Intent.EXTRA_STREAM));
+            else if (Intent.ACTION_SEND_MULTIPLE.equals(a)) { java.util.ArrayList<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (l != null) us.addAll(l); }
+            synchronized (given) { for (Uri u : us) if (u != null && "content".equals(u.getScheme())) given.add(u.toString()); }
+        } catch (RuntimeException e) { }
+    }
+    public String takeFile(String x, String y) { synchronized (given) { return given.isEmpty() ? "" : given.poll(); } }
+
+    private static boolean same(File a, File b) throws java.io.IOException {
+        if (a.length() != b.length()) return false;
+        try (InputStream x = new java.io.BufferedInputStream(new java.io.FileInputStream(a)); InputStream y = new java.io.BufferedInputStream(new java.io.FileInputStream(b))) { int c; while ((c = x.read()) >= 0) if (c != y.read()) return false; return true; }
     }
 
     // ---- asked for by the app (phone.h, phoneAsk), each with a number in and a number out ----
@@ -76,6 +97,9 @@ public class TimbientActivity extends SDLActivity {
             name = name.replace('/', '-').replace('\\', '-'); while (name.startsWith(".")) name = name.substring(1);
             File d = new File(dir); d.mkdirs(); File tmp = new File(d, "." + name + ".part"), to = new File(d, name);
             try (InputStream in = getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(tmp)) { byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) out.write(b, 0, n); }
+            // one of that name already, and not the same: this one is numbered, so nothing changed on the phone is lost
+            int dot = name.lastIndexOf('.'); String stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+            for (int k = 2; to.exists() && !same(tmp, to); k++) to = new File(d, stem + " " + k + ext);
             return tmp.renameTo(to) ? to.getPath() : "";
         } catch (Exception e) { return ""; }
     }

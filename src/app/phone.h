@@ -25,11 +25,11 @@ static int phoneAsk(const char* what, int x = 0) {
   JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv(); jobject act = (jobject)SDL_GetAndroidActivity(); if (!env || !act) return 0; int r = 0;
   jclass cl = env->GetObjectClass(act); if (jmethodID m = env->GetMethodID(cl, what, "(I)I")) r = env->CallIntMethod(act, m, (jint)x); if (env->ExceptionCheck()) { env->ExceptionClear(); r = 0; }
   env->DeleteLocalRef(cl); env->DeleteLocalRef(act); return r; }
-static bool phoneShare(const std::string& name) {
-  JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv(); jobject act = (jobject)SDL_GetAndroidActivity(); if (!env || !act) return false; bool ok = false;
-  jclass cl = env->GetObjectClass(act); if (jmethodID m = env->GetMethodID(cl, "shareFile", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;")) { jstring a = env->NewStringUTF(name.c_str()); jstring r = (jstring)env->CallObjectMethod(act, m, a, a);
-    if (env->ExceptionCheck()) env->ExceptionClear(); else if (r) { ok = env->GetStringLength(r) > 0; env->DeleteLocalRef(r); } env->DeleteLocalRef(a); } else env->ExceptionClear();
-  env->DeleteLocalRef(cl); env->DeleteLocalRef(act); return ok; }
+static std::string phoneStr(const char* what, const std::string& x) {   // (the same, with text)
+  JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv(); jobject act = (jobject)SDL_GetAndroidActivity(); if (!env || !act) return ""; std::string got;
+  jclass cl = env->GetObjectClass(act); if (jmethodID m = env->GetMethodID(cl, what, "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;")) { jstring a = env->NewStringUTF(x.c_str()); jstring r = (jstring)env->CallObjectMethod(act, m, a, a);
+    if (env->ExceptionCheck()) env->ExceptionClear(); else if (r) { const char* c = env->GetStringUTFChars(r, nullptr); got = c ? c : ""; env->ReleaseStringUTFChars(r, c); env->DeleteLocalRef(r); } env->DeleteLocalRef(a); } else env->ExceptionClear();
+  env->DeleteLocalRef(cl); env->DeleteLocalRef(act); return got; }
 static std::mutex gPhoneMx; static std::vector<int> gPhoneEvs;   // told by Android (nativePhone), on a thread of its own
 extern "C" JNIEXPORT void JNICALL Java_com_timbient_modules_TimbientActivity_nativePhone(JNIEnv*, jclass, jint what) { std::lock_guard<std::mutex> l(gPhoneMx); gPhoneEvs.push_back(what); }
 static std::vector<int> phoneEvents() { std::lock_guard<std::mutex> l(gPhoneMx); std::vector<int> v; v.swap(gPhoneEvs); return v; }
@@ -37,7 +37,7 @@ static std::vector<int> phoneEvents() { std::lock_guard<std::mutex> l(gPhoneMx);
 static constexpr bool PHONE = false;
 static inline std::string phoneImport(const std::string&, const std::string&) { return ""; }
 static inline int phoneAsk(const char*, int = 0) { return 0; }
-static inline bool phoneShare(const std::string&) { return false; }
+static inline std::string phoneStr(const char*, const std::string&) { return ""; }
 static inline std::vector<int> phoneEvents() { return {}; }
 #endif
 static inline bool isUri(const std::string& p) { return p.compare(0, 10, "content://") == 0; }
