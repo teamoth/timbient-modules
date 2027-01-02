@@ -111,12 +111,6 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y ninja-build zip
           tools/build_android.sh Timbient-Modules-Android.apk arm64-v8a
-      - name: "Test: the reverbs as ARM code from Android's own tools, on a pretend ARM processor"
-        run: |
-          sudo apt-get install -y qemu-user-static
-          cmake -S . -B build-armtest -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DTIMBIENT_APP=OFF -DTIMBIENT_TESTS=ON -DCMAKE_EXE_LINKER_FLAGS=-static
-          cmake --build build-armtest --target timbient_phonereverb
-          qemu-aarch64-static build-armtest/timbient_phonereverb
       - name: "One for the simulated phone (never published)"
         run: DEBUGGABLE=1 tools/build_android.sh try.apk x86_64
       - name: Let the simulated phone use the processor directly
@@ -140,6 +134,13 @@ jobs:
           cp Timbient-Modules-Android.apk android-try/ || true; gzip -9 -c build-android/names-arm64-v8a.so > android-try/names-arm64-v8a.so.gz || true; cd android-try && git init -q -b android-trial && git add -A
           git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "Android trial from ${GITHUB_SHA}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" android-trial
+      - name: "Test: the reverbs as ARM code from Android's own tools, on a pretend ARM processor"
+        if: always()
+        run: |
+          sudo apt-get install -y qemu-user || sudo apt-get install -y qemu-user-static
+          cmake -S . -B build-armtest -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DTIMBIENT_APP=OFF -DTIMBIENT_TESTS=ON -DCMAKE_EXE_LINKER_FLAGS=-static
+          cmake --build build-armtest --target timbient_phonereverb
+          $(command -v qemu-aarch64 || command -v qemu-aarch64-static) build-armtest/timbient_phonereverb
       - uses: actions/upload-artifact@v4
         if: always()
         with:
