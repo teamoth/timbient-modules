@@ -17,10 +17,15 @@ tap 45 5; shot 3-sessions-menu
 tap 60 $(python3 -c "print(21+2+13*2+6)"); shot 4-open-list
 echo "$S $SC $SB" > $O/size.txt
 adb shell input keyevent BACK; sleep 1; alive "after the list"
+# OPEN the first of them, then BLEND TO the second (the blend carries on behind the home screen, below)
+tap 45 5; tap 60 49; tap 29 110; tap 30 274; sleep 2; alive "after opening a session"; shot 4b-opened
+adb shell input swipe $((W/2)) $((H/2)) $((W/2)) $((H/2)) 900; sleep 1; shot 4c-long-press; adb shell input keyevent BACK; sleep 1
+tap 12 5; tap 20 36; shot 4d-voices; tap 20 $(python3 -c "print(21+2+13*6+6)"); sleep 1; alive "after adding a voice"; shot 4e-added
+tap 45 5; tap 60 62; tap 29 123; tap 30 274; sleep 5; alive "while blending"; shot 4f-blending
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/3)) $((H/2)) 400; sleep 1; shot 5-moved
 adb shell dumpsys audio | grep -i "$P\|usage=USAGE_MEDIA" | head -10 | tee $O/audio.txt; grep -q "state:started" $O/audio.txt || bad "no sound is playing"
-adb shell input keyevent HOME; sleep 20; alive "behind the home screen"; shot 6-home; adb shell dumpsys audio | grep -i "usage=USAGE_MEDIA" | grep -q "state:started" || bad "the sound stopped behind the home screen"
+adb shell input keyevent HOME; sleep 32; alive "behind the home screen"; shot 6-home; adb shell dumpsys audio | grep -i "usage=USAGE_MEDIA" | grep -q "state:started" || bad "the sound stopped behind the home screen"
 adb shell dumpsys activity services $P | grep -i "isForeground" | head -3
-adb shell am start -n $P/.TimbientActivity; sleep 4; alive "after coming back"; shot 7-back
+adb shell am start -n $P/.TimbientActivity; sleep 5; alive "after coming back"; shot 7-back
 adb logcat -d | grep -i "timbient\|SDL/\|libmain\|AAudio\|FATAL" | tail -150 > $O/log.txt
 exit $FAIL
