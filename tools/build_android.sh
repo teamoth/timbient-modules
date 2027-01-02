@@ -25,4 +25,4 @@ cp "$W/base.apk" "$W/plain.apk"; (cd "$W/apk" && zip -qr "$W/plain.apk" classes.
 if [ -n "${ANDROID_KEY_B64:-}" ]; then KEY=$(mktemp); trap 'rm -f "$KEY"' EXIT; echo "$ANDROID_KEY_B64" | base64 -d > "$KEY"; export KP=$ANDROID_KEY_PASS
 else KEY=$W/try.keystore; export KP=android; [ -f "$KEY" ] || keytool -genkeypair -keystore "$KEY" -storepass android -keypass android -alias timbient -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Timbient Modules (trial)"; fi
 "$BT/apksigner" sign --ks "$KEY" --ks-key-alias timbient --ks-pass env:KP --key-pass env:KP --out "$OUT" "$W/aligned.apk"
-"$BT/apksigner" verify "$OUT"; ls -la "$OUT"
+"$BT/apksigner" verify --print-certs "$OUT" | grep -i "SHA-256"; ls -la "$OUT"
