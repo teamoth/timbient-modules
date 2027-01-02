@@ -34,6 +34,6 @@ focus() { adb shell dumpsys audio | grep -A4 "Audio Focus stack" | grep -q "$P";
 adb emu gsm call 5551234; sleep 6; adb shell dumpsys audio | grep -A8 "Audio Focus stack" | head -9 > $O/focus.txt; adb emu gsm cancel 5551234; sleep 5; front; shot 8-after-call; focus || bad "it did not get the sound back after a call"
 adb root > /dev/null 2>&1; sleep 4; adb wait-for-device; adb shell am start-service -n $P/.PlayService -a toggle; sleep 3; front; shot 9-paused; focus && bad "paused, but still holding the sound"
 tap 60 27; sleep 1; shot 9b-carry-on; focus || bad "a tap did not carry on"
-tap 45 5; tap 40 $(python3 -c "print(21+2+13*8+6)"); sleep 3; shot 9c-share; alive "after SHARE"; adb shell ls -la /data/data/$P/files/share | tee -a $O/focus.txt; adb shell input keyevent BACK; sleep 1
+tap 45 5; tap 40 $(python3 -c "print(21+2+13*8+6)"); sleep 3; shot 9c-share; alive "after SHARE"; adb shell ls /data/data/$P/files/share | grep -q "^second.tmbnt" || bad "the shared file has the wrong name"; adb shell ls -la /data/data/$P/files/share | tee -a $O/focus.txt; adb shell input keyevent BACK; sleep 1
 adb logcat -d | grep -i "timbient\|SDL/\|libmain\|AAudio\|FATAL" | tail -150 > $O/log.txt
 exit $FAIL

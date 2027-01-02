@@ -678,7 +678,7 @@ int main(int argc, char** argv) {
     if (!PHONE && !store.list.empty()) { d.items.push_back("SAVE THE " + std::to_string(store.list.size()) + " OLD IN-APP SESSIONS AS FILES..."); d.items.push_back("REMOVE THE OLD IN-APP SESSIONS"); }
     d.pick = [&, x0](int i) {
       if (PHONE && i == 8) {   // SHARE: as it is now, under its own name
-        const std::string dir = std::string(store.dir) + "share/", nm = (curFile.empty() ? withKeyTag("session", (*curEng).key.root.load(), (*curEng).key.scale.load(), (*curEng).tempo.bpm.load()) : fileName(curFile)) + ".tmbnt"; SDL_CreateDirectory(dir.c_str());
+        const std::string dir = std::string(store.dir) + "share/", nm = (curFile.empty() ? withKeyTag("session", (*curEng).key.root.load(), (*curEng).key.scale.load(), (*curEng).tempo.bpm.load()) : [&] { std::string f = curFile.substr(curFile.find_last_of('/') + 1); const size_t dt = f.rfind('.'); return dt != std::string::npos && dt > 0 ? f.substr(0, dt) : f; }()) + ".tmbnt"; SDL_CreateDirectory(dir.c_str());
         int n = 0; if (char** old = SDL_GlobDirectory(dir.c_str(), nullptr, 0, &n)) { for (int k = 0; k < n; k++) SDL_RemovePath((dir + old[k]).c_str()); SDL_free(old); }   // (the last one shared)
         if (!writeFile(dir + nm, sessionFile(serializePatch(ui))) || !phoneShare(nm)) ui.status("COULD NOT SHARE IT", 4); return; }
       if (PHONE && i == 9) { const std::string from = store.dir + "copy.tmbnt"; if (!writeFile(from, sessionFile(serializePatch(ui)))) { ui.status("COULD NOT MAKE THE COPY", 4); return; }
