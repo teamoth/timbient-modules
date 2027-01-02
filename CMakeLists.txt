@@ -108,7 +108,7 @@ if(TIMBIENT_APP)
     target_compile_definitions(timbient PRIVATE MA_NO_RUNTIME_LINKING)
   elseif(ANDROID)   # the phone: the same app as a library its window loads (tools/build_android.sh makes the APK). No MIDI devices yet
     add_library(timbient SHARED src/app/main.cpp src/app/stage.cpp src/app/audio_files.cpp src/app/audio_pack.cpp src/app/midi.cpp ${rtmidi_SOURCE_DIR}/RtMidi.cpp ${ENGINE_SOURCES} ${UI_SOURCES})
-    target_link_libraries(timbient PRIVATE mutable log android)
+    target_link_libraries(timbient PRIVATE mutable log android aaudio)
     set_target_properties(timbient PROPERTIES OUTPUT_NAME main)
     target_compile_definitions(timbient PRIVATE __RTMIDI_DUMMY__)
   elseif(WIN32)

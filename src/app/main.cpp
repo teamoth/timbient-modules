@@ -67,7 +67,18 @@ inline void noThrottle(bool thread) {
 }
 }
 #endif
-static void audioCallback(ma_device*, void* output, const void*, ma_uint32 frames) {
+#ifdef __ANDROID__
+// Android asks for sound in bursts (an eighth of a second at once, then a wait), so the time between two callbacks says nothing. It counts the real
+// breaks itself: how many more since the last callback? (Asked here, where the stream is sure to be there.) With the SHORT buffer, each break makes it a little longer
+#include <aaudio/AAudio.h>
+static std::atomic<bool> gShortBuf{false};
+static int phoneBreaks(ma_device* dev) {
+  static AAudioStream* was = nullptr; static int seen = 0; AAudioStream* s = (AAudioStream*)dev->aaudio.pStreamPlayback; if (!s) return 0;
+  const int n = AAudioStream_getXRunCount(s); if (s != was || n < seen) { was = s; seen = n; return 0; }
+  const int k = n - seen; seen = n; if (k > 0 && gShortBuf.load(std::memory_order_relaxed)) AAudioStream_setBufferSizeInFrames(s, std::min(AAudioStream_getBufferCapacityInFrames(s), AAudioStream_getBufferSizeInFrames(s) + AAudioStream_getFramesPerBurst(s)));
+  return k; }
+#endif
+static void audioCallback(ma_device* device, void* output, const void*, ma_uint32 frames) {
   flushDenormals();
 #ifdef _WIN32
   { static thread_local bool done = false; if (!done) { done = true; winperf::noThrottle(true); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL); } }   // (once, on the sound thread)
@@ -82,10 +93,16 @@ static void audioCallback(ma_device*, void* output, const void*, ma_uint32 frame
     done += n;
   }
   const double period = frames / (double)gDropRate.load(std::memory_order_relaxed), took = std::chrono::duration<double>(clk::now() - t0).count();
+#ifdef __ANDROID__
+  (void)had; (void)lastStart; (void)period; (void)took;
+  if (const int k = phoneBreaks(device); k > 0 && gDropArm.load(std::memory_order_relaxed)) gDropouts.fetch_add((unsigned)k, std::memory_order_relaxed);
+#else
+  (void)device;
   const double gap = had ? std::chrono::duration<double>(t0 - lastStart).count() : 0; lastStart = t0; had = true;
   if (gDropArm.load(std::memory_order_relaxed)) {
     if (took > period * 0.95) { if (took * 1000 > gDropTook.load(std::memory_order_relaxed)) { gDropTook.store((float)(took * 1000), std::memory_order_relaxed); gDropHad.store((float)(period * 1000), std::memory_order_relaxed); } gDropouts.fetch_add(1, std::memory_order_relaxed); }
     else if (gap > period * 3 + 0.004) { const float late = (float)((gap - period) * 1000); if (late > gDropLate.load(std::memory_order_relaxed)) gDropLate.store(late, std::memory_order_relaxed); gDropouts.fetch_add(1, std::memory_order_relaxed); } }
+#endif
 }
 static const int BUFFERS[5] = {128, 256, 512, 1024, 2048};
 // QUALITY: samples per second (0: the sound output's own rate). Lower rates cost less and lose the very highest treble
@@ -120,6 +137,9 @@ struct Sound {
     cfg.playback.format = ma_format_f32; cfg.playback.channels = 2; cfg.sampleRate = rate; cfg.playback.pDeviceID = named ? &id : nullptr;
     cfg.dataCallback = audioCallback; cfg.periodSizeInFrames = (ma_uint32)BUFFERS[bufIdx]; cfg.periods = 3;
     cfg.performanceProfile = bufIdx <= 1 ? ma_performance_profile_low_latency : ma_performance_profile_conservative;
+#ifdef __ANDROID__
+    gShortBuf.store(bufIdx <= 1);
+#endif
     cfg.aaudio.usage = ma_aaudio_usage_media; cfg.aaudio.contentType = ma_aaudio_content_type_music;   // Android: music (so it follows the media volume)
     cfg.wasapi.usage = ma_wasapi_usage_pro_audio;   // Windows: the sound thread is Pro Audio work (MMCSS)
     if (ma_device_init(gCtxOk ? &gCtx : nullptr, &cfg, &dev) != MA_SUCCESS) return false;
@@ -230,7 +250,7 @@ int main(int argc, char** argv) {
   // ---- sound first, so the engine knows the sample rate before any module is built ----
   // two engines: the session on the screen plays in one; BLEND TO loads the next session into the other and fades across
   static Engine engA, engB; Engine* curEng = &engA; gEngine.store(&engA);
-  if (PHONE) { SDL_EnableScreenSaver(); for (auto& d0 : std::initializer_list<std::pair<const char*, double>>{{"buffer", 3}, {"touch", 1}, {"menuSize", 125}, {"zoom", 2}}) if (!settings.get(d0.first)) settings.set(d0.first, Json::number(d0.second)); }   // a phone's own starting settings (and the screen may sleep: the sound goes on)
+  if (PHONE) { SDL_EnableScreenSaver(); for (auto& d0 : std::initializer_list<std::pair<const char*, double>>{{"buffer", 3}, {"touch", 1}, {"menuSize", 125}, {"zoom", 2}}) if (!settings.get(d0.first)) settings.set(d0.first, Json::number(d0.second)); settings.set("buffer", Json::number(settings.num("buffer", 3) <= 1 ? 1 : 3)); }   // a phone's own starting settings (and the screen may sleep: the sound goes on)
   static Sound sound; sound.bufIdx = std::max(0, std::min(4, (int)settings.num("buffer", 2))); sound.want = settings.str("outputDevice");
   static Capture capture; float captureT = 0, captureIdle = 0;   // AUDIO IN's input: opened while there's an AUDIO IN (so nothing asks for the microphone until then)
   int rateIdx = std::max(0, std::min(NRATES - 1, (int)settings.num("rate", 0)));
@@ -752,6 +772,7 @@ int main(int argc, char** argv) {
     Dropdown d; d.x = x0; d.y = ui.topH + 1;
     const std::string bpm = "BPM  " + bpmText((*curEng).tempo.bpm.load());
     char buf[64]; std::snprintf(buf, 64, "AUDIO BUFFER  %d (%.0f MS)", BUFFERS[sound.bufIdx], BUFFERS[sound.bufIdx] * 3 * 1000.0 / (*curEng).sr);
+    if (PHONE) std::snprintf(buf, 64, "AUDIO BUFFER  %s", sound.bufIdx <= 1 ? "SHORT" : "LONG");   // (Android picks the sizes: all there is to choose is which kind)
     const std::vector<std::string> lab = {std::string("KEY  ") + KEY_NAMES[(*curEng).key.root.load()], std::string("SCALE  ") + scales()[(*curEng).key.scale.load()].name, bpm, buf, "OUTPUT  " + (sound.want.empty() ? std::string("SYSTEM DEFAULT") : sound.want), "INPUT  " + (settings.str("inputDevice").empty() ? std::string("SYSTEM DEFAULT") : settings.str("inputDevice")), std::string("QUALITY  ") + (rateIdx == 0 ? "AUTO " : "") + std::to_string((int)std::lround((*curEng).sr / 100) / 10) + "." + std::to_string((int)std::lround((*curEng).sr / 100) % 10) + "K", "SCREEN  " + std::to_string(FPS[fpsIdx]) + " FPS", std::string("CABLE MOTION  ") + (ui.cableMotion ? "ON" : "OFF"), "THEME", "ABOUT AND CREDITS", "MIDI", "SEND FEEDBACK", "DROPOUT LOG" + (dropLog.empty() ? std::string("  (NONE YET)") : "  (" + std::to_string(dropLog.size()) + ")"), std::string("TOUCH CONTROLS  ") + (ui.touchControls ? "ON" : "OFF"), std::string("STAGE MODULES  ") + (stageFoldAll ? "FOLDED" : "OPEN"), std::string("SHOW DROPOUTS  ") + (ui.showDrops ? "ON" : "OFF"), "MENU SIZE  " + std::to_string(menuSize) + "%", std::string("DISPLAYS  ") + (ui.displays == 0 ? "ALL" : ui.displays == 1 ? "NO VOICES" : "NONE")};
     // in groups: a dim heading, then its settings (act: which setting each row is; -1 a heading)
     static const std::vector<std::pair<const char*, std::vector<int>>> GROUPS = {{"MUSIC", {0, 1, 2}}, {"SOUND AND MIDI", {4, 5, 3, 6, 11}},
@@ -767,6 +788,9 @@ int main(int argc, char** argv) {
         q.pick = [&](int j) { (*curEng).key.scale.store(j); ui.status(std::string("SCALE ") + scales()[j].name); dirty = true; saveT = 0.5f; }; }
       else if (i == 2) { ui.openTempo(x0, ui.topH + 1 + row * 8); return; }
       else if ((i == 3 || i == 4 || i == 6) && blendBusy(true)) return;   // (the sound restarting, or a new rate, halfway through a blend)
+      else if (i == 3 && PHONE) { q.items = {"LONG: STEADY, FOR LISTENING", "SHORT: QUICK, FOR PLAYING KEYS"}; q.cur = sound.bufIdx <= 1 ? 1 : 0;
+        q.pick = [&](int j) { const int b = j == 1 ? 1 : 3; if (b == sound.bufIdx) return; sound.stop(); sound.bufIdx = b; settings.set("buffer", Json::number(b)); saveSettings();
+          ui.status(sound.start(*curEng, (unsigned)(*curEng).sr) ? (b == 1 ? "AUDIO BUFFER: SHORT" : "AUDIO BUFFER: LONG") : "COULD NOT RESTART THE SOUND DEVICE", 4); }; }
       else if (i == 3) { for (int k = 0; k < 5; k++) { char b[48]; std::snprintf(b, 48, "%d  (%.0f MS)%s", BUFFERS[k], BUFFERS[k] * 3 * 1000.0 / (*curEng).sr, k == 2 ? "  DEFAULT" : ""); q.items.push_back(b); } q.cur = sound.bufIdx;
         q.pick = [&](int j) { if (j == sound.bufIdx) return; sound.stop(); sound.bufIdx = j; settings.set("buffer", Json::number(j)); saveSettings();
           if (!sound.start(*curEng, (unsigned)(*curEng).sr)) ui.status("COULD NOT RESTART THE SOUND DEVICE", 6); else ui.status("AUDIO BUFFER " + std::to_string(BUFFERS[j]));
@@ -1188,7 +1212,7 @@ int main(int argc, char** argv) {
       const unsigned n = gDropouts.load(); if (n != seen) { const unsigned k = n - seen; seen = n; ui.dropouts += (int)k;   // (kept in the top bar too, until tapped)
         // which kind: TOO SLOW (working it out took longer than the sound lasts) or LATE (the computer asked for it late: held up)
         const float took = gDropTook.exchange(0), had = gDropHad.exchange(0), late = gDropLate.exchange(0); char what[64];
-        if (took > 0) std::snprintf(what, sizeof what, "TOO SLOW: TOOK %.0f MS OF %.0f", took, had); else std::snprintf(what, sizeof what, "LATE BY %.0f MS", late);
+        if (took > 0) std::snprintf(what, sizeof what, "TOO SLOW: TOOK %.0f MS OF %.0f", took, had); else if (PHONE) std::snprintf(what, sizeof what, "AUDIO AT %d%%", (int)std::lround(curEng->cpuLoad.load() * 100)); else std::snprintf(what, sizeof what, "LATE BY %.0f MS", late);
         char when[16]; { const std::time_t tt = std::time(nullptr); std::strftime(when, sizeof when, "%H:%M:%S", std::localtime(&tt)); }
         const bool bl = curEng->blending() != nullptr; const float bat = bl ? ui.blendAt : -1;
         std::string line = std::string(when) + "  " + (k > 1 ? std::to_string(k) + " " : "") + what + (bl ? (bat < 0.02f ? "  BLEND STARTING" : "  MID-BLEND") : "");
