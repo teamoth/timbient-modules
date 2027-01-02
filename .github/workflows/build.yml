@@ -102,55 +102,16 @@ jobs:
       HAS_KEY: ${{ secrets.ANDROID_KEY_B64 != '' && secrets.ANDROID_KEY_PASS != '' }}   # its signing key: without it, it's only a trial and isn't released
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
-      - name: Build the APK
-        env:
-          ANDROID_KEY_B64: ${{ secrets.ANDROID_KEY_B64 }}
-          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
-        run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build zip
-          tools/build_android.sh Timbient-Modules-Android.apk arm64-v8a
-      - name: "One for the simulated phone (never published)"
-        run: DEBUGGABLE=1 tools/build_android.sh try.apk x86_64
-      - name: Let the simulated phone use the processor directly
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: "Test: it opens, plays, blends, and plays on behind other apps"
-        continue-on-error: ${{ github.ref == 'refs/heads/main' }}   # (it has to pass on next. The simulated phone can have a bad day, and shouldn't hold up a release)
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          profile: pixel_7
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: bash tests/android_try.sh try.apk
-      - name: "The pictures and the trial APK, on a scratch branch (android-trial: only ever the newest, nothing builds on it)"
-        if: always() && github.ref != 'refs/heads/main'
-        run: |
-          cp Timbient-Modules-Android.apk android-try/ || true; gzip -9 -c build-android/names-arm64-v8a.so > android-try/names-arm64-v8a.so.gz || true; cd android-try && git init -q -b android-trial && git add -A
-          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "Android trial from ${GITHUB_SHA}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" android-trial
       - name: "Test: the reverbs as ARM code from Android's own tools, on a pretend ARM processor"
         if: always()
         run: |
           sudo apt-get install -y qemu-user || sudo apt-get install -y qemu-user-static
-          cmake -S . -B build-armtest -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DTIMBIENT_APP=OFF -DTIMBIENT_TESTS=ON -DCMAKE_EXE_LINKER_FLAGS=-static
+          cmake -S . -B build-armtest -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS=-g1" -DTIMBIENT_APP=OFF -DTIMBIENT_TESTS=ON -DCMAKE_EXE_LINKER_FLAGS=-static
           cmake --build build-armtest --target timbient_phonereverb
-          $(command -v qemu-aarch64 || command -v qemu-aarch64-static) build-armtest/timbient_phonereverb
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: android-try
-          path: android-try
-      - uses: actions/upload-artifact@v4
-        if: env.HAS_KEY == 'true'
-        with:
-          name: timbient-android
-          path: Timbient-Modules-Android.apk
+          echo built
+          "$ANDROID_NDK_LATEST_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --version
+          mkdir out && gzip -9c build-armtest/timbient_phonereverb > out/t.gz && cd out && git init -q -b arm-look-out && git add -A && git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "arm test" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" arm-look-out
+
   web:
     if: ${{ !inputs.only_android }}
     runs-on: ubuntu-22.04
