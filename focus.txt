@@ -1,0 +1,20 @@
+Audio Focus stack entries (last is top of stack):
+  source:android.os.BinderProxy@ba549e3 -- pack: com.timbient.modules -- client: android.media.AudioManager@b74eb23com.timbient.modules.TimbientActivity$1@7ef820 -- gain: GAIN -- flags:  -- loss: LOSS_TRANSIENT -- notified: true -- limbofalse -- uid: 10192 -- attr: AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MUSIC flags=0x800 tags= bundle=null -- sdk:34
+  source:android.os.Binder@fe37771 -- pack: com.android.server.telecom -- client: AudioFocus_For_Phone_Ring_And_Calls -- gain: GAIN_TRANSIENT -- flags: LOCK -- loss: none -- notified: true -- limbofalse -- uid: 1000 -- attr: AudioAttributes: usage=USAGE_NOTIFICATION_RINGTONE content=CONTENT_TYPE_SONIFICATION flags=0x800 tags= bundle=null -- sdk:0
+
+
+No external focus policy
+
+
+
+total 296
+drwxrwxrwx 2 u0_a192 u0_a192  4096 2027-01-02 19:05 .
+drwx------ 4 u0_a192 u0_a192  4096 2027-01-02 19:03 ..
+-rw-rw-rw- 1 u0_a192 u0_a192 65403 2027-01-02 19:03 first.tmbnt
+-rw------- 1 u0_a192 u0_a192 65540 2027-01-02 19:05 second 2.tmbnt
+-rw-rw-rw- 1 u0_a192 u0_a192 65403 2027-01-02 19:03 second.tmbnt
+-rw-rw-rw- 1 u0_a192 u0_a192 66430 2027-01-02 19:03 zmany.tmbnt
+total 88
+drwx------ 2 u0_a192 u0_a192  4096 2027-01-02 19:05 .
+drwxrwx--x 5 u0_a192 u0_a192  4096 2027-01-02 19:05 ..
+-rw------- 1 u0_a192 u0_a192 65540 2027-01-02 19:05 second.tmbnt
