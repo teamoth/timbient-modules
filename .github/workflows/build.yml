@@ -124,6 +124,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash tests/android_try.sh try.apk
+      - name: "The pictures and the trial APK, on a scratch branch (android-trial: only ever the newest, nothing builds on it)"
+        if: always() && github.ref != 'refs/heads/main'
+        run: |
+          cp Timbient-Modules-Android.apk android-try/ || true; cd android-try && git init -q -b android-trial && git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "Android trial from ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" android-trial
       - uses: actions/upload-artifact@v4
         if: always()
         with:
