@@ -79,6 +79,7 @@ public:
   bool borders = false;   // THEME > BORDERS: the line round each module
   bool shadows = true;    // THEME > SHADOWS   // THEME > SHADOWS: a drop shadow under each module
   std::string qwKeys[36]; int qwLearn = -1;
+  float cpuSum = 0, cpuFor = 0, cpuShown = 0;   // AUDIO in the top bar
   std::string phoneNote; int phoneNoteH = 0; std::function<void()> onPhoneNote;   // a phone: something to tap, kept under the top bar (PAUSED...)
   bool phone = false; int rowH() const { return phone ? 13 : 8; }   // on a phone: taller rows in menus and lists, taps in the top bar go to the nearest word, ADD a list at a time
   int touchKind(float sx, float sy);   // what a finger there is on: 1 a key or pad (plays at once), 2 a - or + (held, it repeats), 0 anything else

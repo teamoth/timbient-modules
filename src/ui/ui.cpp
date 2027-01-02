@@ -1181,7 +1181,8 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
   // or zoomed in), there's a second row below: for MIDI, AUDIO and the blend, the session's name, and any words the first has no room for; then the words get shorter too
   const bool fsOn = !viewOnly; const std::string fs = isFullscreen ? "WINDOW" : "FULLSCREEN";
   int nIn = 0; for (auto& d : midiDevs) if (d.input && d.open) nIn++;
-  const int cpuPc = (int)std::lround(eng->cpuLoad.load() * 100); char info[64]; if (phone) std::snprintf(info, sizeof info, "AUDIO %d%%", cpuPc); else std::snprintf(info, sizeof info, "MIDI %d  AUDIO %d%%", nIn, cpuPc);   // (how many MIDI inputs are listened to: SETTINGS > MIDI > DEVICES)
+  cpuSum += eng->cpuLoad.load() * dt; if ((cpuFor += dt) >= 0.75f) { cpuShown = cpuSum / cpuFor; cpuSum = cpuFor = 0; }   // (the average of each three quarters of a second, so it can be read)
+  const int cpuPc = (int)std::lround(cpuShown * 100); char info[64]; if (phone) std::snprintf(info, sizeof info, "AUDIO %d%%", cpuPc); else std::snprintf(info, sizeof info, "MIDI %d  AUDIO %d%%", nIn, cpuPc);   // (how many MIDI inputs are listened to: SETTINGS > MIDI > DEVICES)
   const std::string drops = showDrops && dropouts > 0 ? std::to_string(dropouts) + (dropouts == 1 ? " DROP" : " DROPS") : std::string();   // DROPOUTS since last cleared (a tap clears them)
   const int dw = drops.empty() ? 0 : Canvas::tw(drops) + 8;
   std::string bA = "BLEND"; const std::string bPs = blendPaused ? "GO" : "PAUSE", bN = "NOW", bK = "CANCEL"; int bBw = 60, bPw = Canvas::tw("100%") + 6;   // (bPw: how far, in percent; room for the widest, so nothing shifts as it counts)
