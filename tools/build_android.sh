@@ -14,6 +14,7 @@ for ABI in "${ABIS[@]}"; do
   cmake -S "$ROOT" -B "$W/$ABI" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DCMAKE_BUILD_TYPE=Release -DTIMBIENT_TRIAL="${TRIAL:+$SHOWN}"
   cmake --build "$W/$ABI" --target timbient
   mkdir -p "$W/apk/lib/$ABI"; cp "$W/$ABI/libmain.so" "$(find "$W/$ABI" -name libSDL3.so | head -1)" "$W/apk/lib/$ABI/"
+  cp "$W/$ABI/libmain.so" "$W/names-$ABI.so"   # (with its names: to look up a place it reports being stuck at)
   "$(ls "$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip)" --strip-unneeded "$W/apk/lib/$ABI/"*.so
 done
 SDL=$W/${ABIS[0]}/_deps/sdl3-src/android-project/app/src/main/java

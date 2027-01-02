@@ -45,7 +45,7 @@ struct Pluck : Poly<PluckV> {
       for (int k = 0; k < 4; k++) { const float nr = (x.re[k] * x.cr[k] - x.im[k] * x.ci[k]) * x.dk[k], ni = (x.re[k] * x.ci[k] + x.im[k] * x.cr[k]) * x.dk[k]; x.re[k] = nr; x.im[k] = ni; y += ni; }
       if (x.click > 0.001f) { y += rng.bi() * x.click * 0.25f; x.click *= 0.985f; }
       l = r = y * 0.3f; return; }
-    auto rd = [&](float d) { float rp = x.w - d; while (rp < 0) rp += 8192; int i = (int)rp; float f = rp - i; return x.buf[i & 8191] + (x.buf[(i + 1) & 8191] - x.buf[i & 8191]) * f; };
+    auto rd = [&](float d) { const float rp = ringPos(x.w - d, 8192.f); int i = (int)rp; float f = rp - i; return x.buf[i & 8191] + (x.buf[(i + 1) & 8191] - x.buf[i & 8191]) * f; };
     if (x.bend > 0.001f) { x.bend *= 0.9997f; x.D = std::max(2.f, std::min(8190.f, sr / (x.f * std::pow(2.f, x.bend / 12)) - 0.5f)); }   // KOTO: pulled sharp as it's plucked, settling back
     else if (x.glLen > 0) x.D = std::max(2.f, std::min(8190.f, sr / x.f - 0.5f));   // GLIDE: the string's length follows the pitch
     float y = x.gp * 0.5f * (rd(x.D) + rd(x.D + 1));

@@ -8,7 +8,7 @@ inline float softLimit(float x) { x = std::max(-3.f, std::min(3.f, x)); return x
 // a smoother read between samples than a straight line: a straight line dulls the highs a little every trip round,
 // which in a tail that goes round hundreds of times is the difference between INFINITE and slowly fading
 inline float readCubic(const DelayLine& d, float delay) {
-  float rp = (float)d.w - delay - 1.f; while (rp < 0) rp += (float)(d.mask + 1);
+  const float rp = ringPos((float)d.w - delay - 1.f, (float)(d.mask + 1));
   const int i = (int)rp; const float f = rp - i;
   const float xm = d.buf[(i - 1) & d.mask], x0 = d.buf[i & d.mask], x1 = d.buf[(i + 1) & d.mask], x2 = d.buf[(i + 2) & d.mask];
   const float c1 = 0.5f * (x1 - xm), c2 = xm - 2.5f * x0 + 2 * x1 - 0.5f * x2, c3 = 0.5f * (x2 - xm) + 1.5f * (x0 - x1);

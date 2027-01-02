@@ -1,6 +1,7 @@
 // Timbient native: small DSP building blocks. Everything here runs on the audio thread:
 // no allocation, no locks, no system calls inside process functions.
 #pragma once
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -74,6 +75,12 @@ struct Biquad {
 };
 
 // a delay line with fractional (linear-interpolated) reads
+// where to read in a ring of sound: back into it if it's off the start. Once round is nearly always enough; and however absurd the delay asked for, this ends
+// (it was a loop that went round until it fitted, which for a huge number is for ever: a phone's sound stopped dead). The absurd ones are kept, to be reported
+inline std::atomic<float> gOddDelay{0};
+inline float ringPos(float rp, float size) {
+  if (rp < 0) { rp += size; if (rp < 0) { if (!(rp > -1e7f)) gOddDelay.store(rp, std::memory_order_relaxed); rp -= size * std::floor(rp / size); } }
+  return rp >= 0 && rp < 1e9f ? rp : 0.f; }
 struct DelayLine {
   std::vector<float> buf; int w = 0, mask = 0;
   void init(float maxSeconds, float sr) {
@@ -82,7 +89,7 @@ struct DelayLine {
   }
   inline void write(float x) { buf[w] = x; w = (w + 1) & mask; }
   inline float read(float delaySamples) const {
-    float rp = (float)w - delaySamples - 1.f; while (rp < 0) rp += (float)(mask + 1);
+    const float rp = ringPos((float)w - delaySamples - 1.f, (float)(mask + 1));
     int i = (int)rp; float f = rp - i;
     return buf[i & mask] + (buf[(i + 1) & mask] - buf[i & mask]) * f;
   }

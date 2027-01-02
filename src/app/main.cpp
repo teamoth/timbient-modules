@@ -77,6 +77,24 @@ inline void noThrottle(bool thread) {
 // breaks itself: how many more since the last callback? (Asked here, where the stream is sure to be there.) With the SHORT buffer, each break makes it a little longer
 #include <aaudio/AAudio.h>
 static std::atomic<bool> gShortBuf{false};
+// if the sound ever sticks: the sound's thread is asked, by a signal, exactly where it is (a place in libmain.so, looked up in the copy with names kept from the build)
+#include <csignal>
+#include <dlfcn.h>
+#include <pthread.h>
+#include <ucontext.h>
+static std::atomic<pthread_t> gSoundThread{0}; static std::atomic<uintptr_t> gStuckAt{0}, gStuckFrom{0};
+static void whereAmI(int, siginfo_t*, void* uc) {
+#if defined(__aarch64__)
+  const ucontext_t* u = (const ucontext_t*)uc; gStuckFrom.store(u->uc_mcontext.regs[30]); gStuckAt.store(u->uc_mcontext.pc);
+#else
+  (void)uc;
+#endif
+}
+static std::string stuckWhere() {
+  static bool set = false; if (!set) { set = true; struct sigaction a = {}; a.sa_sigaction = whereAmI; a.sa_flags = SA_SIGINFO | SA_RESTART; sigemptyset(&a.sa_mask); sigaction(SIGUSR2, &a, nullptr); }
+  const pthread_t t = gSoundThread.load(); if (!t) return ""; gStuckAt.store(0); pthread_kill(t, SIGUSR2); SDL_Delay(30); const uintptr_t pc = gStuckAt.load(), lr = gStuckFrom.load(); if (!pc) return " (NO ANSWER)";
+  Dl_info d = {}, me = {}; dladdr((void*)&whereAmI, &me); const uintptr_t base = (uintptr_t)me.dli_fbase; char b[80]; const bool in = dladdr((void*)pc, &d) && d.dli_fbase == me.dli_fbase;
+  if (in) std::snprintf(b, sizeof b, " AT %lX", (unsigned long)(pc - base)); else std::snprintf(b, sizeof b, " IN %.20s FROM %lX", d.dli_sname ? d.dli_sname : "?", (unsigned long)(lr - base)); return b; }
 static int phoneBreaks(ma_device* dev) {
   static AAudioStream* was = nullptr; static int seen = 0; AAudioStream* s = (AAudioStream*)dev->aaudio.pStreamPlayback; if (!s) return 0;
   const int n = AAudioStream_getXRunCount(s); if (s != was || n < seen) { was = s; seen = n; return 0; }
@@ -85,6 +103,9 @@ static int phoneBreaks(ma_device* dev) {
 #endif
 static std::atomic<unsigned> gAskedFor{0}; static std::atomic<bool> gWorking{false};   // how many times sound has been asked for; and whether some is being worked out now (the phone's watchdog, below)
 static void audioCallback(ma_device* device, void* output, const void*, ma_uint32 frames) {
+#ifdef __ANDROID__
+  gSoundThread.store(pthread_self(), std::memory_order_relaxed);
+#endif
   gAskedFor.fetch_add(1, std::memory_order_relaxed); struct Busy { Busy() { gWorking.store(true); } ~Busy() { gWorking.store(false); } } working;
   flushDenormals();
 #ifdef _WIN32
@@ -1163,8 +1184,12 @@ int main(int argc, char** argv) {
       static unsigned was = 0; static double lastN = 0, lastLook = 0, told = -99; const double tn = SDL_GetTicks() / 1000.0; const unsigned n = gAskedFor.load(); if (n != was || tn - lastLook > 1) { was = n; lastN = tn; } lastLook = tn;
       if (tn - lastN > 3 && tn - told > 8) { told = tn; char when[16]; { const std::time_t tt = std::time(nullptr); std::strftime(when, sizeof when, "%H:%M:%S", std::localtime(&tt)); }
         const bool stuck = gWorking.load(); std::string what = stuck ? std::string("STUCK IN ") + curEng->at.load() : std::string("STOPPED BY ITSELF");
+#ifdef __ANDROID__
+        if (stuck) what += stuckWhere();
+#endif
         if (!stuck) { sound.stop(); what += sound.start(*curEng, (unsigned)(*curEng).sr) ? ": STARTED AGAIN" : ": COULDN'T START AGAIN"; lastN = tn; }
         SDL_Log("THE SOUND: %s", what.c_str()); dropLog.push_back(std::string(when) + "  " + what); if (dropLog.size() > 12) dropLog.erase(dropLog.begin()); ui.status("THE SOUND: " + what, 8); } }
+    if (PHONE) { static float oddWas = 0; if (const float o = tb::gOddDelay.load(); o != 0 && o != oddWas && oddWas == 0) { oddWas = o; char b[80]; std::snprintf(b, 80, "AN ODD NUMBER IN %s: %.3g", curEng->at.load(), o); SDL_Log("THE SOUND: %s", b); dropLog.push_back(b); ui.status(std::string(b) + ". THE DROPOUT LOG KEEPS IT", 8); } }
     if (PHONE) touch.tick(SDL_GetTicksNS());   // (after all that's come in: on a slow frame, a finger already lifted isn't a long press)
     if (ui.wantFullscreen != ui.isFullscreen) { SDL_SetWindowFullscreen(win, ui.wantFullscreen); ui.isFullscreen = ui.wantFullscreen; }
     if (ui.typing() != texting) { texting = ui.typing(); if (texting) SDL_StartTextInput(win); else SDL_StopTextInput(win); }

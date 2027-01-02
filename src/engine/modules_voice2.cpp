@@ -194,7 +194,7 @@ struct Breath : Poly<BreathV> {
     x.two = hm > 0 && x.f * (hm + 1) <= 15000; if (x.two) { x.b2.set(Biquad::BP, x.f * (hm + 1), q, sr); x.g2 = e[NOISE] * 0.4f * 0.22f * std::sqrt(q); }
     if (x.f > 15000) x.g1 = 0;
   }
-  static inline float rdl(const float* b, int mask, int w, float d) { float rp = (float)w - d; while (rp < 0) rp += mask + 1; const int i = (int)rp; const float f = rp - i; return b[i & mask] + (b[(i + 1) & mask] - b[i & mask]) * f; }
+  static inline float rdl(const float* b, int mask, int w, float d) { const float rp = ringPos((float)w - d, (float)(mask + 1)); const int i = (int)rp; const float f = rp - i; return b[i & mask] + (b[(i + 1) & mask] - b[i & mask]) * f; }
   void voice(BreathV& x, float& l, float& r) override {
     const float dt = 1.f / sr; x.fph += x.fr * dt; if (x.fph >= 1) x.fph -= 1; x.sph += x.f * dt; if (x.sph >= 1) x.sph -= 1;
     if (ty != AIR) {
