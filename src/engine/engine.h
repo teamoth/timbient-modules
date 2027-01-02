@@ -205,7 +205,7 @@ public:
   std::atomic<int> noteLimit{48};
   // what the screen reads back
   std::atomic<float> outPeak{0};
-  std::atomic<float> cpuLoad{0};
+  std::atomic<float> cpuLoad{0}; std::atomic<const char*> at{""};   // at: what's being worked out now (if it ever gets stuck, this says where)
 
   // ---- screen thread API ----
   Module* create(const std::string& type, int id);       // builds a module (allocation happens here, not on the audio thread)

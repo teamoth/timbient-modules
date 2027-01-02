@@ -194,7 +194,7 @@ void Engine::render(float* L, float* R, int n) {
 double wallSeconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 void Engine::block(float* L, float* R, int n) {
-  applyCommands();
+  at.store("A CHANGE", std::memory_order_relaxed); applyCommands();
   // MIDI arriving from the devices: clock ticks become pulses (24 per beat, passed on as eighth notes); the rest is kept for MIDI IN modules
   midiN = 0; midiClock = false;
   for (auto& q : midiInQ) { MidiMsg mm; while (q.pop(mm)) {
@@ -208,7 +208,7 @@ void Engine::block(float* L, float* R, int n) {
   blockNo++;
   std::fill(masterL, masterL + n, 0.f); std::fill(masterR, masterR + n, 0.f);
   auto clock = std::chrono::steady_clock::now();   // (each module's share of the work: read once as each one ends)
-  for (Module* m : order) {
+  for (Module* m : order) { at.store(m->def->name.c_str(), std::memory_order_relaxed);
     struct Lap { std::chrono::steady_clock::time_point& c; Module* m; ~Lap() { const auto t = std::chrono::steady_clock::now(); m->busy += std::chrono::duration<double>(t - c).count(); c = t; } } lap{clock, m};
     const ModuleDef* d = m->def;
     // effective settings: base value plus any modulation cables

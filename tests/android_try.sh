@@ -8,12 +8,13 @@ sleep 45   # (the phone settles first: its home screen can come up over whatever
 front() { adb shell dumpsys window | grep mCurrentFocus | grep -q "$P" || { echo "(brought back to the front)"; adb shell am start -W -n $P/.TimbientActivity > /dev/null; sleep 4; }; }
 adb shell am start -W -n $P/.TimbientActivity; sleep 14; front; alive "after opening"; shot 0-keep; adb shell input keyevent BACK; sleep 1; front; shot 1-open
 # two sessions in its list
-adb push tests/fixtures/web_test.tmbnt /data/local/tmp/a.tmbnt; adb push tests/fixtures/web_test.tmbnt /data/local/tmp/b.tmbnt; adb shell chmod 644 /data/local/tmp/a.tmbnt /data/local/tmp/b.tmbnt
+adb push tests/fixtures/web_test.tmbnt /data/local/tmp/a.tmbnt; adb push tests/fixtures/web_test.tmbnt /data/local/tmp/b.tmbnt; adb push tests/fixtures/phone_many.tmbnt /data/local/tmp/c.tmbnt; adb shell chmod 644 /data/local/tmp/a.tmbnt /data/local/tmp/b.tmbnt /data/local/tmp/c.tmbnt
 adb shell run-as $P find . -maxdepth 4 | head -40
-D="files/Timbient\ Modules/Sessions"; adb shell "run-as $P sh -c 'mkdir -p $D && cat /data/local/tmp/a.tmbnt > $D/first.tmbnt && cat /data/local/tmp/b.tmbnt > $D/second.tmbnt && ls -la $D'"
+D="files/Timbient\ Modules/Sessions"; adb shell "run-as $P sh -c 'mkdir -p $D && cat /data/local/tmp/a.tmbnt > $D/first.tmbnt && cat /data/local/tmp/b.tmbnt > $D/second.tmbnt && cat /data/local/tmp/c.tmbnt > $D/zmany.tmbnt && ls -la $D'"
 S=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${S%x*}; H=${S#*x}; echo "screen $W x $H"
 # where things are, in the app's own pixels (the menus' scale: the screen's width / 250, then a quarter more)
-SC=$(python3 -c "print(max(2, round(min($W,$H)/250))*1.25)"); SB=$(adb shell dumpsys window | grep -o 'type=statusBars frame=\[0,0\]\[[0-9]*,[0-9]*\]' | head -1 | grep -o ',[0-9]*\]$' | tr -d ',]'); SB=${SB:-0}; echo "scale $SC, status bar $SB"
+SC=$(python3 -c "print(max(2, round(min($W,$H)/250))*1.25)"); SB=0; for k in 1 2 3 4 5; do V=$(adb shell dumpsys window | grep -o 'type=statusBars frame=\[0,0\]\[[0-9]*,[0-9]*\]' | grep -o ',[0-9]*\]$' | tr -d ',]' | sort -n | tail -1); [ "${V:-0}" -gt "$SB" ] && SB=$V; [ "$SB" -gt 100 ] && break; sleep 2; done   # (just after it starts, it can give a smaller one)
+echo "scale $SC, status bar $SB"
 tap() { front; local p; p=$(python3 -c "print(int($1*$SC), int($2*$SC+$SB))"); adb shell input swipe $p $p 70; sleep 2; }   # (a finger down for 70 ms)
 tap 12 5; shot 2-add; adb shell input keyevent BACK; sleep 1
 tap 45 5; shot 3-sessions-menu
@@ -37,5 +38,7 @@ adb root > /dev/null 2>&1; sleep 4; adb wait-for-device; adb shell am start-serv
 tap 60 37; sleep 1; shot 9b-carry-on; focus || bad "a tap did not carry on"
 tap 45 5; tap 40 $(python3 -c "print(31+2+13*8+6)"); sleep 3; shot 9c-share; alive "after SHARE"; adb shell ls /data/data/$P/files/share | grep -q "^second.tmbnt" || bad "the shared file has the wrong name"; adb shell input keyevent BACK; sleep 1
 adb shell am start -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://com.timbient.modules.share/second.tmbnt -n $P/.TimbientActivity; sleep 5; shot 9d-shared-in; adb shell "ls -la /data/data/$P/files/Timbient*/Sessions" | tee -a $O/focus.txt; grep -q "second 2.tmbnt" $O/focus.txt || bad "a session shared to it did not come in"; adb shell ls -la /data/data/$P/files/share | tee -a $O/focus.txt; adb shell input keyevent BACK; sleep 1
+adb shell input keyevent BACK; sleep 1; tap 45 5; tap 60 59; tap 29 149; tap 30 274; sleep 6; shot 9e-many; sleep 20; shot 9f-many-later; alive "with many modules"   # (one with a good many kinds of module: the fourth in the list)
+adb logcat -d | grep "THE SOUND:" && bad "the sound stopped"
 adb logcat -d | grep -i "timbient\|SDL/\|libmain\|AAudio\|FATAL" | tail -150 > $O/log.txt
 exit $FAIL

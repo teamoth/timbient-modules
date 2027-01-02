@@ -83,7 +83,9 @@ static int phoneBreaks(ma_device* dev) {
   const int k = n - seen; seen = n; if (k > 0 && gShortBuf.load(std::memory_order_relaxed)) AAudioStream_setBufferSizeInFrames(s, std::min(AAudioStream_getBufferCapacityInFrames(s), AAudioStream_getBufferSizeInFrames(s) + AAudioStream_getFramesPerBurst(s)));
   return k; }
 #endif
+static std::atomic<unsigned> gAskedFor{0}; static std::atomic<bool> gWorking{false};   // how many times sound has been asked for; and whether some is being worked out now (the phone's watchdog, below)
 static void audioCallback(ma_device* device, void* output, const void*, ma_uint32 frames) {
+  gAskedFor.fetch_add(1, std::memory_order_relaxed); struct Busy { Busy() { gWorking.store(true); } ~Busy() { gWorking.store(false); } } working;
   flushDenormals();
 #ifdef _WIN32
   { static thread_local bool done = false; if (!done) { done = true; winperf::noThrottle(true); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL); } }   // (once, on the sound thread)
@@ -1157,6 +1159,12 @@ int main(int argc, char** argv) {
     if (PHONE) { const double tn = SDL_GetTicks() / 1000.0; for (int e : phoneEvents()) turns.event(e, tn); turns.tick(tn, gPhonePeak.exchange(0)); gPhoneGain.store(turns.gain()); ui.phoneNote = turns.note();
       { static double askT = 0; if (!away && tn > askT) { askT = tn + 0.5; for (std::string u = phoneStr("takeFile", ""); !u.empty(); u = phoneStr("takeFile", "")) { std::lock_guard<std::mutex> l(dlgMx); DialogResult r{true, u}; r.target = -11; dlgResults.push_back(r); } } }   // (sessions shared to the app)
       if (!settings.get("keepTold") && !away && tn > 4 && !ui.menuUp() && !ui.br.open && !ui.ask) { settings.set("keepTold", Json::number(1)); saveSettings(); if ((phoneAsk("keepStatus") & 3) != 3) openKeep(); } }
+    if (PHONE && sound.open) {   // the watchdog: no sound asked for in three seconds? Stuck inside a module, it says which; otherwise Android has stopped asking, and the sound is started again
+      static unsigned was = 0; static double lastN = 0, lastLook = 0, told = -99; const double tn = SDL_GetTicks() / 1000.0; const unsigned n = gAskedFor.load(); if (n != was || tn - lastLook > 1) { was = n; lastN = tn; } lastLook = tn;
+      if (tn - lastN > 3 && tn - told > 8) { told = tn; char when[16]; { const std::time_t tt = std::time(nullptr); std::strftime(when, sizeof when, "%H:%M:%S", std::localtime(&tt)); }
+        const bool stuck = gWorking.load(); std::string what = stuck ? std::string("STUCK IN ") + curEng->at.load() : std::string("STOPPED BY ITSELF");
+        if (!stuck) { sound.stop(); what += sound.start(*curEng, (unsigned)(*curEng).sr) ? ": STARTED AGAIN" : ": COULDN'T START AGAIN"; lastN = tn; }
+        SDL_Log("THE SOUND: %s", what.c_str()); dropLog.push_back(std::string(when) + "  " + what); if (dropLog.size() > 12) dropLog.erase(dropLog.begin()); ui.status("THE SOUND: " + what, 8); } }
     if (PHONE) touch.tick(SDL_GetTicksNS());   // (after all that's come in: on a slow frame, a finger already lifted isn't a long press)
     if (ui.wantFullscreen != ui.isFullscreen) { SDL_SetWindowFullscreen(win, ui.wantFullscreen); ui.isFullscreen = ui.wantFullscreen; }
     if (ui.typing() != texting) { texting = ui.typing(); if (texting) SDL_StartTextInput(win); else SDL_StopTextInput(win); }
