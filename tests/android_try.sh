@@ -5,7 +5,7 @@ bad() { echo "WRONG: $1"; FAIL=1; }; shot() { adb exec-out screencap -p > "$O/$1
 adb install -r "$1" || exit 1; adb shell pm grant $P android.permission.POST_NOTIFICATIONS; adb logcat -c
 sleep 45   # (the phone settles first: its home screen can come up over whatever's open)
 front() { adb shell dumpsys window | grep mCurrentFocus | grep -q "$P" || { echo "(brought back to the front)"; adb shell am start -W -n $P/.TimbientActivity > /dev/null; sleep 4; }; }
-adb shell am start -W -n $P/.TimbientActivity; sleep 12; front; alive "after opening"; shot 1-open
+adb shell am start -W -n $P/.TimbientActivity; sleep 14; front; alive "after opening"; shot 0-keep; adb shell input keyevent BACK; sleep 1; front; shot 1-open
 # two sessions in its list
 adb push tests/fixtures/web_test.tmbnt /data/local/tmp/a.tmbnt; adb push tests/fixtures/web_test.tmbnt /data/local/tmp/b.tmbnt; adb shell chmod 644 /data/local/tmp/a.tmbnt /data/local/tmp/b.tmbnt
 adb shell run-as $P find . -maxdepth 4 | head -40
@@ -29,5 +29,11 @@ adb shell dumpsys audio | grep -i "$P\|usage=USAGE_MEDIA" | head -10 | tee $O/au
 adb shell input keyevent HOME; sleep 32; alive "behind the home screen"; shot 6-home; adb shell dumpsys audio | grep -i "usage=USAGE_MEDIA" | grep -q "state:started" || bad "the sound stopped behind the home screen"
 adb shell dumpsys activity services $P | grep -i "isForeground" | head -3
 adb shell am start -n $P/.TimbientActivity; sleep 5; alive "after coming back"; shot 7-back
+# taking turns: a call comes in (silence, then back), PAUSE and PLAY from the notification, and the share menu
+focus() { adb shell dumpsys audio | grep -A4 "Audio Focus stack" | grep -q "$P"; }; focus || bad "it did not ask for the sound"
+adb emu gsm call 5551234; sleep 6; adb shell dumpsys audio | grep -A8 "Audio Focus stack" | head -9 > $O/focus.txt; adb emu gsm cancel 5551234; sleep 5; front; shot 8-after-call; focus || bad "it did not get the sound back after a call"
+adb root > /dev/null 2>&1; sleep 4; adb wait-for-device; adb shell am start-service -n $P/.PlayService -a toggle; sleep 3; front; shot 9-paused; focus && bad "paused, but still holding the sound"
+tap 60 27; sleep 1; shot 9b-carry-on; focus || bad "a tap did not carry on"
+tap 45 5; tap 40 $(python3 -c "print(21+2+13*8+6)"); sleep 3; shot 9c-share; alive "after SHARE"; adb shell ls -la /data/data/$P/files/share | tee -a $O/focus.txt; adb shell input keyevent BACK; sleep 1
 adb logcat -d | grep -i "timbient\|SDL/\|libmain\|AAudio\|FATAL" | tail -150 > $O/log.txt
 exit $FAIL

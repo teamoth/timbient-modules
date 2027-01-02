@@ -245,6 +245,7 @@ public:
   void blendSet(float u) { blendSetTo.store(u); }   // by hand (dragging the bar, a MIDI knob, the Touch Bar): straight to there
   void blendFinish(double seconds) { blendTo.store(seconds); }   // NOW: the rest of the blend in this many seconds
   void blendRelease() { blendSrc.store(nullptr); }              // once it's done and the old engine has been cleared
+  void takeCommands() { applyCommands(); }   // (the sound waiting, on a phone: changes still go in)
   Engine* blending() const { return blendSrc.load(); }
   std::atomic<float> blendAt{-1};   // how far it has got: 0..1 (the screen reads it)
 

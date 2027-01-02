@@ -1,12 +1,20 @@
 package com.timbient.modules;
 
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -22,6 +30,41 @@ public class TimbientActivity extends SDLActivity {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 7001);
         startForegroundService(new Intent(this, PlayService.class));
+    }
+
+    // ---- asked for by the app (phone.h, phoneAsk), each with a number in and a number out ----
+
+    static native void nativePhone(int what);   // told to the app: 1 the sound is ours (again), 2 another app is playing now, 3 dip for a moment, 4 a call, 10 PAUSE or PLAY in the notification
+
+    // Audio focus: Android's way of letting one app play at a time. Asking for it pauses music apps
+    private AudioFocusRequest focus;
+    public int askFocus(int x) {
+        AudioManager am = getSystemService(AudioManager.class);
+        if (focus == null) focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setOnAudioFocusChangeListener(c -> nativePhone(c == AudioManager.AUDIOFOCUS_LOSS ? 2 : c > 0 ? 1 : inCall(0) != 0 ? 4 : 3), new Handler(Looper.getMainLooper())).build();
+        return am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED ? 1 : 0;
+    }
+    public int dropFocus(int x) { if (focus != null) getSystemService(AudioManager.class).abandonAudioFocusRequest(focus); return 0; }
+    public int inCall(int x) { return getSystemService(AudioManager.class).getMode() == AudioManager.MODE_NORMAL ? 0 : 1; }
+    public int setPaused(int p) { runOnUiThread(() -> PlayService.setPaused(p != 0)); return 0; }
+
+    // what keeps it playing behind other apps: 1 notifications are allowed, 2 battery use is Unrestricted
+    public int keepStatus(int x) {
+        return (getSystemService(android.app.NotificationManager.class).areNotificationsEnabled() ? 1 : 0) | (getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()) ? 2 : 0);
+    }
+    public int openKeep(int which) {
+        try { startActivity(which == 1 ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+            : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); return 1; } catch (Exception e) { return 0; }
+    }
+
+    // a file in files/share, sent wherever the share menu says
+    public String shareFile(String name, String unused) {
+        try {
+            Uri u = new Uri.Builder().scheme("content").authority("com.timbient.modules.share").appendPath(name).build();
+            Intent i = new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, u).putExtra(Intent.EXTRA_SUBJECT, name).putExtra(Intent.EXTRA_TITLE, name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.setClipData(ClipData.newRawUri(name, u)); startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); return "ok";
+        } catch (Exception e) { return ""; }
     }
 
     // a file picked in the system's window, copied into dir under its own name: where it is now, or ""

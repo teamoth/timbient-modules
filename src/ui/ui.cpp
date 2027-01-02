@@ -1254,9 +1254,10 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
     const int room = nameEnd - nx0 - 16; while (!t.empty() && Canvas::tw(t + dot) > room) t.pop_back(); if (t.size() < sessionTitle.size() && t.size() > 2) { t.resize(t.size() - 2); t += ".."; }
     if (t.size() >= 3) { const int w = Canvas::tw(t + dot); int x = c.W / 2 - w / 2; x = std::max(nx0 + 8, std::min(x, nameEnd - 8 - w)); c.text(t, x, ny + 3, 4);
       if (sessionChanged) c.rect(x + Canvas::tw(t) + 3, ny + 5, 2, 2, 9); barHits.push_back({x, x + w, [] {}, "SESSION NAME", nrow}); } }
-  if (phone && statusT > 0) { statusT -= dt; const int per = std::max(8, (c.W - 10) / 4); std::vector<std::string> ls(1); std::string w;   // a phone: under the bar, in as many lines as it needs
-    for (char ch : statusMsg + " ") { if (ch != ' ') { w += ch; continue; } if (!ls.back().empty() && (int)(ls.back().size() + 1 + w.size()) > per) ls.emplace_back(); ls.back() += (ls.back().empty() ? "" : " ") + w; w.clear(); }
-    if (!statusMsg.empty()) { const int h = (int)ls.size() * 8 + 4; c.rect(0, TOP + 1, c.W, h, MENU_BG); for (int x = 0; x < c.W; x += 2) c.px(x, TOP + 1 + h, 21); for (size_t i = 0; i < ls.size(); i++) c.text(ls[i], 4, TOP + 4 + (int)i * 8, 17); } }
+  phoneNoteH = 0;
+  if (phone && (statusT > 0 || !phoneNote.empty())) { const std::string said = phoneNote.empty() ? statusMsg : phoneNote + (statusT > 0 && !statusMsg.empty() ? ". " + statusMsg : ""); statusT -= dt; const int per = std::max(8, (c.W - 10) / 4); std::vector<std::string> ls(1); std::string w;   // a phone: under the bar, in as many lines as it needs
+    for (char ch : said + " ") { if (ch != ' ') { w += ch; continue; } if (!ls.back().empty() && (int)(ls.back().size() + 1 + w.size()) > per) ls.emplace_back(); ls.back() += (ls.back().empty() ? "" : " ") + w; w.clear(); }
+    if (!said.empty()) { const int h = (int)ls.size() * 8 + 4; if (!phoneNote.empty()) phoneNoteH = h; c.rect(0, TOP + 1, c.W, h, MENU_BG); for (int x = 0; x < c.W; x += 2) c.px(x, TOP + 1 + h, 21); for (size_t i = 0; i < ls.size(); i++) c.text(ls[i], 4, TOP + 4 + (int)i * 8, 17); } }
   else if (statusT > 0) { statusT -= dt; std::string s = statusMsg; const int room = (nameEnd - nx0 - 4) / 4; if ((int)s.size() > room) s = s.substr(0, std::max(0, room)); c.text(s, nx0 + 4, ny + 3, 17); }
   // the NOTEPAD: drawn as a module is (so it suits every theme), with a title of its own, kept on screen
   if (padOpen) if (UiMod* p = padMod()) {
@@ -1769,6 +1770,7 @@ int Ui::touchKind(float sx, float sy) {
   const int pj = paramAt(u, ly); if (pj >= 0 && d->params[(size_t)pj].opts.empty() && !d->params[(size_t)pj].act && ((lx >= minusX(*u, pj) - 2 && lx < minusX(*u, pj) + 5) || lx >= g.w - 8)) return 2;
   return 0; }
 void Ui::pointerDown(float sx, float sy) {
+  if (phoneNoteH > 0 && !ask && !br.open && !ed.open && !dd && !menuOpen && !tp.open && sy >= TOP + 3 && sy < TOP + phoneNoteH + 4) { if (onPhoneNote) onPhoneNote(); return; }
   stickyUsed = stickyShift == 1 && sy > TOP;   // (the top bar's SHIFT, for one touch: this one, unless it's on the top bar itself)
   hoverT = -1;   // a tap hides the note until the pointer moves on
   lastPX = sx; lastPY = sy;

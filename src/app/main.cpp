@@ -29,6 +29,11 @@
 using namespace tb;
 
 static const char* VERSION = "0.69.0";
+#ifdef TIMBIENT_TRIAL
+static const char* VERSION_SHOWN = TIMBIENT_TRIAL;   // (a trial of the next one: "0.70.0 trial 194")
+#else
+static const char* VERSION_SHOWN = VERSION;
+#endif
 static std::atomic<Engine*> gEngine{nullptr};   // the engine the sound card renders: the session on the screen (while blending, it plays the last one too)
 
 // ---------------- sound ----------------
@@ -85,6 +90,11 @@ static void audioCallback(ma_device* device, void* output, const void*, ma_uint3
 #endif
   using clk = std::chrono::steady_clock; static clk::time_point lastStart; static bool had = false; const clk::time_point t0 = clk::now();
   float* out = (float*)output; static float L[4096], R[4096];
+#ifdef __ANDROID__
+  static float pg = 1; const float pto = gPhoneGain.load(std::memory_order_relaxed), pstep = 2.f / gDropRate.load(std::memory_order_relaxed);   // (half a second from end to end)
+  if (pg <= 0 && pto <= 0) {   // paused: everything waits where it is (changes made on screen still go in)
+    Engine* e = gEngine.load(std::memory_order_acquire); e->takeCommands(); if (Engine* b = e->blending()) b->takeCommands(); e->cpuLoad.store(0, std::memory_order_relaxed); std::fill(out, out + (size_t)frames * 2, 0.f); phoneBreaks(device); return; }
+#endif
   ma_uint32 done = 0;
   while (done < frames) {
     const ma_uint32 n = std::min<ma_uint32>(4096, frames - done);
@@ -92,6 +102,10 @@ static void audioCallback(ma_device* device, void* output, const void*, ma_uint3
     for (ma_uint32 i = 0; i < n; i++) { out[(done + i) * 2] = L[i]; out[(done + i) * 2 + 1] = R[i]; }
     done += n;
   }
+#ifdef __ANDROID__
+  { float pk = 0; for (ma_uint32 i = 0; i < frames; i++) { pg = pg < pto ? std::min(pto, pg + pstep) : std::max(pto, pg - pstep); pk = std::max(pk, std::max(std::fabs(out[i * 2]), std::fabs(out[i * 2 + 1]))); out[i * 2] *= pg; out[i * 2 + 1] *= pg; }
+    if (pk > gPhonePeak.load(std::memory_order_relaxed)) gPhonePeak.store(pk, std::memory_order_relaxed); }
+#endif
   const double period = frames / (double)gDropRate.load(std::memory_order_relaxed), took = std::chrono::duration<double>(clk::now() - t0).count();
 #ifdef __ANDROID__
   (void)had; (void)lastStart; (void)period; (void)took;
@@ -660,10 +674,14 @@ int main(int argc, char** argv) {
   std::function<void(int)> openSessions = [&](int x0) {
     Dropdown d; d.x = x0; d.y = ui.topH + 1;
     d.items = {"NEW EMPTY SESSION", "RESTORE LAST WORK", "OPEN...", "BLEND TO...", "BLEND TO EMPTY", "BLEND LENGTH  " + blendLabel(blendIdx), curFile.empty() ? "SAVE..." : "SAVE  " + fileName(curFile), "SAVE AS..."};
-    if (PHONE) d.items.push_back("COPY TO FILES...");   // (out of the app, to send or keep)
-    if (!store.list.empty()) { d.items.push_back("SAVE THE " + std::to_string(store.list.size()) + " OLD IN-APP SESSIONS AS FILES..."); d.items.push_back("REMOVE THE OLD IN-APP SESSIONS"); }
+    if (PHONE) { d.items.push_back("SHARE..."); d.items.push_back("COPY TO FILES..."); }   // (out of the app: to Drive, an email and so on, or to a folder)
+    if (!PHONE && !store.list.empty()) { d.items.push_back("SAVE THE " + std::to_string(store.list.size()) + " OLD IN-APP SESSIONS AS FILES..."); d.items.push_back("REMOVE THE OLD IN-APP SESSIONS"); }
     d.pick = [&, x0](int i) {
-      if (PHONE && i == 8) { const std::string from = store.dir + "copy.tmbnt"; if (!writeFile(from, sessionFile(serializePatch(ui)))) { ui.status("COULD NOT MAKE THE COPY", 4); return; }
+      if (PHONE && i == 8) {   // SHARE: as it is now, under its own name
+        const std::string dir = std::string(store.dir) + "share/", nm = (curFile.empty() ? withKeyTag("session", (*curEng).key.root.load(), (*curEng).key.scale.load(), (*curEng).tempo.bpm.load()) : fileName(curFile)) + ".tmbnt"; SDL_CreateDirectory(dir.c_str());
+        int n = 0; if (char** old = SDL_GlobDirectory(dir.c_str(), nullptr, 0, &n)) { for (int k = 0; k < n; k++) SDL_RemovePath((dir + old[k]).c_str()); SDL_free(old); }   // (the last one shared)
+        if (!writeFile(dir + nm, sessionFile(serializePatch(ui))) || !phoneShare(nm)) ui.status("COULD NOT SHARE IT", 4); return; }
+      if (PHONE && i == 9) { const std::string from = store.dir + "copy.tmbnt"; if (!writeFile(from, sessionFile(serializePatch(ui)))) { ui.status("COULD NOT MAKE THE COPY", 4); return; }
         SDL_ShowSaveFileDialog(onRecDialog, pendingAdd(pendingRec, {from, true}), win, nullptr, 0, nullptr); ui.status("GIVE IT A NAME ENDING IN .TMBNT", 5); return; }
       if (i <= 2 && blendBusy(true)) return;   // (a new session can't come in halfway through a blend)
       if (i == 3) { pickSession(true); return; }
@@ -767,6 +785,13 @@ int main(int argc, char** argv) {
   // (never set: the size the menus had before ZOOM became the patch's alone, at the zoom you'd chosen, so nothing jumps)
   int menuSize = 100; { const int v = (int)settings.num("menuSize", std::lround(100 * std::pow(2.f, std::max(-18, std::min(18, (int)settings.num("zoom", 0))) / 9.f)));
     int best = 1 << 30; for (int m : MENU_SIZES) if (std::abs(m - v) < best) { best = std::abs(m - v); menuSize = m; } }
+  // ---- a phone: what keeps it playing behind other apps (shown once to begin with, then in SETTINGS) ----
+  std::function<void()> openKeep = [&] {
+    Dropdown d; d.x = 4; d.y = ui.topH + 1; d.title = 0; d.stay = true; d.items = {"TO KEEP PLAYING BEHIND OTHER APPS", "", "", "DONE"};
+    auto fill = [](Dropdown& z) { static Uint64 at = 0; static int st = 0; const Uint64 t = SDL_GetTicks(); if (!at || t > at + 1000) { at = t; st = phoneAsk("keepStatus"); }
+      z.items[1] = st & 1 ? "NOTIFICATIONS  ALLOWED" : "NOTIFICATIONS  OFF: TAP TO ALLOW THEM"; z.items[2] = st & 2 ? "BATTERY  UNRESTRICTED" : "BATTERY  TAP, THEN CHOOSE UNRESTRICTED"; };
+    d.items[2] = std::string(44, ' '); fill(d); if (d.items[2].size() < 44) d.items[2].resize(40, ' '); d.live = fill;
+    d.pick = [&](int i) { if (i == 3) { ui.closeMenus(); return; } if ((i == 1 || i == 2) && !phoneAsk("openKeep", i)) ui.status("COULDN'T OPEN THE PHONE'S SETTINGS", 4); }; ui.openDropdown(d); };
   // ---- SETTINGS menu: key, scale, shared tempo, audio buffer, theme ----
   std::function<void(int)> openSettings = [&](int x0) {
     Dropdown d; d.x = x0; d.y = ui.topH + 1;
@@ -778,9 +803,11 @@ int main(int argc, char** argv) {
     static const std::vector<std::pair<const char*, std::vector<int>>> GROUPS = {{"MUSIC", {0, 1, 2}}, {"SOUND AND MIDI", {4, 5, 3, 6, 11}},
       {"SCREEN", {17, 9, 18, 7, 8, 14, 15}}, {"HELP", {16, 13, 12, 10}}};
     std::vector<int> act; for (auto& g : GROUPS) { d.heads.push_back((int)d.items.size()); d.items.push_back(g.first); act.push_back(-1); for (int k : g.second) { d.items.push_back("  " + lab[k]); act.push_back(k); } }
+    if (PHONE) { d.heads.push_back((int)d.items.size()); d.items.push_back("PHONE"); act.push_back(-1); d.items.push_back("  PLAYING BEHIND OTHER APPS"); act.push_back(99); }
     d.title = -1;
     d.pick = [&, x0, act](int row) {
       const int i = row >= 0 && row < (int)act.size() ? act[row] : -1; if (i < 0) return;
+      if (i == 99) { openKeep(); return; }
       Dropdown q; q.x = x0; q.y = ui.topH + 1;
       if (i == 0) { for (int k = 0; k < 12; k++) q.items.push_back(std::string("KEY ") + KEY_NAMES[k]); q.cur = (*curEng).key.root.load();
         q.pick = [&](int j) { (*curEng).key.root.store(j); ui.status(std::string("KEY ") + KEY_NAMES[j]); dirty = true; saveT = 0.5f; }; }
@@ -841,10 +868,10 @@ int main(int argc, char** argv) {
         auto enc = [](const std::string& v) { std::string o; char b[4]; for (unsigned char ch : v) { if (std::isalnum(ch) || ch == '.' || ch == '-' || ch == '_') o += (char)ch; else { std::snprintf(b, sizeof b, "%%%02X", ch); o += b; } } return o; };
         int midiIns = 0; for (auto& md : ui.midiDevs) if (md.input && md.open) midiIns++;
         const std::string os = std::string(SDL_GetPlatform()) + (sizeof(void*) == 4 ? " 32-bit" : " 64-bit");
-        const std::string url = "https://teamoth.github.io/timbient-modules/#feedback?v=" + enc(VERSION) + "&os=" + enc(os) + "&audio=" + enc(sound.name) + "&buf=" + std::to_string(BUFFERS[sound.bufIdx])
+        const std::string url = "https://teamoth.github.io/timbient-modules/#feedback?v=" + enc(VERSION_SHOWN) + "&os=" + enc(os) + "&audio=" + enc(sound.name) + "&buf=" + std::to_string(BUFFERS[sound.bufIdx])
           + "&rate=" + std::to_string((int)std::lround((*curEng).sr)) + "&midi=" + std::to_string(midiIns);
         SDL_OpenURL(url.c_str()); ui.status("OPENING THE FEEDBACK FORM IN YOUR BROWSER", 3); return; }
-      else if (i == 10) { q.items = {std::string("TIMBIENT MODULES ") + VERSION, "DESIGNED BY TIM MEDLICOTT,", "  BUILT WITH CLAUDE, ANTHROPIC'S AI", "BUILT ON THESE OPEN-SOURCE PROJECTS,", "  EACH USED AS ITS LICENCE ALLOWS:",
+      else if (i == 10) { q.items = {std::string("TIMBIENT MODULES ") + VERSION_SHOWN, "DESIGNED BY TIM MEDLICOTT,", "  BUILT WITH CLAUDE, ANTHROPIC'S AI", "BUILT ON THESE OPEN-SOURCE PROJECTS,", "  EACH USED AS ITS LICENCE ALLOWS:",
           "MI VOICES: MUTABLE INSTRUMENTS' PLAITS,", "RINGS (PLUCK, RESONATOR): MUTABLE INSTRUMENTS' RINGS,", "  BY EMILIE GILLET (MIT LICENCE)", "  NOT MADE BY OR AFFILIATED WITH MUTABLE INSTRUMENTS",
           "E-PIANO: MEASURED FROM A PIANO IN THE VERSILIAN", "  COMMUNITY SAMPLE LIBRARY (PUBLIC DOMAIN)", "SDL 3: WINDOW AND DRAWING", "  BY SAM LANTINGA (ZLIB LICENCE)", "MINIAUDIO: SOUND IN AND OUT", "  BY DAVID REID (PUBLIC DOMAIN / MIT-0)",
           "RTMIDI: MIDI DEVICES", "  BY GARY P. SCAVONE (MIT LICENCE)", "EVERYTHING ELSE WAS WRITTEN FOR TIMBIENT MODULES",
@@ -987,6 +1014,7 @@ int main(int argc, char** argv) {
   int pendingZoom = 0; float pinchAcc = 0, wheelAcc = 0;
   ui.onZoom = [&](int k) { pendingZoom += k; };
 
+  Turns turns; turns.ask = [](const char* w, int x) { return phoneAsk(w, x); }; ui.onPhoneNote = [&] { if (turns.st == Turns::LOST || turns.st == Turns::PAUSED) turns.event(10, SDL_GetTicks() / 1000.0); };   // (taking turns with other apps)
   Touch touch; bool away = false;   // fingers (a phone); away: another app is in front, or the screen is off
   { auto X = [&](float v) { return v / scale; }; touch.kind = [&, X](float x, float y) { return ui.touchKind(X(x), X(y)); }; touch.panning = [&] { return ui.panningNow(); };
     touch.down = [&, X](float x, float y) { ui.shiftHeld = ui.stickyShift > 0; ui.pointerDown(X(x), X(y)); }; touch.move = [&, X](float x, float y) { ui.pointerMove(X(x), X(y)); }; touch.up = [&, X](float x, float y) { ui.pointerUp(X(x), X(y)); };
@@ -1126,6 +1154,8 @@ int main(int argc, char** argv) {
         default: break;
       }
     }
+    if (PHONE) { const double tn = SDL_GetTicks() / 1000.0; for (int e : phoneEvents()) turns.event(e, tn); turns.tick(tn, gPhonePeak.exchange(0)); gPhoneGain.store(turns.gain()); ui.phoneNote = turns.note();
+      if (!settings.get("keepTold") && !away && tn > 4 && !ui.menuUp() && !ui.br.open && !ui.ask) { settings.set("keepTold", Json::number(1)); saveSettings(); if ((phoneAsk("keepStatus") & 3) != 3) openKeep(); } }
     if (PHONE) touch.tick(SDL_GetTicksNS());   // (after all that's come in: on a slow frame, a finger already lifted isn't a long press)
     if (ui.wantFullscreen != ui.isFullscreen) { SDL_SetWindowFullscreen(win, ui.wantFullscreen); ui.isFullscreen = ui.wantFullscreen; }
     if (ui.typing() != texting) { texting = ui.typing(); if (texting) SDL_StartTextInput(win); else SDL_StopTextInput(win); }

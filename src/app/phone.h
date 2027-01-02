@@ -2,10 +2,13 @@
 #pragma once
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <string>
+#include <vector>
 #ifdef __ANDROID__
 #include <jni.h>
 static constexpr bool PHONE = true;
@@ -17,9 +20,25 @@ static std::string phoneImport(const std::string& uri, const std::string& dir) {
     if (env->ExceptionCheck()) env->ExceptionClear(); else if (r) { const char* s = env->GetStringUTFChars(r, nullptr); got = s ? s : ""; env->ReleaseStringUTFChars(r, s); env->DeleteLocalRef(r); }
     env->DeleteLocalRef(a); env->DeleteLocalRef(b); } else env->ExceptionClear();
   env->DeleteLocalRef(cl); env->DeleteLocalRef(act); return got; }
+// what TimbientActivity.java can do: a number in, a number out
+static int phoneAsk(const char* what, int x = 0) {
+  JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv(); jobject act = (jobject)SDL_GetAndroidActivity(); if (!env || !act) return 0; int r = 0;
+  jclass cl = env->GetObjectClass(act); if (jmethodID m = env->GetMethodID(cl, what, "(I)I")) r = env->CallIntMethod(act, m, (jint)x); if (env->ExceptionCheck()) { env->ExceptionClear(); r = 0; }
+  env->DeleteLocalRef(cl); env->DeleteLocalRef(act); return r; }
+static bool phoneShare(const std::string& name) {
+  JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv(); jobject act = (jobject)SDL_GetAndroidActivity(); if (!env || !act) return false; bool ok = false;
+  jclass cl = env->GetObjectClass(act); if (jmethodID m = env->GetMethodID(cl, "shareFile", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;")) { jstring a = env->NewStringUTF(name.c_str()); jstring r = (jstring)env->CallObjectMethod(act, m, a, a);
+    if (env->ExceptionCheck()) env->ExceptionClear(); else if (r) { ok = env->GetStringLength(r) > 0; env->DeleteLocalRef(r); } env->DeleteLocalRef(a); } else env->ExceptionClear();
+  env->DeleteLocalRef(cl); env->DeleteLocalRef(act); return ok; }
+static std::mutex gPhoneMx; static std::vector<int> gPhoneEvs;   // told by Android (nativePhone), on a thread of its own
+extern "C" JNIEXPORT void JNICALL Java_com_timbient_modules_TimbientActivity_nativePhone(JNIEnv*, jclass, jint what) { std::lock_guard<std::mutex> l(gPhoneMx); gPhoneEvs.push_back(what); }
+static std::vector<int> phoneEvents() { std::lock_guard<std::mutex> l(gPhoneMx); std::vector<int> v; v.swap(gPhoneEvs); return v; }
 #else
 static constexpr bool PHONE = false;
 static inline std::string phoneImport(const std::string&, const std::string&) { return ""; }
+static inline int phoneAsk(const char*, int = 0) { return 0; }
+static inline bool phoneShare(const std::string&) { return false; }
+static inline std::vector<int> phoneEvents() { return {}; }
 #endif
 static inline bool isUri(const std::string& p) { return p.compare(0, 10, "content://") == 0; }
 // a file of the app's own, copied out to where the system's window said
@@ -27,6 +46,21 @@ static inline bool phoneExport(const std::string& from, const std::string& uri) 
   SDL_IOStream *a = SDL_IOFromFile(from.c_str(), "rb"), *b = a ? SDL_IOFromFile(uri.c_str(), "wb") : nullptr; bool ok = a && b; std::string buf(1 << 16, '\0');
   while (ok) { const size_t n = SDL_ReadIO(a, &buf[0], buf.size()); if (!n) { ok = SDL_GetIOStatus(a) == SDL_IO_STATUS_EOF; break; } ok = SDL_WriteIO(b, buf.data(), n) == n; }
   if (b && !SDL_CloseIO(b)) ok = false; if (a) SDL_CloseIO(a); return ok; }
+
+// Taking turns with other apps. Nothing is asked for until there's something to hear. Another app starting to play: this one fades out and waits where it is, to
+// be carried on with a tap. An alert or a spoken direction: only a dip (stopping and starting the music for those is heard as pops and gaps). A call: silence, then back
+static std::atomic<float> gPhoneGain{1}, gPhonePeak{0};   // for the sound: where its volume should be (it glides there; at 0 it all waits); and the loudest it's been since last asked
+struct Turns {
+  std::function<int(const char*, int)> ask; enum { FREE, HELD, DIP, CALL, LOST, PAUSED } st = FREE; bool refused = false; double next = 0;
+  void play(double now) { refused = ask("askFocus", 0) == 0; st = refused ? CALL : HELD; next = now + 3; ask("setPaused", 0); }
+  void event(int e, double now) {
+    if (e == 1 && (st == DIP || st == CALL)) { st = HELD; refused = false; } else if (e == 2 && st != PAUSED && st != FREE) { st = LOST; ask("setPaused", 1); }
+    else if (e == 3 && st == HELD) { st = DIP; next = now + 1; } else if (e == 4 && (st == HELD || st == DIP)) { st = CALL; refused = false; }
+    else if (e == 10) { if (st == LOST || st == PAUSED) play(now); else { st = PAUSED; ask("dropFocus", 0); ask("setPaused", 1); } } }
+  void tick(double now, float peak) { if (st == FREE && peak > 0.002f) play(now); else if (st == CALL && refused && now > next) play(now); else if (st == DIP && now > next) { next = now + 1; if (ask("inCall", 0)) st = CALL; } }
+  float gain() const { return st <= HELD ? 1.f : st == DIP ? 0.3f : 0.f; }
+  const char* note() const { return st == LOST ? "PAUSED: ANOTHER APP IS PLAYING. TAP HERE TO CARRY ON" : st == PAUSED ? "PAUSED. TAP HERE TO CARRY ON" : st == CALL ? "QUIET WHILE A CALL OR ANOTHER APP NEEDS THE SOUND" : ""; }
+};
 
 // Fingers. One: a tap, a drag, or (held still) a right-click. Two: move round the patch, and pinch to zoom.
 // The first finger waits a moment before it counts as a press, in case a second is on its way: until it moves, lifts, or has been still for

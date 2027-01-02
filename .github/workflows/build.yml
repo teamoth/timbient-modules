@@ -98,6 +98,7 @@ jobs:
   android:   # the phone: an APK, tried out on a simulated one
     runs-on: ubuntu-latest
     env:
+      TRIAL: ${{ github.ref != 'refs/heads/main' && github.run_number || '' }}   # (a trial says so, with a number of its own)
       HAS_KEY: ${{ secrets.ANDROID_KEY_B64 != '' && secrets.ANDROID_KEY_PASS != '' }}   # its signing key: without it, it's only a trial and isn't released
     steps:
       - uses: actions/checkout@v4
