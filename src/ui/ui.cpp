@@ -1185,8 +1185,8 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
   const int cpuPc = (int)std::lround(cpuShown * 100); char info[64]; if (phone) std::snprintf(info, sizeof info, "AUDIO %d%%", cpuPc); else std::snprintf(info, sizeof info, "MIDI %d  AUDIO %d%%", nIn, cpuPc);   // (how many MIDI inputs are listened to: SETTINGS > MIDI > DEVICES)
   const std::string drops = showDrops && dropouts > 0 ? std::to_string(dropouts) + (dropouts == 1 ? " DROP" : " DROPS") : std::string();   // DROPOUTS since last cleared (a tap clears them)
   const int dw = drops.empty() ? 0 : Canvas::tw(drops) + 8;
-  std::string bA = "BLEND"; const std::string bPs = blendPaused ? "GO" : "PAUSE", bN = "NOW", bK = "CANCEL"; int bBw = 60, bPw = Canvas::tw("100%") + 6;   // (bPw: how far, in percent; room for the widest, so nothing shifts as it counts)
-  auto blendWidth = [&] { return blendAt >= 0 ? (bA.empty() ? 0 : Canvas::tw(bA) + 4) + bBw + 6 + bPw + Canvas::tw(bPs) + 6 + Canvas::tw(bN) + 6 + Canvas::tw(bK) + 12 : 0; }; int blendW = blendWidth();
+  std::string bA = "BLEND"; const std::string bPs = blendPaused ? "GO" : "PAUSE", bN = "NOW", bK = "CANCEL"; int bBw = 60, bPw = Canvas::tw("100%") + 6; const int bg = phone ? 10 : 6;   // (bPw: how far, in percent; room for the widest, so nothing shifts as it counts)
+  auto blendWidth = [&] { return blendAt >= 0 ? (bA.empty() ? 0 : Canvas::tw(bA) + 4) + bBw + 6 + bPw + Canvas::tw(bPs) + bg + Canvas::tw(bN) + bg + Canvas::tw(bK) + 12 : 0; }; int blendW = blendWidth();
   bool open = false; for (auto& u : mods) if (!u->fold) open = true;
   auto shortOf = [](const std::string& l) -> std::string { if (l == "+ ADD") return "+"; if (l == "SESSIONS") return "SESS"; if (l == "SETTINGS") return "SET"; if (l == "NOTEPAD") return "NOTES";
     if (l == "FOLD ALL") return "FOLD"; if (l == "OPEN ALL") return "OPEN"; if (l == "SHIFT ON") return "SHFT+"; if (l == "SHIFT") return "SHFT"; if (l == "FULLSCREEN") return "FULL"; if (l == "WINDOW") return "WIN"; return l; };
@@ -1196,19 +1196,23 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
   auto rightW = [&](bool sh) { return Canvas::tw(sh ? shortOf(fs) : fs) + 4 + (onZoom ? 24 : 0); };
   auto infoTw = [&] { return Canvas::tw(info) + (cpuPc < 10 ? 4 : 0); };   // (room for two figures, so the words don't change as AUDIO goes from 9% to 10%)
   const int infoW = infoTw() + 10 + dw + blendW, minName = std::max(48, std::min(112, Canvas::tw(sessionTitle) + (sessionChanged ? 24 : 16)));   // (room for the name, unless it's a very long one)
-  bool sh = false, two = false; size_t n1 = words.size(); int w2 = 0;   // n1: how many words the first row takes; w2: how wide the rest are, on the second
+  bool sh = false, two = false, three = false; size_t n1 = words.size(); int w2 = 0;   // n1: how many words the first row takes; w2: how wide the rest are, on the second
   if (!viewOnly && leftW(false) + rightW(false) + infoW + minName > c.W) { two = true;
     auto need = [&] { return infoTw() + 10 + dw + blendW; };
     auto split = [&] { n1 = 0; w2 = 0; int w = 3; for (size_t k = 0; k < words.size(); k++) { const int ww = wordW(k, sh); if (n1 == k && w + ww + rightW(sh) <= c.W) { n1++; w += ww; } else w2 += ww; } };   // as many as fit, and the rest go on below
-    split(); if (w2 + need() > c.W - 6) { sh = true; split(); }   // no room for them there either: shorter words
+    split(); three = (phone && c.W < 300) || w2 + need() + minName > c.W - 6;   // no room for them there either: a third row, for the name, or the blend (always, on a phone held upright, so nothing moves about)
+    auto fits2 = [&] { return w2 + (three ? infoTw() + 10 + dw : need()) <= c.W - 6; };   // (with a third row, the second has only MIDI and AUDIO beside its words)
+    if (!fits2()) { if (three) std::snprintf(info, sizeof info, "AUDIO %d%%", cpuPc); if (!fits2()) { sh = true; split(); } }   // shorter words
+    if (three && blendAt >= 0) {   // the blend has the third row to itself, and its bar what's left of it
+      const int rest = blendWidth() - bBw; if (c.W - 2 - rest < 40) bA.clear(); bBw = std::max(30, std::min(160, c.W - 2 - (blendWidth() - bBw))); if (blendWidth() > c.W + 6) bPw = 0; blendW = blendWidth(); }
     // still too narrow for it all: the blend comes first (never left out); MIDI and AUDIO, then the blend, get shorter
-    if (w2 + need() > c.W - 6) std::snprintf(info, sizeof info, "AUDIO %d%%", cpuPc);
-    if (w2 + need() > c.W - 6) std::snprintf(info, sizeof info, "%d%%", cpuPc);
-    if (w2 + need() > c.W - 6) { bA.clear(); bBw = 36; blendW = blendWidth(); }
-    if (w2 + need() > c.W - 6) { bPw = 0; blendW = blendWidth(); } }
-  topH = two ? 20 : 10;
+    if (!fits2()) std::snprintf(info, sizeof info, "AUDIO %d%%", cpuPc);
+    if (!fits2()) std::snprintf(info, sizeof info, "%d%%", cpuPc);
+    if (!three && !fits2()) { bA.clear(); bBw = 36; blendW = blendWidth(); }
+    if (!three && !fits2()) { bPw = 0; blendW = blendWidth(); } }
+  topH = three ? 30 : two ? 20 : 10;
   c.rect(0, 0, c.W, TOP, MENU_BG); for (int x = 0; x < c.W; x += 2) c.px(x, TOP, 21);
-  if (two) for (int x = 0; x < c.W; x += 4) c.px(x, 10, 21);   // (between the rows)
+  if (two) for (int x = 0; x < c.W; x += 4) { c.px(x, 10, 21); if (three) c.px(x, 20, 21); }   // (between the rows)
   int bx = 3, row1 = 3, brow = 0; size_t nb = 0;   // (bx: where the next word goes; row1: where the first row's words end; brow: which row)
   auto btn = [&](const std::string& l0, int col, std::function<void()> fn) { if (nb++ == n1) { row1 = bx; bx = 3; brow = 1; } const std::string l = sh ? shortOf(l0) : l0; c.text(l, bx, brow * 10 + 3, col); barHits.push_back({bx, bx + Canvas::tw(l), fn, l0, brow}); bx += Canvas::tw(l) + 8; };
   if (viewOnly) {   // the web player: the session's name, and how hard the sound is working
@@ -1230,30 +1234,35 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
     const int zx = fx - 24; for (int i = 0; i < 5; i++) c.px(zx + i, 5, 9); for (int i = 0; i < 5; i++) { c.px(zx + 10 + i, 5, 9); c.px(zx + 12, 3 + i, 9); }
     barHits.push_back({zx - 1, zx + 5, [this] { onZoom(-1); }, "ZOOM", 0}); barHits.push_back({zx + 9, zx + 15, [this] { onZoom(1); }, "ZOOM", 0}); ix0 = zx;
   }
-  // MIDI, AUDIO, DROPS and the blend: on the first row's right, or the second row's
-  const int ry = two ? 10 : 0, rr = two ? 1 : 0;   // (their row: its top, and which)
+  // MIDI, AUDIO, DROPS and the blend: on the first row's right, or the second's; the blend on the third if there is one
+  int rr = two ? 1 : 0, ry = rr * 10;   // (their row: its top, and which)
   int ix = (two ? c.W - 4 : ix0 - 10) - Canvas::tw(info) - dw; infoX0 = ix; infoX1 = ix + Canvas::tw(info); infoRow = rr;
   c.text(info, ix, ry + 3, 18);
   if (!viewOnly) { const int ax = infoX1 - Canvas::tw("AUDIO " + std::to_string(cpuPc) + "%"), a0 = std::max(infoX0, ax); barHits.push_back({a0 - 2, infoX1 + 2, [this, a0, ry] { openCpu(a0, ry + 10); }, "AUDIO", rr}); }   // a tap: what each module is using
   if (dw) { const int dx = infoX1 + 8; c.text(drops, dx, ry + 3, 14); barHits.push_back({dx - 2, dx + Canvas::tw(drops) + 2, [this] { dropouts = 0; status(dropLast.empty() ? std::string("DROPOUT COUNT CLEARED") : "LAST: " + dropLast + " (COUNT CLEARED; SETTINGS > DROPOUT LOG HAS THEM ALL)", 5); }, "DROPS", rr}); }
+  if (three) { rr = 2; ry = 20; }
   blendBarX0 = blendBarX1 = 0; blendRow = rr;
   if (blendAt >= 0) {   // BLEND TO: how far it has got, and NOW (finish it in a few seconds) or CANCEL (back to where it came from)
-    int x = ix - blendW; if (x > (two ? row2 - 1 : row1 + 20)) {
+    int x = three ? 4 : ix - blendW; if (x > (three ? 1 : two ? row2 - 1 : row1 + 20)) {
       c.text(bA, x, ry + 3, 4); barHits.push_back({x, x + Canvas::tw(bA), [] {}, "BLEND", rr}); x += Canvas::tw(bA) + 4;
       for (int i = 0; i < bBw; i += 2) c.px(x + i, ry + 6, 21); const int f = (int)std::lround(clampf(blendAt, 0, 1) * bBw); c.rect(x, ry + 5, f, 3, 4);
       c.rect(x + std::min(bBw - 1, f), ry + 3, 1, 7, 9);   // the handle: drag it
       if (learnMod == -1 && std::fmod(blink, 0.6f) < 0.35f) c.frame(x - 2, ry + 1, bBw + 4, 10, 12);   // MIDI LEARN: waiting for a knob
       blendBarX0 = x; blendBarX1 = x + bBw; barHits.push_back({x, x + bBw, [] {}, "BLEND BAR", rr}); x += bBw + 6;
       if (bPw) { const std::string pc = std::to_string((int)std::floor(clampf(blendAt, 0, 1) * 100 + 0.001f)) + "%"; c.text(pc, x + bPw - 6 - Canvas::tw(pc), ry + 3, 4); x += bPw; }   // (never 100 before it's there)
-      c.text(bPs, x, ry + 3, 9); barHits.push_back({x, x + Canvas::tw(bPs), [this] { if (onBlendPause) onBlendPause(); }, "BLEND PAUSE", rr}); x += Canvas::tw(bPs) + 6;
-      c.text(bN, x, ry + 3, 9); barHits.push_back({x, x + Canvas::tw(bN), [this] { if (onBlendNow) onBlendNow(); }, "BLEND NOW", rr}); x += Canvas::tw(bN) + 6;
+      c.text(bPs, x, ry + 3, 9); barHits.push_back({x, x + Canvas::tw(bPs), [this] { if (onBlendPause) onBlendPause(); }, "BLEND PAUSE", rr}); x += Canvas::tw(bPs) + bg;
+      c.text(bN, x, ry + 3, 9); barHits.push_back({x, x + Canvas::tw(bN), [this] { if (onBlendNow) onBlendNow(); }, "BLEND NOW", rr}); x += Canvas::tw(bN) + bg;
       c.text(bK, x, ry + 3, 9); barHits.push_back({x, x + Canvas::tw(bK), [this] { if (onBlendCancel) onBlendCancel(); }, "BLEND CANCEL", rr}); } }
   // the session's name and messages: in the middle of the first row, or of whichever has more room
-  const int end2 = ix - (blendAt >= 0 ? blendW : 0); const bool low = two && end2 - row2 > ix0 - 10 - row1; const int nameEnd = two && !low ? ix0 - 10 : end2, nx0 = low ? row2 : row1, nrow = low ? 1 : 0, ny = nrow * 10;
+  const int end2 = ix - (blendAt >= 0 ? blendW : 0); int nx0 = row1, nameEnd = two ? ix0 - 10 : end2, nrow = 0;
+  if (two && !three && end2 - row2 > nameEnd - nx0) { nx0 = row2; nameEnd = end2; nrow = 1; }
+  if (three) { nx0 = -4; nameEnd = blendAt >= 0 ? -4 : c.W - 4; nrow = 2; }   // (the name: all of the third row, unless there's a blend)
+  if (three && blendAt >= 0 && !phone) { nx0 = row2; nameEnd = infoX0; nrow = 1; }   // (then beside the second row's words)
+  const int ny = nrow * 10;
   if (statusT <= 0 && !sessionTitle.empty()) {   // the session's name, in the middle (shortened if the bar is crowded), a • for unsaved changes
     std::string t = sessionTitle; for (auto& ch : t) ch = (char)std::toupper((unsigned char)ch); const std::string dot = sessionChanged ? "  " : "";   // (room for the dot)
     const int room = nameEnd - nx0 - 16; while (!t.empty() && Canvas::tw(t + dot) > room) t.pop_back(); if (t.size() < sessionTitle.size() && t.size() > 2) { t.resize(t.size() - 2); t += ".."; }
-    if (t.size() >= 3) { const int w = Canvas::tw(t + dot); int x = c.W / 2 - w / 2; x = std::max(nx0 + 8, std::min(x, nameEnd - 8 - w)); c.text(t, x, ny + 3, 4);
+    if (t.size() >= 3) { const int w = Canvas::tw(t + dot); int x = nrow == 2 ? 4 : c.W / 2 - w / 2; x = std::max(nx0 + 8, std::min(x, nameEnd - 8 - w)); c.text(t, x, ny + 3, 4);
       if (sessionChanged) c.rect(x + Canvas::tw(t) + 3, ny + 5, 2, 2, 9); barHits.push_back({x, x + w, [] {}, "SESSION NAME", nrow}); } }
   phoneNoteH = 0;
   if (phone && (statusT > 0 || !phoneNote.empty())) { const std::string said = phoneNote.empty() ? statusMsg : phoneNote + (statusT > 0 && !statusMsg.empty() ? ". " + statusMsg : ""); statusT -= dt; const int per = std::max(8, (c.W - 10) / 4); std::vector<std::string> ls(1); std::string w;   // a phone: under the bar, in as many lines as it needs
@@ -1340,7 +1349,7 @@ std::string Ui::helpAt(float sx, float sy) {
     return "MODULATE " + d->params[j].label + "|" + body; };
   if (menuOpen) { for (auto& it : menuItems) if (sx >= it.x - 1 && sx < it.x + it.w && sy >= it.y - 1 && sy < it.y + 7) return it.type == "#groups" ? helpOther("GROUPS") : helpModule(it.type);   // the ADD menu: what each module is
     if (sy >= TOP) return {}; }
-  if (sy < TOP) { const int row = sy >= 10 ? 1 : 0; for (auto& b : barHits) if (!b.label.empty() && b.row == row && sx >= b.x0 - 2 && sx <= b.x1 + 2) return helpOther(b.label);
+  if (sy < TOP) { const int row = barRow(sy); for (auto& b : barHits) if (!b.label.empty() && b.row == row && sx >= b.x0 - 2 && sx <= b.x1 + 2) return helpOther(b.label);
     return row == infoRow && sx >= infoX0 && sx <= infoX1 ? helpOther("AUDIO") : std::string(); }
   sx *= pz; sy *= pz;   // (from here: the patch, in its canvas's pixels)
   const int wx = (int)sx + viewX, wy = (int)sy + viewY;
@@ -1703,7 +1712,7 @@ bool Ui::tempoDown(float sx, float sy) {   // true if the tap was inside the pan
 }
 
 void Ui::contextAt(float sx, float sy) {
-  if (!ask && !br.open && !ed.open && sy < TOP && (sy >= 10 ? 1 : 0) == blendRow && blendBarX1 > blendBarX0 && sx >= blendBarX0 - 3 && sx <= blendBarX1 + 3) {   // the blend's bar
+  if (!ask && !br.open && !ed.open && sy < TOP && barRow(sy) == blendRow && blendBarX1 > blendBarX0 && sx >= blendBarX0 - 3 && sx <= blendBarX1 + 3) {   // the blend's bar
     dd.reset(); menuOpen = false; Dropdown q; q.items = {"MIDI LEARN: BLEND"}; bool has = false; for (auto& m : midiMaps) if (m.gType == "#app" && m.key == "#blend") has = true;
     if (has) q.items.push_back("FORGET MIDI: BLEND"); q.x = (int)sx + 2; q.y = (int)sy + 4;
     q.pick = [this](int i) { if (i == 0) startLearnBlend(); else if (i == 1) { midiMaps.erase(std::remove_if(midiMaps.begin(), midiMaps.end(), [](const MidiMap& m) { return m.gType == "#app" && m.key == "#blend"; }), midiMaps.end());
@@ -1791,7 +1800,7 @@ void Ui::pointerDown(float sx, float sy) {
   if (tp.open) { if (!tempoDown(sx, sy)) tp.open = false; return; }   // a tap away closes it
   if (br.open) { if (!browserDown(sx, sy)) closeBrowser(); return; }
   if (ed.open) {   // the editor stays open until CLOSE (or Escape); the bar's UNDO and REDO still work under it
-    if (sy < TOP) for (auto& b : barHits) if ((b.label == "UNDO" || b.label == "REDO") && b.row == (sy >= 10 ? 1 : 0) && sx >= b.x0 - 2 && sx <= b.x1 + 2) { b.fn(); return; }
+    if (sy < TOP) for (auto& b : barHits) if ((b.label == "UNDO" || b.label == "REDO") && b.row == barRow(sy) && sx >= b.x0 - 2 && sx <= b.x1 + 2) { b.fn(); return; }
     editorDown(sx, sy); return; }
   if (dd) {   // a tap picks from the open list, or closes it
     auto d0 = std::move(dd); const int r = (int)std::floor((sy - d0->y - 1) / rowH()), col = (int)std::floor((sx - d0->x + 2) / std::max(1, d0->colW)), i = col * d0->rows + r;
@@ -1804,12 +1813,12 @@ void Ui::pointerDown(float sx, float sy) {
   if (menuOpen) { for (auto& it : menuItems) if (sx >= it.x - 1 && sx < it.x + it.w && sy >= it.y - 1 && sy < it.y + 7) {
       addFromMenu(it.type, it.x, it.y); break; }
     menuOpen = false; return; }
-  if (sy < TOP && (sy >= 10 ? 1 : 0) == blendRow && blendBarX1 > blendBarX0 && sx >= blendBarX0 - 3 && sx <= blendBarX1 + 3) {   // the blend's bar: drag it (the blend goes there, and waits)
+  if (sy < TOP && barRow(sy) == blendRow && blendBarX1 > blendBarX0 && sx >= blendBarX0 - 3 && sx <= blendBarX1 + 3) {   // the blend's bar: drag it (the blend goes there, and waits)
     drag.kind = D_BLEND; if (onBlendSet) onBlendSet(clampf((sx - blendBarX0) / (float)(blendBarX1 - blendBarX0), 0, 1)); return; }
   if (phone && sy < TOP + 3) {   // (a finger covers more than a word: the nearest)
-    const int row = sy >= 10 && TOP > 10 ? 1 : 0; const BarHit* best = nullptr; float bd = 9; for (auto& b : barHits) if (b.row == row) { const float q = sx < b.x0 ? b.x0 - sx : sx > b.x1 ? sx - b.x1 : 0; if (q < bd) { bd = q; best = &b; } }
+    const int row = barRow(sy); const BarHit* best = nullptr; float bd = 9; for (auto& b : barHits) if (b.row == row) { const float q = sx < b.x0 ? b.x0 - sx : sx > b.x1 ? sx - b.x1 : 0; if (q < bd) { bd = q; best = &b; } }
     if (best) { auto fn = best->fn; fn(); } return; }
-  if (sy < TOP) { const int row = sy >= 10 ? 1 : 0; for (auto& b : barHits) if (b.row == row && sx >= b.x0 - 2 && sx <= b.x1 + 2) { b.fn(); return; } return; }
+  if (sy < TOP) { const int row = barRow(sy); for (auto& b : barHits) if (b.row == row && sx >= b.x0 - 2 && sx <= b.x1 + 2) { b.fn(); return; } return; }
   if (padAt(sx, sy)) { UiMod* p = padMod(); const Geom g = geom(*p); const int lx = (int)sx - padX, ly = (int)sy - padY;
     if (ly < HEAD) { if (lx >= g.w - 10) { padOpen = false; padDirty = true; return; } drag.kind = D_PADMOVE; drag.sx = sx; drag.sy = sy; drag.vx0 = padX; drag.vy0 = padY; return; }
     if (ly >= g.h - FOOT) { if (lx < 13) { p->fold = !p->fold; padDirty = true; } else if (lx >= g.w - 9 && !p->fold) { drag.kind = D_NOTESIZE; drag.m = p; drag.sx = sx; drag.sy = sy; drag.vx0 = p->noteW; drag.vy0 = p->noteH; } return; }

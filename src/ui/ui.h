@@ -435,7 +435,8 @@ private:
   struct BarHit { int x0, x1; std::function<void()> fn; std::string label; int row = 0; };   // (row: the top bar's first or second)
   friend struct BarPeek;   // (for the tests)
  public:
-  int topH = 10;   // the top bar's height: 10, or 20 when it takes two rows
+  int topH = 10;   // the top bar's height: 10 for each row it takes (up to three)
+  int barRow(float sy) const { return std::max(0, std::min(topH / 10 - 1, (int)(sy / 10))); }
   // ZOOM is the patch's alone: with patchCv set, the modules and cables are drawn there, at the zoom's scale, and the top bar,
   // menus and panels into the canvas draw() is given (clear where there's nothing), at their own. pz: patch pixels per menu pixel
   Canvas* patchCv = nullptr; float pz = 1; int pW = 400, pH = 300;

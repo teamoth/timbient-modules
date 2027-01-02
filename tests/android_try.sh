@@ -17,14 +17,14 @@ SC=$(python3 -c "print(max(2, round(min($W,$H)/250))*1.25)"); SB=$(adb shell dum
 tap() { front; local p; p=$(python3 -c "print(int($1*$SC), int($2*$SC+$SB))"); adb shell input swipe $p $p 70; sleep 2; }   # (a finger down for 70 ms)
 tap 12 5; shot 2-add; adb shell input keyevent BACK; sleep 1
 tap 45 5; shot 3-sessions-menu
-tap 60 $(python3 -c "print(21+2+13*2+6)"); shot 4-open-list
+tap 60 $(python3 -c "print(31+2+13*2+6)"); shot 4-open-list
 echo "$S $SC $SB" > $O/size.txt
 adb shell input keyevent BACK; sleep 1; alive "after the list"
 # OPEN the first of them, then BLEND TO the second (the blend carries on behind the home screen, below)
-tap 45 5; tap 60 49; tap 29 110; tap 30 274; sleep 2; alive "after opening a session"; shot 4b-opened; adb shell "run-as $P grep -o 'clock' files/autosave.json" | grep -q clock || bad "the session did not open"
+tap 45 5; tap 60 59; tap 29 110; tap 30 274; sleep 2; alive "after opening a session"; shot 4b-opened; adb shell "run-as $P grep -o 'clock' files/autosave.json" | grep -q clock || bad "the session did not open"
 adb shell input swipe $((W/2)) $((H/2)) $((W/2)) $((H/2)) 900; sleep 1; shot 4c-long-press; adb shell input keyevent BACK; sleep 1
-tap 6 5; tap 20 51; shot 4d-voices; tap 20 $(python3 -c "print(21+2+13*16+6)"); sleep 1; alive "after adding a voice"; shot 4e-added
-tap 45 5; tap 60 62; tap 29 123; tap 30 274; sleep 5; alive "while blending"; shot 4f-blending
+tap 6 5; tap 20 61; shot 4d-voices; tap 20 $(python3 -c "print(31+2+13*16+6)"); sleep 1; alive "after adding a voice"; shot 4e-added
+tap 45 5; tap 60 72; tap 29 123; tap 30 274; sleep 5; alive "while blending"; shot 4f-blending
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/3)) $((H/2)) 400; sleep 1; shot 5-moved
 adb shell dumpsys audio | grep -i "$P\|usage=USAGE_MEDIA" | head -10 | tee $O/audio.txt; grep -q "state:started" $O/audio.txt || bad "no sound is playing"
 adb shell input keyevent HOME; sleep 32; alive "behind the home screen"; shot 6-home; adb shell dumpsys audio | grep -i "usage=USAGE_MEDIA" | grep -q "state:started" || bad "the sound stopped behind the home screen"
@@ -34,8 +34,8 @@ adb shell am start -n $P/.TimbientActivity; sleep 5; alive "after coming back"; 
 focus() { adb shell dumpsys audio | grep -A4 "Audio Focus stack" | grep -q "$P"; }; focus || bad "it did not ask for the sound"
 adb emu gsm call 5551234; sleep 6; adb shell dumpsys audio | grep -A8 "Audio Focus stack" | head -9 > $O/focus.txt; adb emu gsm cancel 5551234; sleep 5; front; shot 8-after-call; focus || bad "it did not get the sound back after a call"
 adb root > /dev/null 2>&1; sleep 4; adb wait-for-device; adb shell am start-service -n $P/.PlayService -a toggle; sleep 3; front; shot 9-paused; focus && bad "paused, but still holding the sound"
-tap 60 27; sleep 1; shot 9b-carry-on; focus || bad "a tap did not carry on"
-tap 45 5; tap 40 $(python3 -c "print(21+2+13*8+6)"); sleep 3; shot 9c-share; alive "after SHARE"; adb shell ls /data/data/$P/files/share | grep -q "^second.tmbnt" || bad "the shared file has the wrong name"; adb shell input keyevent BACK; sleep 1
+tap 60 37; sleep 1; shot 9b-carry-on; focus || bad "a tap did not carry on"
+tap 45 5; tap 40 $(python3 -c "print(31+2+13*8+6)"); sleep 3; shot 9c-share; alive "after SHARE"; adb shell ls /data/data/$P/files/share | grep -q "^second.tmbnt" || bad "the shared file has the wrong name"; adb shell input keyevent BACK; sleep 1
 adb shell am start -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://com.timbient.modules.share/second.tmbnt -n $P/.TimbientActivity; sleep 5; shot 9d-shared-in; adb shell "ls -la /data/data/$P/files/Timbient*/Sessions" | tee -a $O/focus.txt; grep -q "second 2.tmbnt" $O/focus.txt || bad "a session shared to it did not come in"; adb shell ls -la /data/data/$P/files/share | tee -a $O/focus.txt; adb shell input keyevent BACK; sleep 1
 adb logcat -d | grep -i "timbient\|SDL/\|libmain\|AAudio\|FATAL" | tail -150 > $O/log.txt
 exit $FAIL
