@@ -996,7 +996,7 @@ int main(int argc, char** argv) {
     while (SDL_PollEvent(&ev)) {
       if (PHONE) { const auto t = ev.type;
         if (t == SDL_EVENT_FINGER_DOWN || t == SDL_EVENT_FINGER_MOTION || t == SDL_EVENT_FINGER_UP || t == SDL_EVENT_FINGER_CANCELED) { busyT = 0.6f; const float fx = ev.tfinger.x * pw, fy = ev.tfinger.y * ph; const SDL_FingerID id = ev.tfinger.fingerID;
-          if (t == SDL_EVENT_FINGER_DOWN) touch.onDown(id, fx, fy, ev.tfinger.timestamp); else if (t == SDL_EVENT_FINGER_MOTION) touch.onMove(id, fx, fy); else touch.onUp(id, t == SDL_EVENT_FINGER_CANCELED); held = !touch.f.empty(); continue; }
+          if (t == SDL_EVENT_FINGER_DOWN) touch.onDown(id, fx, fy, SDL_GetTicksNS()); else if (t == SDL_EVENT_FINGER_MOTION) touch.onMove(id, fx, fy); else touch.onUp(id, t == SDL_EVENT_FINGER_CANCELED); held = !touch.f.empty(); continue; }
         if (t == SDL_EVENT_PINCH_BEGIN || t == SDL_EVENT_PINCH_UPDATE || t == SDL_EVENT_PINCH_END) continue;   // (Touch has its own)
         if (t == SDL_EVENT_DID_ENTER_BACKGROUND) { away = true; store.writeAutosave(autosaveData()); dirty = false; } if (t == SDL_EVENT_DID_ENTER_FOREGROUND) { away = false; hidden = false; busyT = 1; }
         if (t == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_AC_BACK) {   // BACK: closes whatever's open; with nothing open, out of the app (which plays on)
