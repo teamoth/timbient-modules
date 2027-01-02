@@ -54,6 +54,7 @@
     ['play', 'restart'].forEach((b) => ($(b).disabled = false));
     msg(note ? note : (fresh ? 'Playing ' + name : 'From the start'), !!note); play();
   }
+  if (/Android/i.test(navigator.userAgent)) $('file').removeAttribute('accept');   // (Android goes by a file's type, and Google Drive doesn't know a .tmbnt's: it would be greyed out)
   $('file').addEventListener('change', (e) => { if (e.target.files[0]) open(e.target.files[0]); e.target.value = ''; });
   const stage = $('stage');
   stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('over'); });

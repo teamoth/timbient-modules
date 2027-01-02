@@ -79,6 +79,9 @@ public:
   bool borders = false;   // THEME > BORDERS: the line round each module
   bool shadows = true;    // THEME > SHADOWS   // THEME > SHADOWS: a drop shadow under each module
   std::string qwKeys[36]; int qwLearn = -1;
+  bool phone = false; int rowH() const { return phone ? 13 : 8; }   // on a phone: taller rows in menus and lists, taps in the top bar go to the nearest word, ADD a list at a time
+  int touchKind(float sx, float sy);   // what a finger there is on: 1 a key or pad (plays at once), 2 a - or + (held, it repeats), 0 anything else
+  bool panningNow() const { return drag.kind == D_PAN; } void addFromMenu(const std::string& type, int x, int y); void phoneAdd(int cat);
   bool touchControls = false; int stickyShift = 0; bool stickyUsed = false;   // TOUCH CONTROLS (a setting): the top bar's SHIFT (1: for the next touch, 2: kept on) and the Tracker's step buttons
   bool hasQwerty() const;      // a QWERTY MIDI that's on: the computer keys play it
   void qwertyUp(int i);        // that key let go (-1: all of them)
@@ -124,6 +127,7 @@ public:
   void openMidiMenu(int x, int y);
   void openMidiDevices(int x, int y);
   void openMidiMonitor(int x, int y);
+  bool menuUp() const { return dd || menuOpen || tp.open; } void closeMenus() { dd.reset(); menuOpen = false; tp.open = false; }
   const Dropdown* openList() const { return dd.get(); }   // the list that's open (for the tests)
   void closeList() { dd.reset(); }           // the list: every mapping, its kind, EVERY SESSION, forget; values back on or off
   Json midiMapsJson(bool global) const;

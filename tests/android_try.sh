@@ -1,0 +1,26 @@
+#!/bin/bash
+# Tries the Android app on the simulated phone: opens it, loads and blends sessions, sends it behind, and keeps pictures of each step
+set -u; P=com.timbient.modules; O=android-try; mkdir -p $O; FAIL=0
+bad() { echo "WRONG: $1"; FAIL=1; }; shot() { adb exec-out screencap -p > "$O/$1.png"; }; alive() { adb shell pidof $P > /dev/null || { bad "not running $1"; adb logcat -d | grep -i -A40 "fatal\|backtrace\|AndroidRuntime" | tail -80; }; }
+adb install -r "$1" || exit 1; adb shell pm grant $P android.permission.POST_NOTIFICATIONS; adb logcat -c
+adb shell am start -W -n $P/.TimbientActivity; sleep 12; alive "after opening"; shot 1-open
+# two sessions in its list
+adb push tests/fixtures/web_test.tmbnt /data/local/tmp/a.tmbnt; adb push tests/fixtures/web_test.tmbnt /data/local/tmp/b.tmbnt; adb shell chmod 644 /data/local/tmp/a.tmbnt /data/local/tmp/b.tmbnt
+adb shell run-as $P find . -maxdepth 4 | head -40
+D="files/Timbient\ Modules/Sessions"; adb shell "run-as $P sh -c 'mkdir -p $D && cat /data/local/tmp/a.tmbnt > $D/first.tmbnt && cat /data/local/tmp/b.tmbnt > $D/second.tmbnt && ls -la $D'"
+S=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${S%x*}; H=${S#*x}; echo "screen $W x $H"
+# where things are, in the app's own pixels (the menus' scale: the screen's width / 250, then a quarter more)
+SC=$(python3 -c "print(max(2, round(min($W,$H)/250))*1.25)"); SB=$(adb shell dumpsys window | grep -o 'type=statusBars frame=\[0,0\]\[[0-9]*,[0-9]*\]' | head -1 | grep -o ',[0-9]*\]$' | tr -d ',]'); SB=${SB:-0}; echo "scale $SC, status bar $SB"
+tap() { adb shell input tap $(python3 -c "print(int($1*$SC), int($2*$SC+$SB))"); sleep 1.5; }
+tap 12 5; shot 2-add; adb shell input keyevent BACK; sleep 1
+tap 45 5; shot 3-sessions-menu
+tap 60 $(python3 -c "print(21+2+13*2+6)"); shot 4-open-list
+echo "$S $SC $SB" > $O/size.txt
+adb shell input keyevent BACK; sleep 1; alive "after the list"
+adb shell input swipe $((W/2)) $((H*3/4)) $((W/3)) $((H/2)) 400; sleep 1; shot 5-moved
+adb shell dumpsys audio | grep -i "$P\|usage=USAGE_MEDIA" | head -10 | tee $O/audio.txt; grep -q "state:started" $O/audio.txt || bad "no sound is playing"
+adb shell input keyevent HOME; sleep 20; alive "behind the home screen"; shot 6-home; adb shell dumpsys audio | grep -i "usage=USAGE_MEDIA" | grep -q "state:started" || bad "the sound stopped behind the home screen"
+adb shell dumpsys activity services $P | grep -i "isForeground" | head -3
+adb shell am start -n $P/.TimbientActivity; sleep 4; alive "after coming back"; shot 7-back
+adb logcat -d | grep -i "timbient\|SDL/\|libmain\|AAudio\|FATAL" | tail -150 > $O/log.txt
+exit $FAIL

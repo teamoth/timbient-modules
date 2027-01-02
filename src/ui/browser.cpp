@@ -39,11 +39,11 @@ void Ui::browseTo(const std::string& dir) {
   if (br.playing >= 0 && onPreview) onPreview(""); br.playing = -1;
   br.dir = dir;
   std::vector<Browser::Entry> all, folders, files;
-  if (!onList || !onList(dir, all)) { br.err = "THIS FOLDER CAN'T BE READ"; if (!parentOf(dir).empty()) br.items.push_back({"..", true}); return; }
+  if (!onList || !onList(dir, all)) { br.err = "THIS FOLDER CAN'T BE READ"; if (!parentOf(dir).empty() && !(phone && br.sessions)) br.items.push_back({"..", true}); return; }
   for (auto& e : all) { if (e.name.empty() || e.name[0] == '.') continue; if (e.folder) folders.push_back(e); else if (br.sessions ? isSession(e.name) : isSound(e.name)) files.push_back(e); }
   auto byName = [](const Browser::Entry& a, const Browser::Entry& b) { return upper(a.name) < upper(b.name); };
   std::sort(folders.begin(), folders.end(), byName); std::sort(files.begin(), files.end(), byName);
-  if (!parentOf(dir).empty()) br.items.push_back({"..", true});
+  if (!parentOf(dir).empty() && !(phone && br.sessions)) br.items.push_back({"..", true});
   br.items.insert(br.items.end(), folders.begin(), folders.end()); br.items.insert(br.items.end(), files.begin(), files.end());
   if (files.empty() && folders.empty()) br.err = br.sessions ? "NO SESSIONS HERE" : "NO SOUND FILES HERE";
   // back in a folder you've looked through: the list where you left it, with the sound you last picked there picked again
@@ -97,19 +97,19 @@ void Ui::drawBrowser(Canvas& c) {
   UiMod* t = byId(br.target);
   std::string title = br.sessions ? (br.blendFirst ? "SESSIONS: BLEND TO" : "SESSIONS: OPEN, OR BLEND TO") : "SOUNDS"; if (t && !br.sessions) title += " FOR " + t->m->def->name + (br.slot >= 0 && t->m->def->type == "sample" && t->m->p[1].load() >= 2 ? " PLACE " + std::to_string(br.slot + 1) : "");
   c.text(title, x + 4, y + 3, 18); c.text("x", x + w - 6, y + 3, 9); c.text(br.wide ? "><" : "<>", x + w - 18, y + 3, 9);   // <>: wider, for long names
-  std::string d = upper(br.dir); const int room = (w - 8) / 4; if ((int)d.size() > room) d = ".." + d.substr(d.size() - room + 2);
+  std::string d = phone && br.sessions ? std::string("ON THIS PHONE") : upper(br.dir); const int room = (w - 8) / 4; if ((int)d.size() > room) d = ".." + d.substr(d.size() - room + 2);
   c.text(d, x + 4, y + 11, 9);
   // the list
-  const int ly = y + 19, lh = h - 19 - 22 - INFO_H; brRows = std::max(1, lh / 8);
+  const int ly = y + 19, lh = h - 19 - 22 - INFO_H; brRows = std::max(1, lh / rowH());
   c.rect(x + 3, ly - 1, w - 6, lh + 1, 21);
   const int first = (int)br.scroll;
-  for (int r = 0; r < brRows && first + r < (int)br.items.size(); r++) { const int i = first + r; const auto& e = br.items[i]; const int ry = ly + r * 8;
-    if (i == br.sel) c.rect(x + 3, ry - 1, w - 6, 8, 18);
+  for (int r = 0; r < brRows && first + r < (int)br.items.size(); r++) { const int i = first + r; const auto& e = br.items[i]; const int ry = ly + r * rowH() + (rowH() - 8) / 2;
+    if (i == br.sel) c.rect(x + 3, ry - 1 - (rowH() - 8) / 2, w - 6, rowH(), 18);
     std::string n = e.name == ".." ? "< UP A FOLDER" : (e.folder ? "> " : "") + upper(br.sessions && !e.folder && isSession(e.name) ? e.name.substr(0, e.name.size() - 6) : e.name); const int nroom = (w - 16) / 4;
     if ((int)n.size() > nroom) { const int tail = std::max(8, nroom * 2 / 5); n = n.substr(0, nroom - tail - 2) + ".." + n.substr(n.size() - tail); }   // long names keep their end, where they differ
     c.text(n, x + 6, ry + 1, i == br.playing ? 4 : e.folder ? 7 : i == br.sel ? 15 : 9);
     if (i == br.playing) { const float at = std::max(0.f, eng->previewAt.load()); c.rect(x + 6, ry + 6, (int)std::lround(at * (w - 14)), 1, 4); } }
-  if (!br.err.empty()) c.text(br.err, x + 6, ly + (int)br.items.size() * 8 + 3, 9);   // under the rows (and clear of UP A FOLDER)
+  if (!br.err.empty()) c.text(br.err, x + 6, ly + (int)br.items.size() * rowH() + 3, 9);   // under the rows (and clear of UP A FOLDER)
   if ((int)br.items.size() > brRows) {   // where you are in a long list
     const int th = std::max(3, lh * brRows / (int)br.items.size()), ty = ly + (int)((lh - th) * br.scroll / std::max(1.f, (float)br.items.size() - brRows));
     for (int yy = ly; yy < ly + lh; yy += 2) c.px(x + w - 5, yy, 21); c.rect(x + w - 6, ty, 3, th, 9); }   // (its track, and a handle to drag)
@@ -149,7 +149,7 @@ void Ui::drawBrowser(Canvas& c) {
   const bool can = br.sel >= 0 && br.sel < (int)br.items.size() && !br.items[br.sel].folder;
   if (br.sessions) {   // BLEND TO: just that; OPEN: OPEN, or BLEND TO. FILE BROWSER...: the system's own window
     if (br.blendFirst) btn(x + 4, 43, "BLEND TO", can ? 4 : 18); else { btn(x + 4, 27, "OPEN", can ? 4 : 18); btn(x + 34, 43, "BLEND TO", can ? 4 : 18); }
-    const int fw = Canvas::tw("FILE BROWSER...") + 8; btn(x + w - fw - 4, fw, "FILE BROWSER...", 9);
+    const int fw = Canvas::tw((phone ? "ADD FROM FILES..." : "FILE BROWSER...")) + 8; btn(x + w - fw - 4, fw, (phone ? "ADD FROM FILES..." : "FILE BROWSER..."), 9);
     c.text(br.blendFirst ? "TAP A SESSION. ENTER BLENDS TO IT" : "TAP A SESSION. ENTER OPENS IT", x + 4, y + h - 9, 18); return; }
   if (br.autoPreview) { c.rect(x + 4, by - 1, 51, 9, 17); c.text("PREVIEW ON", x + 10, by + 1, 15); } else btn(x + 4, 51, "PREVIEW OFF", 9);   // a switch
   btn(x + 58, 35, "LOAD IT", can ? 4 : 21);
@@ -169,11 +169,11 @@ bool Ui::browserDown(float sx, float sy) {   // true if the tap was inside the b
   const int ly = y + 19, lh = h - 19 - 22 - INFO_H;
   if (sy >= ly && sy < ly + lh && sx >= x + w - 10 && (int)br.items.size() > brRows) {   // the handle at the side: dragged, the list follows (a tap there jumps to that place)
     drag.kind = D_BRBAR; drag.n0 = (float)ly; drag.k = lh; browserBarTo(sy); return true; }
-  if (sy >= ly && sy < ly + lh) { drag.kind = D_BROWSE; drag.n0 = br.scroll; drag.k = (int)br.scroll + (int)((sy - ly) / 8); return true; }   // a tap picks; a drag scrolls
+  if (sy >= ly && sy < ly + lh) { drag.kind = D_BROWSE; drag.n0 = br.scroll; drag.k = (int)br.scroll + (int)((sy - ly) / rowH()); return true; }   // a tap picks; a drag scrolls
   const int by = y + h - 19;
-  if (sy >= by - 1 && sy < by + 8) {
+  if (sy >= by - (phone ? 7 : 1) && sy < by + (phone ? 19 : 8)) {
     const bool can = br.sel >= 0 && br.sel < (int)br.items.size() && !br.items[br.sel].folder;
-    if (br.sessions) { const int fw = Canvas::tw("FILE BROWSER...") + 8;
+    if (br.sessions) { const int fw = Canvas::tw((phone ? "ADD FROM FILES..." : "FILE BROWSER...")) + 8;
       if (br.blendFirst) { if (sx >= x + 4 && sx < x + 47 && can) sessionGo(true); }
       else if (sx >= x + 4 && sx < x + 31 && can) sessionGo(false); else if (sx >= x + 34 && sx < x + 77 && can) sessionGo(true);
       if (sx >= x + w - fw - 4 && sx < x + w - 4) { const bool b = br.blendFirst; closeBrowser(); if (onSessionOther) onSessionOther(b); } return true; }

@@ -13,6 +13,7 @@
 #include "audio_files.h"
 #include "../engine/analyse.h"
 #include "midi.h"
+#include "phone.h"
 #include "stage.h"
 #include "../engine/hitwatch.h"
 #include <map>
@@ -119,6 +120,7 @@ struct Sound {
     cfg.playback.format = ma_format_f32; cfg.playback.channels = 2; cfg.sampleRate = rate; cfg.playback.pDeviceID = named ? &id : nullptr;
     cfg.dataCallback = audioCallback; cfg.periodSizeInFrames = (ma_uint32)BUFFERS[bufIdx]; cfg.periods = 3;
     cfg.performanceProfile = bufIdx <= 1 ? ma_performance_profile_low_latency : ma_performance_profile_conservative;
+    cfg.aaudio.usage = ma_aaudio_usage_media; cfg.aaudio.contentType = ma_aaudio_content_type_music;   // Android: music (so it follows the media volume)
     cfg.wasapi.usage = ma_wasapi_usage_pro_audio;   // Windows: the sound thread is Pro Audio work (MMCSS)
     if (ma_device_init(gCtxOk ? &gCtx : nullptr, &cfg, &dev) != MA_SUCCESS) return false;
     gDropArm.store(false); gDropRate.store((float)dev.sampleRate);   // (dropouts counted again once it has settled)
@@ -130,10 +132,10 @@ struct Sound {
 };
 
 // ---------------- results from the system file dialogs (they may arrive on another thread) ----------------
-struct DialogResult { bool open; std::string path; int target = 0, slot = 0; bool folder = false; std::string recFrom; bool recording = false; bool exporting = false, temp = false; };   // exporting: EXPORT WAV (recFrom the sound; temp: made just for this)   // recording: where a just-stopped recording should go (path empty: cancelled)   // target: the module a sound file is for
+struct DialogResult { bool open; std::string path; int target = 0, slot = 0; bool folder = false; std::string recFrom; bool recording = false; bool exporting = false, temp = false, fetched = false; };   // exporting: EXPORT WAV (recFrom the sound; temp: made just for this)   // recording: where a just-stopped recording should go (path empty: cancelled)   // target: the module a sound file is for
 static std::mutex dlgMx; static std::vector<DialogResult> dlgResults;
 static const SDL_DialogFileFilter JSON_FILTER[] = {{"Timbient session", "tmbnt;json;txt"}};
-static void onOpenDialog(void*, const char* const* files, int) { if (files && files[0]) { std::lock_guard<std::mutex> l(dlgMx); dlgResults.push_back({true, files[0]}); } }
+static void onOpenDialog(void*, const char* const* files, int) { if (files && files[0]) { std::lock_guard<std::mutex> l(dlgMx); dlgResults.push_back({true, files[0]}); if (PHONE) for (int i = 1; files[i]; i++) { DialogResult r{true, files[i]}; r.target = -10; dlgResults.push_back(r); } } }   // (on a phone, several at once: the first opens, the rest go into the list)
 // "calm example" in D flat YO at 72 BPM: "calm example (db_yo_72bpm)". A bracket like it already at the end (from an earlier
 // save, with or without its BPM) is replaced, not added to. Lower case, flats as b, F# as #; the scale's name without spaces;
 // the BPM to a tenth when it has one (72.5bpm)
@@ -214,6 +216,8 @@ int main(int argc, char** argv) {
 #endif
   // Mac: fullscreen simply covers the screen (not a Space of its own), so the menu bar never drops down over the top bar
   SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0"); SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_MENU_VISIBILITY, "0");
+  if (PHONE) { SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");   // (carries on behind other apps, so a blend finishes)
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1"); SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0"); }   // BACK comes to the app; fingers are read as fingers (Touch, below)
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) { std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError()); return 1; }
 
   // the app's own folder for sessions, the autosave and settings
@@ -226,17 +230,18 @@ int main(int argc, char** argv) {
   // ---- sound first, so the engine knows the sample rate before any module is built ----
   // two engines: the session on the screen plays in one; BLEND TO loads the next session into the other and fades across
   static Engine engA, engB; Engine* curEng = &engA; gEngine.store(&engA);
+  if (PHONE) { SDL_EnableScreenSaver(); for (auto& d0 : std::initializer_list<std::pair<const char*, double>>{{"buffer", 3}, {"touch", 1}, {"menuSize", 125}, {"zoom", 2}}) if (!settings.get(d0.first)) settings.set(d0.first, Json::number(d0.second)); }   // a phone's own starting settings (and the screen may sleep: the sound goes on)
   static Sound sound; sound.bufIdx = std::max(0, std::min(4, (int)settings.num("buffer", 2))); sound.want = settings.str("outputDevice");
   static Capture capture; float captureT = 0, captureIdle = 0;   // AUDIO IN's input: opened while there's an AUDIO IN (so nothing asks for the microphone until then)
   int rateIdx = std::max(0, std::min(NRATES - 1, (int)settings.num("rate", 0)));
   if (!sound.start(*curEng, RATES[rateIdx]) && !sound.want.empty()) sound.want.clear();   // the chosen output isn't there: the system's
   if (!sound.open && !sound.start(*curEng, RATES[rateIdx]) && !(rateIdx != 0 && sound.start(*curEng, 0))) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Timbient Modules", "Could not open the sound device.", nullptr); return 1; }
 
-  Ui ui(*curEng);
+  Ui ui(*curEng); ui.phone = PHONE;
   static Midi midi(*curEng); midi.alsoSendFrom(engB); midi.start();
   // the app opens to an empty session; RESTORE LAST WORK brings back what was there
   { Json prev; if (store.readAutosave(prev) && prev.get("mods") && prev.get("mods")->a.size() > 1) writeFile(store.path("previous.json"), prev.dump()); }
-  ui.add("out", 300, 30);
+  ui.add("out", PHONE ? 90 : 300, PHONE ? 60 : 30);
 
   bool dirty = false; float saveT = 0;
   // UNDO / REDO: the patch as it was after each change (settled for a moment), up to 60 steps back
@@ -476,14 +481,15 @@ int main(int argc, char** argv) {
   // session format, so a .json session renamed to .tmbnt opens too, and the web version can open a .tmbnt) ----
   std::string curFile;   // the file this session was opened from or last saved to: SAVE writes there
   // SESSIONS: the app's own picker opens in the folder sessions last came from (or went to), else beside the current one, else Documents
-  auto sessionsDir = [&]() -> std::string { std::string d = settings.str("sessionDir");
+  auto sessionsDir = [&]() -> std::string { if (PHONE) { const std::string d = homeDir + "Sessions/"; SDL_CreateDirectory(homeDir.c_str()); SDL_CreateDirectory(d.c_str()); return d; }
+    std::string d = settings.str("sessionDir");
     if (d.empty() && !curFile.empty()) { const size_t sl = curFile.find_last_of("/\\"); if (sl != std::string::npos) d = curFile.substr(0, sl + 1); }
     if (d.empty()) { const char* dc = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS); d = dc ? dc : store.dir; } return d; };
   auto pickSession = [&](bool blend) { ui.openSessions(sessionsDir(), blend); };
   ui.onSessionPick = [&](const std::string& path, bool blend) {   // as the system's window would have answered (the same way in, below)
     const size_t sl = path.find_last_of("/\\"); if (sl != std::string::npos) { settings.set("sessionDir", Json::string(path.substr(0, sl + 1))); saveSettings(); }
     std::lock_guard<std::mutex> l(dlgMx); DialogResult r{true, path}; if (blend) r.target = -2; dlgResults.push_back(r); };
-  ui.onSessionOther = [&](bool blend) { const std::string d = sessionsDir(); SDL_ShowOpenFileDialog(blend ? onBlendDialog : onOpenDialog, nullptr, win, JSON_FILTER, 1, dlgPath(d).c_str(), false); };
+  ui.onSessionOther = [&](bool blend) { const std::string d = sessionsDir(); SDL_ShowOpenFileDialog(blend ? onBlendDialog : onOpenDialog, nullptr, win, PHONE ? nullptr : JSON_FILTER, PHONE ? 0 : 1, dlgPath(d).c_str(), PHONE && !blend); };   // (Android knows nothing of .tmbnt, so it shows every file)
   auto sessionChanged = [&] { return !markSaved && (savedSnap.empty() || (hpos >= 0 && hist[hpos] != savedSnap)); };   // (changed since it was opened, saved or started)
   auto autosaveData = [&] { Json j = serializePatch(ui); j.set("file", Json::string(curFile)); j.set("changed", Json::number(sessionChanged() ? 1 : 0)); return j; };
   auto soundPack = [&](const Json& data) {   // every sound a patch (or a group) uses, packed in base64 (to go inside its file)
@@ -509,6 +515,7 @@ int main(int argc, char** argv) {
       if (tag) fn = withKeyTag(fn, curEng->key.root.load(), curEng->key.scale.load(), curEng->tempo.bpm.load());   // "calm example (db_yo_72bpm)"
       if (fn.empty()) fn = "session"; saveName = fn + ".tmbnt";
       std::string start = saveName; if (!curFile.empty()) { const size_t sl = curFile.find_last_of("/\\"); if (sl != std::string::npos) start = curFile.substr(0, sl + 1) + saveName; }
+      if (PHONE) { const std::string to = sessionsDir() + saveName; if (to != curFile && !readFile(to).empty()) { ui.status("THERE'S A SESSION CALLED THAT ALREADY: TRY ANOTHER NAME", 5); return; } std::lock_guard<std::mutex> l(dlgMx); dlgResults.push_back({false, to}); return; }   // into the app's own list
       SDL_ShowSaveFileDialog(onSaveDialog, nullptr, win, JSON_FILTER, 1, dlgPath(start).c_str()); });
     if (ui.ask) { ui.ask->check = settings.num("keyInName", 0) > 0.5 ? 1 : 0; ui.ask->checkLabel = "ADD KEY, SCALE AND BPM";
       if (!curFile.empty()) { std::string n = fileName(curFile); const size_t dot = n.rfind('.'); if (dot != std::string::npos && dot > 0) n.resize(dot); ui.ask->text = n; } } };   // a saved session: its own name to start from (NEW NAME: a random one)
@@ -633,8 +640,11 @@ int main(int argc, char** argv) {
   std::function<void(int)> openSessions = [&](int x0) {
     Dropdown d; d.x = x0; d.y = ui.topH + 1;
     d.items = {"NEW EMPTY SESSION", "RESTORE LAST WORK", "OPEN...", "BLEND TO...", "BLEND TO EMPTY", "BLEND LENGTH  " + blendLabel(blendIdx), curFile.empty() ? "SAVE..." : "SAVE  " + fileName(curFile), "SAVE AS..."};
+    if (PHONE) d.items.push_back("COPY TO FILES...");   // (out of the app, to send or keep)
     if (!store.list.empty()) { d.items.push_back("SAVE THE " + std::to_string(store.list.size()) + " OLD IN-APP SESSIONS AS FILES..."); d.items.push_back("REMOVE THE OLD IN-APP SESSIONS"); }
     d.pick = [&, x0](int i) {
+      if (PHONE && i == 8) { const std::string from = store.dir + "copy.tmbnt"; if (!writeFile(from, sessionFile(serializePatch(ui)))) { ui.status("COULD NOT MAKE THE COPY", 4); return; }
+        SDL_ShowSaveFileDialog(onRecDialog, pendingAdd(pendingRec, {from, true}), win, nullptr, 0, nullptr); ui.status("GIVE IT A NAME ENDING IN .TMBNT", 5); return; }
       if (i <= 2 && blendBusy(true)) return;   // (a new session can't come in halfway through a blend)
       if (i == 3) { pickSession(true); return; }
       if (i == 4) {   // BLEND TO EMPTY: fade out to nothing but the OUTPUT (and its own undo, as any blend)
@@ -644,7 +654,7 @@ int main(int argc, char** argv) {
         q.pick = [&](int j) { if (j < 1) return; blendIdx = j - 1; settings.set("blendLength", Json::number(blendIdx)); saveSettings(); ui.status(blendIdx == MANUAL ? std::string("BLENDS MOVE ONLY BY HAND") : "BLENDS TAKE " + blendLabel(blendIdx), 2); }; ui.openDropdown(q); return; }
       if (i >= 5) i -= 2;
       if (i == 0) { Dropdown q; q.x = x0; q.y = ui.topH + 1; q.items = {"CLEAR EVERYTHING?", "YES, START EMPTY", "NO, KEEP IT"}; q.title = 0; q.danger = 1;
-        q.pick = [&](int j) { if (j == 1) { ui.clearPatch(); ui.add("out", 300, 30); curFile.clear(); neverSaved = true; markSaved = true; dirty = true; saveT = 0.3f; histDirty = true; histT = 0.1f; ui.status("NEW EMPTY SESSION"); } }; ui.openDropdown(q); return; }
+        q.pick = [&](int j) { if (j == 1) { ui.clearPatch(); ui.add("out", PHONE ? 90 : 300, PHONE ? 60 : 30); curFile.clear(); neverSaved = true; markSaved = true; dirty = true; saveT = 0.3f; histDirty = true; histT = 0.1f; ui.status("NEW EMPTY SESSION"); } }; ui.openDropdown(q); return; }
       if (i == 1) { Json prev; if (Json::parse(readFile(store.path("previous.json")), prev) && prev.get("mods")) { loadData(prev, "YOUR LAST WORK"); curFile = prev.str("file"); neverSaved = curFile.empty(); if (prev.num("changed", 1) > 0.5) { markSaved = false; savedSnap.clear(); } } else ui.status("NOTHING TO RESTORE"); return; }
       if (i == 2) { pickSession(false); return; }
       if (i == 3) { if (curFile.empty()) saveAs(); else if (writeFile(curFile, sessionFile(serializePatch(ui)))) { savedNow(); ui.status("SAVED " + fileName(curFile), 4); } else ui.status("COULD NOT SAVE THE FILE", 4); return; }
@@ -953,6 +963,11 @@ int main(int argc, char** argv) {
   int pendingZoom = 0; float pinchAcc = 0, wheelAcc = 0;
   ui.onZoom = [&](int k) { pendingZoom += k; };
 
+  Touch touch; bool away = false;   // fingers (a phone); away: another app is in front, or the screen is off
+  { auto X = [&](float v) { return v / scale; }; touch.kind = [&, X](float x, float y) { return ui.touchKind(X(x), X(y)); }; touch.panning = [&] { return ui.panningNow(); };
+    touch.down = [&, X](float x, float y) { ui.shiftHeld = ui.stickyShift > 0; ui.pointerDown(X(x), X(y)); }; touch.move = [&, X](float x, float y) { ui.pointerMove(X(x), X(y)); }; touch.up = [&, X](float x, float y) { ui.pointerUp(X(x), X(y)); };
+    touch.menu = [&, X](float x, float y) { ui.contextAt(X(x), X(y)); }; }
+  float panAX = 0, panAY = 0, zoomX = -1, zoomY = -1;
   bool running = true, hidden = false, held = false; float busyT = 1; Uint64 last = SDL_GetTicksNS(), lastLoop = last;
   while (running) {
     const Uint64 tl = SDL_GetTicksNS(); const float ldt = std::min(0.25f, (tl - lastLoop) / 1e9f); lastLoop = tl; busyT -= ldt;
@@ -966,7 +981,8 @@ int main(int argc, char** argv) {
     if (pendingZoom) { const int nz = std::max(-18, std::min(18, zoom + pendingZoom)); pendingZoom = 0;
       if (nz != zoom) { const float base = (float)std::max(2, (int)std::lround(std::min(pw, ph) / 250.f));
         const float s0 = clampf(base * std::pow(2.f, zoom / 9.f), 1, 16), s1 = clampf(base * std::pow(2.f, nz / 9.f), 1, 16);
-        ui.viewX += (int)std::lround(pw / s0 / 2 - pw / s1 / 2); ui.viewY += (int)std::lround(ph / s0 / 2 - ph / s1 / 2);
+        const float zx = zoomX >= 0 ? zoomX : pw / 2.f, zy = zoomX >= 0 ? zoomY : ph / 2.f; zoomX = -1;   // (a pinch: about the fingers)
+        ui.viewX += (int)std::lround(zx / s0 - zx / s1); ui.viewY += (int)std::lround(zy / s0 - zy / s1);
         zoom = nz; settings.set("zoom", Json::number(zoom)); saveSettings(); char b[32]; std::snprintf(b, 32, "ZOOM %d%%", (int)std::lround(std::pow(2.f, zoom / 9.f) * 100)); ui.status(b, 1.5f); } }
     // two scales: the patch's (ZOOM) and the top bar's, menus' and panels' (MENU SIZE), each from the screen's natural one
     { const float base = (float)std::max(2, (int)std::lround(std::min(pw, ph) / 250.f));
@@ -974,8 +990,18 @@ int main(int argc, char** argv) {
     const int W = std::max(64, (int)(pw / scale)), H = std::max(48, (int)(ph / scale));
     const int PW = std::max(64, (int)std::ceil(pw / pscale)), PH = std::max(48, (int)std::ceil(ph / pscale));
     ui.pz = scale / pscale;
+    if (PHONE) { touch.slop = std::min(pw, ph) * 0.012f; touch.tick(SDL_GetTicksNS());
+      touch.pan = [&](float dx, float dy) { panAX += dx / pscale; panAY += dy / pscale; const int ix = (int)panAX, iy = (int)panAY; panAX -= ix; panAY -= iy; ui.viewX -= ix; ui.viewY -= iy; }; touch.zoom = [&](int z, float x, float y) { pendingZoom += z; zoomX = x; zoomY = y; }; }
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
+      if (PHONE) { const auto t = ev.type;
+        if (t == SDL_EVENT_FINGER_DOWN || t == SDL_EVENT_FINGER_MOTION || t == SDL_EVENT_FINGER_UP || t == SDL_EVENT_FINGER_CANCELED) { busyT = 0.6f; const float fx = ev.tfinger.x * pw, fy = ev.tfinger.y * ph; const SDL_FingerID id = ev.tfinger.fingerID;
+          if (t == SDL_EVENT_FINGER_DOWN) touch.onDown(id, fx, fy, SDL_GetTicksNS()); else if (t == SDL_EVENT_FINGER_MOTION) touch.onMove(id, fx, fy); else touch.onUp(id, t == SDL_EVENT_FINGER_CANCELED); held = !touch.f.empty(); continue; }
+        if (t == SDL_EVENT_PINCH_BEGIN || t == SDL_EVENT_PINCH_UPDATE || t == SDL_EVENT_PINCH_END) continue;   // (Touch has its own)
+        if (t == SDL_EVENT_DID_ENTER_BACKGROUND) { away = true; store.writeAutosave(autosaveData()); dirty = false; } if (t == SDL_EVENT_DID_ENTER_FOREGROUND) { away = false; hidden = false; busyT = 1; }
+        if (t == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_AC_BACK) {   // BACK: closes whatever's open; with nothing open, out of the app (which plays on)
+          if (ui.ask) ui.keyEscape(); else if (ui.ed.open) ui.editorKey(27); else if (ui.br.open) ui.closeBrowser(); else if (ui.menuUp()) ui.closeMenus(); else if (ui.isFullscreen) ui.wantFullscreen = false; else SDL_MinimizeWindow(win);
+          busyT = 0.6f; continue; } }
       if (stWin && SDL_GetWindowFromEvent(&ev) == stWin) {   // the stage window: close it, or full screen (a double-click, F or F11; Esc leaves it). Nothing else is played from it
         if (ev.type == SDL_EVENT_MOUSE_MOTION) SDL_HideCursor();   // no pointer over the picture
         if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) stageWant = false;
@@ -1081,6 +1107,15 @@ int main(int argc, char** argv) {
     // files chosen in the system dialogs
     { std::vector<DialogResult> rs; { std::lock_guard<std::mutex> l(dlgMx); rs.swap(dlgResults); }
       for (auto& r : rs) {
+        if (PHONE && !r.open && isUri(r.path)) {   // out to where the system's window said: a recording, an export, or a copy of the session
+          const bool ok = !r.recFrom.empty() && phoneExport(r.recFrom, r.path); ui.status(ok ? "SAVED" : "COULDN'T SAVE THERE", 4); if (r.temp) std::remove(r.recFrom.c_str()); continue; }
+        if (PHONE && r.recording && r.temp) continue;   // (a copy, not wanted after all)
+        if (PHONE && r.open && isUri(r.path)) {   // in from there: sessions into the app's list, sounds just to read
+          const bool ses = r.target == 0 || r.target == -2 || r.target == -10; const std::string dir = ses ? sessionsDir() : store.dir + "imported/"; ui.status("FETCHING IT...", 20);   // (from Google Drive, say, it can take a while: on a thread of its own, and then it comes round again as a file)
+          std::thread([r, dir]() mutable { const std::string p = phoneImport(r.path, dir); r.path = p; r.fetched = true; std::lock_guard<std::mutex> l(dlgMx); dlgResults.push_back(r); }).detach(); continue; }
+        if (PHONE && r.fetched) { ui.status("", 0); const std::string p = r.path; if (p.empty()) { ui.status("THAT FILE COULD NOT BE READ", 5); continue; } const bool ses = r.target == 0 || r.target == -2 || r.target == -10;
+          if (ses && (p.size() < 6 || p.substr(p.size() - 6) != ".tmbnt")) { Json f; const bool good = Json::parse(readFile(p), f) && (f.get("data") || f.get("mods") || f.get("sessions")); if (!good) { std::remove(p.c_str()); ui.status("THAT IS NOT A TIMBIENT SESSION", 5); continue; } const size_t dt = p.rfind('.'), sl = p.find_last_of('/'); const std::string q = (dt != std::string::npos && dt > sl ? p.substr(0, dt) : p) + ".tmbnt"; if (std::rename(p.c_str(), q.c_str()) == 0) r.path = q; } }
+        if (r.target == -10) continue;
         if (r.recording) {   // a recording: moved where it was asked to go, or left in Documents / Timbient Modules / Recordings
           std::string nm = r.recFrom.substr(r.recFrom.find_last_of("/\\") + 1); for (auto& ch : nm) ch = (char)std::toupper((unsigned char)ch);
           if (r.path.empty() || r.path == r.recFrom) { ui.status("KEPT " + nm + " IN DOCUMENTS / TIMBIENT MODULES / RECORDINGS", 6); continue; }
@@ -1187,7 +1222,7 @@ int main(int argc, char** argv) {
     if (histDirty) { histT -= ldt; if (histT <= 0) { snapshot(); histDirty = false; } }
     // draw only when it's time: never while the window can't be seen; at the chosen rate when idle; at full speed while you work
     { const bool lensOn = ui.hasLens() || ui.hasScenes(), stageOn = lensOn || stWin != nullptr || findStage(ui.mods) != nullptr;   // a video playing (in the stage window or a STAGE module): at least 30 times a second, even with this window hidden
-      const float every = hidden && !stWin ? (lensOn ? 1.f / 30 : 1e9f) : (busyT > 0 || held || ui.typing()) ? 0.f : stageOn ? std::min(1.f / 30, 1.f / FPS[fpsIdx]) : 1.f / FPS[fpsIdx], since = (SDL_GetTicksNS() - last) / 1e9f;
+      const float every = away ? 1e9f : hidden && !stWin ? (lensOn ? 1.f / 30 : 1e9f) : (busyT > 0 || held || ui.typing()) ? 0.f : stageOn ? std::min(1.f / 30, 1.f / FPS[fpsIdx]) : 1.f / FPS[fpsIdx], since = (SDL_GetTicksNS() - last) / 1e9f;
       if (since < every) { SDL_WaitEventTimeout(nullptr, (Sint32)std::max(1.f, std::min(100.f, (every - since) * 1000))); continue; } }
     const Uint64 now = SDL_GetTicksNS(); const float dt = std::min(0.1f, (now - last) / 1e9f); last = now;
     if (W != canvas.W || H != canvas.H) canvas.resize(W, H);
@@ -1305,5 +1340,6 @@ int main(int argc, char** argv) {
   { std::lock_guard<std::mutex> l(job.mx); job.stop = true; job.cv.notify_one(); } if (infoThread.joinable()) infoThread.join();
   stageRec.stop(); stageClose(); vids.clear(); if (cam.c) SDL_CloseCamera(cam.c);
   SDL_DestroyTexture(tex); SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); SDL_Quit();
+  if (PHONE) std::_Exit(0);   // (Android would keep what's left of it, and start the next one on top)
   return 0;
 }

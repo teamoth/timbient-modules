@@ -1214,7 +1214,7 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
     if ((int)t.size() > room) t = t.substr(0, std::max(0, room)); c.text(t, 3, 3, 9); c.text(inf, c.W - Canvas::tw(inf) - 4, 3, 18);
     if (statusT > 0) statusT -= dt; c.ink = nullptr; c.textInk = nullptr; return; }
   (void)fsOn;
-  btn("+ ADD", 4, [this] { menuOpen = !menuOpen; dd.reset(); });
+  btn("+ ADD", 4, [this] { if (phone) { phoneAdd(-1); return; } menuOpen = !menuOpen; dd.reset(); });
   for (auto& b : bar) { const int x0 = nb == n1 ? 3 : bx; auto fn = b.fn; btn(b.label, b.col, [fn, x0] { fn(x0); }); }
   btn(open ? "FOLD ALL" : "OPEN ALL", 9, [this, open] { for (auto& u : mods) u->fold = open; changed(); });
   if (touchControls) btn(stickyShift == 2 ? "SHIFT ON" : "SHIFT", stickyShift ? 4 : 9, [this] { stickyShift = (stickyShift + 1) % 3;   // a tap: SHIFT for the next touch; again: kept on; again: off
@@ -1281,11 +1281,11 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
     if (dd->live) dd->live(*dd);
     // a long list wraps into columns so it always fits on screen
     int cw = 0; for (auto& it : dd->items) cw = std::max(cw, Canvas::tw(it)); cw += dd->sw.empty() ? 8 : 16;
-    const int n = (int)dd->items.size(), rowsFit = std::max(1, (c.H - TOP - 8) / 8), cols = (n + rowsFit - 1) / rowsFit, rows = (n + cols - 1) / cols;
-    const int w = cw * cols, h = rows * 8 + 4;
+    const int n = (int)dd->items.size(), RH = rowH(), rowsFit = std::max(1, (c.H - TOP - 8) / RH), cols = (n + rowsFit - 1) / rowsFit, rows = (n + cols - 1) / cols;
+    const int w = cw * cols, h = rows * RH + 4;
     dd->x = std::max(2, std::min(dd->x, c.W - w)); dd->y = std::max(TOP + 1, std::min(dd->y, c.H - h - 1)); dd->w = w; dd->rows = rows; dd->colW = cw;
     c.rect(dd->x, dd->y + 2, w, h, 26); c.rect(dd->x - 2, dd->y, w, h, MENU_BG); c.frame(dd->x - 2, dd->y, w, h, 21);
-    for (int i = 0; i < n; i++) { const int cx = dd->x + (i / rows) * cw, y = dd->y + 2 + (i % rows) * 8; if (i == dd->cur) c.rect(cx - 1, y - 1, cw - 2, 7, 21);
+    for (int i = 0; i < n; i++) { const int cx = dd->x + (i / rows) * cw, y = dd->y + 2 + (i % rows) * RH + (RH - 8) / 2; if (i == dd->cur) c.rect(cx - 1, y - 1, cw - 2, 7, 21);
       const int sw = i < (int)dd->sw.size() ? dd->sw[i] : -1, tx = dd->sw.empty() ? cx + 1 : cx + 9;   // a colour swatch in front, in the theme menus
       if (sw >= 0) { c.rect(cx + 1, y, 6, 5, sw); c.frame(cx + 1, y, 6, 5, 21); }
       c.text(dd->items[i], tx, y, dd->isHead(i) ? 18 : i == dd->danger ? 14 : i == dd->cur ? 4 : 9); }
@@ -1751,6 +1751,19 @@ void Ui::contextAt(float sx, float sy) {
   Dropdown q; for (auto& e : it) q.items.push_back(e.first); q.x = (int)sx + 2; q.y = (int)sy + 2;
   q.pick = [it](int i) { if (i >= 0 && i < (int)it.size()) it[i].second(); }; openDropdown(q);
 }
+void Ui::addFromMenu(const std::string& type, int x, int y) { if (type == "#groups") { menuOpen = false; if (onGroups) onGroups(x, y + 8); return; }
+  UiMod* u = add(type, viewX + (phone ? 12 : 120) + (int)(std::rand() % 40), viewY + pTop() + 20 + (int)(std::rand() % 30)); if (u) { const auto f = lastFolds.find(type); if (f != lastFolds.end()) u->secFold = f->second; } if (u && u->m->turns) { std::set<int> used; for (auto& o : mods) if (o.get() != u && o->m->turns) used.insert((int)std::lround(sixV(*o, "group"))); int g = 1; while (g < 4 && used.count(g)) g++; set(u, "group", (float)g); }   /* KNOBS: the next 16 */ if (u) status("ADDED " + u->m->def->name); changed(); }
+void Ui::phoneAdd(int cat) {   // ADD on a phone: first which kind, then which module
+  Dropdown q; q.x = 2; q.y = TOP + 1; std::vector<std::string> types;
+  if (cat < 0) { q.items = {"ADD"}; q.title = 0; for (auto& m : MENU) q.items.push_back(m.first + "..."); if (onGroups) q.items.push_back("GROUPS..."); q.pick = [this](int i) { if (i >= 1 && i <= (int)MENU.size()) phoneAdd(i - 1); else if (i > (int)MENU.size()) addFromMenu("#groups", 2, TOP); }; openDropdown(q); return; }
+  std::vector<const ModuleDef*> v; for (auto& t : MENU[(size_t)cat].second) if (const ModuleDef* d = findDef(t)) v.push_back(d); std::sort(v.begin(), v.end(), [](const ModuleDef* a, const ModuleDef* b) { return a->name < b->name; });
+  q.items = {MENU[(size_t)cat].first}; q.title = 0; for (auto* d : v) { q.items.push_back(d->name); types.push_back(d->type); } q.pick = [this, types](int i) { if (i >= 1 && i <= (int)types.size()) addFromMenu(types[(size_t)i - 1], 2, TOP); }; openDropdown(q); }
+int Ui::touchKind(float sx, float sy) {
+  if (ask || br.open || ed.open || dd || menuOpen || tp.open || sy < TOP || padAt(sx, sy)) return 0; const int wx = (int)(sx * pz) + viewX, wy = (int)(sy * pz) + viewY; if (jackAt(wx, wy).u) return 0;
+  int lx, ly; UiMod* u = hit(wx, wy, lx, ly); if (!u || u->fold) return 0; const Geom g = geom(*u); const ModuleDef* d = u->m->def;
+  if (visOf(d) && ly >= g.vy && ly < g.vy + g.vh && (d->type == "keys" || d->type == "qwerty")) return 1;
+  const int pj = paramAt(u, ly); if (pj >= 0 && d->params[(size_t)pj].opts.empty() && !d->params[(size_t)pj].act && ((lx >= minusX(*u, pj) - 2 && lx < minusX(*u, pj) + 5) || lx >= g.w - 8)) return 2;
+  return 0; }
 void Ui::pointerDown(float sx, float sy) {
   stickyUsed = stickyShift == 1 && sy > TOP;   // (the top bar's SHIFT, for one touch: this one, unless it's on the top bar itself)
   hoverT = -1;   // a tap hides the note until the pointer moves on
@@ -1774,7 +1787,7 @@ void Ui::pointerDown(float sx, float sy) {
     if (sy < TOP) for (auto& b : barHits) if ((b.label == "UNDO" || b.label == "REDO") && b.row == (sy >= 10 ? 1 : 0) && sx >= b.x0 - 2 && sx <= b.x1 + 2) { b.fn(); return; }
     editorDown(sx, sy); return; }
   if (dd) {   // a tap picks from the open list, or closes it
-    auto d0 = std::move(dd); const int r = (int)std::floor((sy - d0->y - 1) / 8), col = (int)std::floor((sx - d0->x + 2) / std::max(1, d0->colW)), i = col * d0->rows + r;
+    auto d0 = std::move(dd); const int r = (int)std::floor((sy - d0->y - 1) / rowH()), col = (int)std::floor((sx - d0->x + 2) / std::max(1, d0->colW)), i = col * d0->rows + r;
     const bool hit = sx >= d0->x - 2 && sx < d0->x - 2 + d0->w && r >= 0 && r < d0->rows && i >= 0 && i < (int)d0->items.size() && i != d0->title && (d0->isHead(i) == false || i == d0->title2);
     if (!hit && sx >= d0->x - 2 && sx < d0->x - 2 + d0->w && r >= 0 && r < d0->rows && i >= 0 && i < (int)d0->items.size() && !d0->heads.empty() && d0->isHead(i) && i != d0->title2) { dd = std::move(d0); return; }   // a heading: nothing (the list stays)
     if (hit && d0->stay) { d0->cur = i; auto pk = d0->pick; dd = std::move(d0); if (pk) pk(i); return; }   // stays open: try another, tap away when done
@@ -1782,11 +1795,13 @@ void Ui::pointerDown(float sx, float sy) {
     return;
   }
   if (menuOpen) { for (auto& it : menuItems) if (sx >= it.x - 1 && sx < it.x + it.w && sy >= it.y - 1 && sy < it.y + 7) {
-      if (it.type == "#groups") { menuOpen = false; if (onGroups) onGroups(it.x, it.y + 8); return; }
-      UiMod* u = add(it.type, viewX + 120 + (int)(std::rand() % 40), viewY + pTop() + 20 + (int)(std::rand() % 30)); if (u) { const auto f = lastFolds.find(it.type); if (f != lastFolds.end()) u->secFold = f->second; } if (u && u->m->turns) { std::set<int> used; for (auto& o : mods) if (o.get() != u && o->m->turns) used.insert((int)std::lround(sixV(*o, "group"))); int g = 1; while (g < 4 && used.count(g)) g++; set(u, "group", (float)g); }   /* KNOBS: the next 16 */ if (u) status("ADDED " + u->m->def->name); changed(); break; }
+      addFromMenu(it.type, it.x, it.y); break; }
     menuOpen = false; return; }
   if (sy < TOP && (sy >= 10 ? 1 : 0) == blendRow && blendBarX1 > blendBarX0 && sx >= blendBarX0 - 3 && sx <= blendBarX1 + 3) {   // the blend's bar: drag it (the blend goes there, and waits)
     drag.kind = D_BLEND; if (onBlendSet) onBlendSet(clampf((sx - blendBarX0) / (float)(blendBarX1 - blendBarX0), 0, 1)); return; }
+  if (phone && sy < TOP + 3) {   // (a finger covers more than a word: the nearest)
+    const int row = sy >= 10 && TOP > 10 ? 1 : 0; const BarHit* best = nullptr; float bd = 9; for (auto& b : barHits) if (b.row == row) { const float q = sx < b.x0 ? b.x0 - sx : sx > b.x1 ? sx - b.x1 : 0; if (q < bd) { bd = q; best = &b; } }
+    if (best) { auto fn = best->fn; fn(); } return; }
   if (sy < TOP) { const int row = sy >= 10 ? 1 : 0; for (auto& b : barHits) if (b.row == row && sx >= b.x0 - 2 && sx <= b.x1 + 2) { b.fn(); return; } return; }
   if (padAt(sx, sy)) { UiMod* p = padMod(); const Geom g = geom(*p); const int lx = (int)sx - padX, ly = (int)sy - padY;
     if (ly < HEAD) { if (lx >= g.w - 10) { padOpen = false; padDirty = true; return; } drag.kind = D_PADMOVE; drag.sx = sx; drag.sy = sy; drag.vx0 = padX; drag.vy0 = padY; return; }
@@ -2064,7 +2079,7 @@ void Ui::pointerMove(float sx, float sy) {
   else if (drag.kind == D_TEMPO) { const float tx = tp.x + 17.f, tw = TPW - 34.f; const float b = roundBpm(20 + clampf((sx - tx) / (tw - 1), 0, 1) * 220); if (b != roundBpm(eng->tempo.bpm.load())) { eng->tempo.bpm.store(b); status("SHARED TEMPO " + bpmText(b) + " BPM", 1.5f); } }
   else if (drag.kind == D_EDIT) editorMove(sx, sy);
   else if (drag.kind == D_BRBAR) browserBarTo(sy);
-  else if (drag.kind == D_BROWSE) { if (std::fabs(sy - drag.sy) > 2) drag.moved = true; if (drag.moved) { br.scroll = drag.n0; browserScroll(-(sy - drag.sy) / 8); } }
+  else if (drag.kind == D_BROWSE) { if (std::fabs(sy - drag.sy) > 2) drag.moved = true; if (drag.moved) { br.scroll = drag.n0; browserScroll(-(sy - drag.sy) / rowH()); } }
   else if (drag.kind == D_XFADE) { const Geom g = geom(*drag.m); const float x = (float)(wx - drag.m->x - 3); const float v = clampf((x - 6) / (g.w - 6 - 12), 0, 1);
     drag.m->m->p[drag.m->m->def->paramIndex("fade")].store(v); char b[32]; std::snprintf(b, 32, "FADE  A %d / B %d", (int)std::lround((1 - v) * 100), (int)std::lround(v * 100)); status(b, 1); }
   else if (drag.kind == D_KNOB && drag.m) { const float by = ((sx - drag.sx) - (sy - drag.sy)) / 90.f; if (std::fabs(by) > 0.01f) drag.moved = true; if (drag.moved) { kTapT = -9; drag.m->lit[drag.k] = 0.8f; for (auto& f : kFrom) if (UiMod* t = byId(f.first.first)) knobPut(*t, f.first.second, clampf(f.second + by, 0, 1)); } }   // KNOBS: up or right, or down or left

@@ -7,10 +7,13 @@ on:
     branches: [main]
     paths: ['**', '!**.md', 'web/home.md']   # (editing the README or CREDITS alone doesn't need a build; the home page's words do)
   workflow_dispatch:
+    inputs:
+      only_android: { description: 'Only the Android app', type: boolean, default: false }
 permissions:
   contents: write
 jobs:
   build:
+    if: ${{ !inputs.only_android }}
     strategy:
       fail-fast: false
       matrix:
@@ -92,7 +95,46 @@ jobs:
         with:
           name: timbient-${{ matrix.name }}
           path: Timbient-Modules-*
+  android:   # the phone: an APK, tried out on a simulated one
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Build the APK
+        env:
+          ANDROID_KEY_B64: ${{ secrets.ANDROID_KEY_B64 }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build zip
+          tools/build_android.sh Timbient-Modules-Android.apk arm64-v8a
+      - name: "One for the simulated phone (never published)"
+        run: DEBUGGABLE=1 tools/build_android.sh try.apk x86_64
+      - name: Let the simulated phone use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: "Test: it opens, plays, blends, and plays on behind other apps"
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash tests/android_try.sh try.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-try
+          path: android-try
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk   # (not "timbient-": not in the release until it has a key of its own)
+          path: Timbient-Modules-Android.apk
   web:
+    if: ${{ !inputs.only_android }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
