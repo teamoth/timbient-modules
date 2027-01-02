@@ -1181,7 +1181,7 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
   // or zoomed in), there's a second row below: for MIDI, AUDIO and the blend, the session's name, and any words the first has no room for; then the words get shorter too
   const bool fsOn = !viewOnly; const std::string fs = isFullscreen ? "WINDOW" : "FULLSCREEN";
   int nIn = 0; for (auto& d : midiDevs) if (d.input && d.open) nIn++;
-  const int cpuPc = (int)std::lround(eng->cpuLoad.load() * 100); char info[64]; std::snprintf(info, sizeof info, "MIDI %d  AUDIO %d%%", nIn, cpuPc);   // (how many MIDI inputs are listened to: SETTINGS > MIDI > DEVICES)
+  const int cpuPc = (int)std::lround(eng->cpuLoad.load() * 100); char info[64]; if (phone) std::snprintf(info, sizeof info, "AUDIO %d%%", cpuPc); else std::snprintf(info, sizeof info, "MIDI %d  AUDIO %d%%", nIn, cpuPc);   // (how many MIDI inputs are listened to: SETTINGS > MIDI > DEVICES)
   const std::string drops = showDrops && dropouts > 0 ? std::to_string(dropouts) + (dropouts == 1 ? " DROP" : " DROPS") : std::string();   // DROPOUTS since last cleared (a tap clears them)
   const int dw = drops.empty() ? 0 : Canvas::tw(drops) + 8;
   std::string bA = "BLEND"; const std::string bPs = blendPaused ? "GO" : "PAUSE", bN = "NOW", bK = "CANCEL"; int bBw = 60, bPw = Canvas::tw("100%") + 6;   // (bPw: how far, in percent; room for the widest, so nothing shifts as it counts)
@@ -1193,10 +1193,11 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
   auto wordW = [&](size_t k, bool sh) { return Canvas::tw(sh ? shortOf(words[k]) : words[k]) + 8; };
   auto leftW = [&](bool sh) { int w = 3; for (size_t k = 0; k < words.size(); k++) w += wordW(k, sh); return w; };
   auto rightW = [&](bool sh) { return Canvas::tw(sh ? shortOf(fs) : fs) + 4 + (onZoom ? 24 : 0); };
-  const int infoW = Canvas::tw(info) + 10 + dw + blendW, minName = std::max(48, std::min(112, Canvas::tw(sessionTitle) + (sessionChanged ? 24 : 16)));   // (room for the name, unless it's a very long one)
+  auto infoTw = [&] { return Canvas::tw(info) + (cpuPc < 10 ? 4 : 0); };   // (room for two figures, so the words don't change as AUDIO goes from 9% to 10%)
+  const int infoW = infoTw() + 10 + dw + blendW, minName = std::max(48, std::min(112, Canvas::tw(sessionTitle) + (sessionChanged ? 24 : 16)));   // (room for the name, unless it's a very long one)
   bool sh = false, two = false; size_t n1 = words.size(); int w2 = 0;   // n1: how many words the first row takes; w2: how wide the rest are, on the second
   if (!viewOnly && leftW(false) + rightW(false) + infoW + minName > c.W) { two = true;
-    auto need = [&] { return Canvas::tw(info) + 10 + dw + blendW; };
+    auto need = [&] { return infoTw() + 10 + dw + blendW; };
     auto split = [&] { n1 = 0; w2 = 0; int w = 3; for (size_t k = 0; k < words.size(); k++) { const int ww = wordW(k, sh); if (n1 == k && w + ww + rightW(sh) <= c.W) { n1++; w += ww; } else w2 += ww; } };   // as many as fit, and the rest go on below
     split(); if (w2 + need() > c.W - 6) { sh = true; split(); }   // no room for them there either: shorter words
     // still too narrow for it all: the blend comes first (never left out); MIDI and AUDIO, then the blend, get shorter
@@ -1253,7 +1254,10 @@ void Ui::drawMenusLayer(Canvas& c, float dt) {
     const int room = nameEnd - nx0 - 16; while (!t.empty() && Canvas::tw(t + dot) > room) t.pop_back(); if (t.size() < sessionTitle.size() && t.size() > 2) { t.resize(t.size() - 2); t += ".."; }
     if (t.size() >= 3) { const int w = Canvas::tw(t + dot); int x = c.W / 2 - w / 2; x = std::max(nx0 + 8, std::min(x, nameEnd - 8 - w)); c.text(t, x, ny + 3, 4);
       if (sessionChanged) c.rect(x + Canvas::tw(t) + 3, ny + 5, 2, 2, 9); barHits.push_back({x, x + w, [] {}, "SESSION NAME", nrow}); } }
-  if (statusT > 0) { statusT -= dt; std::string s = statusMsg; const int room = (nameEnd - nx0 - 4) / 4; if ((int)s.size() > room) s = s.substr(0, std::max(0, room)); c.text(s, nx0 + 4, ny + 3, 17); }
+  if (phone && statusT > 0) { statusT -= dt; const int per = std::max(8, (c.W - 10) / 4); std::vector<std::string> ls(1); std::string w;   // a phone: under the bar, in as many lines as it needs
+    for (char ch : statusMsg + " ") { if (ch != ' ') { w += ch; continue; } if (!ls.back().empty() && (int)(ls.back().size() + 1 + w.size()) > per) ls.emplace_back(); ls.back() += (ls.back().empty() ? "" : " ") + w; w.clear(); }
+    if (!statusMsg.empty()) { const int h = (int)ls.size() * 8 + 4; c.rect(0, TOP + 1, c.W, h, MENU_BG); for (int x = 0; x < c.W; x += 2) c.px(x, TOP + 1 + h, 21); for (size_t i = 0; i < ls.size(); i++) c.text(ls[i], 4, TOP + 4 + (int)i * 8, 17); } }
+  else if (statusT > 0) { statusT -= dt; std::string s = statusMsg; const int room = (nameEnd - nx0 - 4) / 4; if ((int)s.size() > room) s = s.substr(0, std::max(0, room)); c.text(s, nx0 + 4, ny + 3, 17); }
   // the NOTEPAD: drawn as a module is (so it suits every theme), with a title of its own, kept on screen
   if (padOpen) if (UiMod* p = padMod()) {
     const Geom g = geom(*p); if (padX == PAD_UNSET || padY == PAD_UNSET) { padX = c.W - g.w - 8; padY = TOP + 8; }
